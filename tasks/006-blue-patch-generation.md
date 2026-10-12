@@ -1,6 +1,6 @@
 # Task 006: BLUE patch generation in a disposable workspace only
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-12).
 Window: Days 1-30. Depends on: 004, 005.
 
 ## Goal

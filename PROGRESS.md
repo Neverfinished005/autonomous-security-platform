@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 006: BLUE (src/autosp/agents/blue.py) + disposable workspace/snapshots (src/autosp/workspace.py).
+  No .git/RED scratch in workspace, RED payload never in prompts, protected paths + suppression markers
+  escalate (new REMEDIATION->ESCALATED, D-028), independent final-diff check, source repo proven
+  unchanged, real-Docker run of patched app tests passes. verify.sh: 372 passed, exit 0.
 - Task 005: RED (src/autosp/agents/red.py) + ModelClient protocol/fakes, untrusted_block delimiting,
   usage events (src/autosp/usage.py), stdlib-only vulnerable app testapps/sqli_app. Orchestrator
   decides tier with an independent sandboxed run; E2 confirmed, passing/erroring/unrelated tests E0.

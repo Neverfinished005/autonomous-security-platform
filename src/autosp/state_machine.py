@@ -49,7 +49,7 @@ _ALLOWED: dict[State, frozenset[State]] = {
     State.INGESTION: frozenset({State.TRIAGE}),
     State.TRIAGE: frozenset({State.INVESTIGATION, State.COMPLETED}),
     State.INVESTIGATION: frozenset({State.REMEDIATION, State.CLOSED_INCONCLUSIVE}),
-    State.REMEDIATION: frozenset({State.TESTING}),
+    State.REMEDIATION: frozenset({State.TESTING, State.ESCALATED}),
     State.TESTING: frozenset({State.RETEST, State.REMEDIATION}),
     State.RETEST: frozenset({State.VERIFICATION}),
     State.VERIFICATION: frozenset({State.MERGE_REVIEW, State.REMEDIATION, State.ESCALATED}),
