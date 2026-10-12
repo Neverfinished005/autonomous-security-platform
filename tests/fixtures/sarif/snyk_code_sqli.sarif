@@ -1,0 +1,46 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "SnykCode",
+          "semanticVersion": "1.0.0",
+          "rules": [
+            {
+              "id": "python/Sqli",
+              "name": "Sqli",
+              "shortDescription": {"text": "SQL Injection"},
+              "defaultConfiguration": {"level": "error"},
+              "properties": {
+                "tags": ["python", "Sqli", "Security"],
+                "categories": ["Security"],
+                "cwe": ["CWE-89"],
+                "precision": "very-high"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "python/Sqli",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {"text": "Unsanitized input flows into execute, where it is used in an SQL query."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "app/db.py", "uriBaseId": "%SRCROOT%"},
+                "region": {"startLine": 15, "endLine": 15, "startColumn": 11, "endColumn": 23}
+              }
+            }
+          ],
+          "fingerprints": {"0": "4b2d9e7a11c0f3a8", "1": "c0ffee00badf00d1"},
+          "properties": {"priorityScore": 800}
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Task 014: additional SARIF producers (CodeQL, Snyk Code) via the same adapter
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-12).
 Window: Days 31-60. Depends on: 002, 003.
 
 ## Goal

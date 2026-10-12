@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 014: SARIF profiles (src/autosp/ingest/profiles.py) for Semgrep, CodeQL, Snyk Code; unknown
+  tools -> generic profile + warning; CWE normalization (cwe-089 -> CWE-89); same SQLi from three
+  tools dedups to one in triage; Semgrep IDs pinned to the Task 002 formula. CodeQL never run by
+  autosp (D-031). verify.sh: 424 passed, exit 0.
 - Task 010: Tri-Gate verifier for SQLi (src/autosp/verifier/). Real-Docker: parameterized patch
   VERIFIED_FIXED -> MERGE_REVIEW; denylist passes Gate 1 but fails Gate 2; stubbed patch fails Gate 3;
   f-string NOT_FIXED; missing/tampered RED artifact INCONCLUSIVE. Agents cannot import the verifier

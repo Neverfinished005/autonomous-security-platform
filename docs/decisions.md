@@ -42,3 +42,5 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   security regression test is RED's reproduction test, committed later via the retention loop.
 - **D-030 TESTING -> ESCALATED (2026-10-12).** When regression fails and the remediation attempt
   budget is exhausted, the job escalates to a human instead of failing silently or retrying.
+- **D-031 CodeQL (2026-10-12).** autosp ingests CodeQL SARIF the customer produced; it never runs the
+  CodeQL CLI on customer code (CodeQL CLI license restricts use on non-open-source code without GHAS).

@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from autosp.ingest.profiles import Profile, select_profile
 from autosp.models import Finding
 
 MAX_SARIF_BYTES = 20 * 1024 * 1024
@@ -30,6 +31,7 @@ class IngestError(ValueError):
 class IngestResult:
     raw_sha256: str
     findings: list[Finding] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 def _obj(value: Any, where: str) -> dict[str, Any]:
@@ -69,11 +71,16 @@ def _severity(rule: dict[str, Any], result: dict[str, Any]) -> str:
     return _LEVEL_SEVERITY.get(level or "warning", "medium")
 
 
-def _cwe(rule: dict[str, Any]) -> str:
+def _cwe(rule: dict[str, Any], profile: Profile) -> str:
     props = _obj(rule.get("properties", {}), "rule.properties")
-    for tag in props.get("tags", []) or []:
-        if isinstance(tag, str) and (m := _CWE_RE.search(tag)):
-            return f"CWE-{m.group(1)}"
+    candidates: list[Any] = []
+    for key in profile.cwe_property_keys:
+        value = props.get(key)
+        candidates.extend(value if isinstance(value, list) else [value])
+    candidates.extend(props.get("tags", []) or [])
+    for item in candidates:
+        if isinstance(item, str) and (m := _CWE_RE.search(item)):
+            return f"CWE-{int(m.group(1))}"  # normalizes CodeQL's zero-padded "cwe-089"
     return "unknown"
 
 
@@ -90,11 +97,14 @@ def _location(result: dict[str, Any]) -> tuple[str, str]:
     return (f"{uri}:{line}" if isinstance(line, int) else uri), snippet
 
 
-def _fingerprint(result: dict[str, Any], rule_id: str, location: str, snippet: str) -> str:
+def _fingerprint(
+    result: dict[str, Any], rule_id: str, location: str, snippet: str, profile: Profile
+) -> str:
     for key in ("fingerprints", "partialFingerprints"):
         prints = result.get(key)
         if isinstance(prints, dict) and prints:
-            k = sorted(prints)[0]
+            preferred = [k for k in profile.fingerprint_keys if k in prints]
+            k = preferred[0] if preferred else sorted(prints)[0]
             return f"{key}:{k}:{prints[k]}"
     path = location.rsplit(":", 1)[0]
     normalized = " ".join(snippet.split())
@@ -114,12 +124,16 @@ def parse_sarif(raw: bytes, assessment_id: str) -> IngestResult:
 
     raw_sha = hashlib.sha256(raw).hexdigest()
     findings: list[Finding] = []
+    warnings: list[str] = []
     for i, run_any in enumerate(runs):
         run = _obj(run_any, f"runs[{i}]")
         driver = _obj(_obj(run.get("tool"), f"runs[{i}].tool").get("driver"), "driver")
         tool = _str(driver.get("name"))
         if not tool:
             raise IngestError(f"runs[{i}].tool.driver.name missing")
+        profile, known = select_profile(tool)
+        if not known:
+            warnings.append(f"runs[{i}]: unknown tool {tool!r}; generic SARIF profile used")
         rules = {
             r["id"]: r
             for r in (_obj(x, "rule") for x in _list(driver.get("rules", []), "rules"))
@@ -132,7 +146,7 @@ def parse_sarif(raw: bytes, assessment_id: str) -> IngestResult:
                 raise IngestError(f"runs[{i}].results[{j}].ruleId missing")
             rule = rules.get(rule_id, {})
             location, snippet = _location(res)
-            fp = _fingerprint(res, rule_id, location, snippet)
+            fp = _fingerprint(res, rule_id, location, snippet, profile)
             finding_id = "f-" + hashlib.sha256(f"{tool}\0{rule_id}\0{fp}".encode()).hexdigest()[:20]
             message = _str(_obj(res.get("message", {}), "message").get("text")) or rule_id
             findings.append(
@@ -141,7 +155,7 @@ def parse_sarif(raw: bytes, assessment_id: str) -> IngestResult:
                     source_tool=tool,
                     assessment_id=assessment_id,
                     title=message,
-                    category=_cwe(rule),
+                    category=_cwe(rule, profile),
                     location=location,
                     severity=_severity(rule, res),
                     confidence=DEFAULT_CONFIDENCE,
@@ -149,4 +163,4 @@ def parse_sarif(raw: bytes, assessment_id: str) -> IngestResult:
                     reproduction=None,
                 )
             )
-    return IngestResult(raw_sha256=raw_sha, findings=findings)
+    return IngestResult(raw_sha256=raw_sha, findings=findings, warnings=warnings)
