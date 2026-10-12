@@ -1,0 +1,65 @@
+# Architecture
+
+Source: blueprint Part C.5-C.11. Implemented so far: `src/autosp/models.py`, `src/autosp/state_machine.py`.
+
+## Three planes (logical from day one; first release = modular monolith + worker processes)
+| Plane | Responsibility |
+|---|---|
+| Control | policy, identity, scope, scheduling, state, budgets, authorization |
+| Execution | ingestion, agent tasks, builds, tests, retests (ephemeral, sandboxed) |
+| Evidence | immutable findings, logs, patches, test results, reports |
+
+Policy is enforced in code outside the LLM, so a model cannot override scope, permissions or the merge gate.
+
+## Components and trust boundaries
+- API/Project service: authenticated control plane.
+- Orchestrator: deterministic workflow controller (not a free-form agent); LLMs may recommend, code decides.
+- Ingestion adapters: Semgrep, Snyk, ZAP -> one finding schema. Read-only, tool-scoped.
+- RED agent: reproduces and confirms a finding with evidence. No repo write, no unrestricted network, no prod creds.
+- BLUE agent: minimal patch in a disposable workspace only. Cannot touch verifier, policy, audit, scope, merge gate.
+- Test runner: ephemeral isolated worker.
+- Verifier: independent policy/evidence path. Outcomes: VERIFIED_FIXED, NOT_FIXED, REGRESSION,
+  INCONCLUSIVE, NEEDS_HUMAN_REVIEW.
+- Merge gate: human approval, non-bypassable by agents.
+- Artifact store (tenant-scoped, S3-compatible) and append-only audit log.
+
+## Data flow
+scanner output -> adapter -> normalized Finding -> triage (suppressions logged with reason) -> RED ->
+BLUE patch -> tests -> retest -> Tri-Gate verifier -> MERGE_REVIEW -> human approval -> COMPLETED -> report.
+
+## Tri-Gate verification
+1. Exploit-defeat retest: the original reproducer must fail against the patch.
+2. Adversarial mutation re-probe: automated exploit variants must also fail.
+3. Regression and lint audit: customer suite passes; static analysis finds no new high-confidence issue.
+A verified result only lets the merge gate present the patch to a human.
+
+## State machine (implemented in state_machine.py)
+CREATED -> SCOPE_VALIDATION (-> INGESTION | REJECTED) -> INGESTION -> TRIAGE (-> INVESTIGATION | COMPLETED)
+-> INVESTIGATION (-> REMEDIATION | CLOSED_INCONCLUSIVE) -> REMEDIATION -> TESTING (-> RETEST | REMEDIATION)
+-> RETEST -> VERIFICATION (-> MERGE_REVIEW | REMEDIATION | ESCALATED) -> MERGE_REVIEW (-> COMPLETED | REJECTED).
+FAILED and CANCELLED are reachable from any non-terminal state. Terminal: COMPLETED, FAILED, CANCELLED,
+REJECTED, CLOSED_INCONCLUSIVE, ESCALATED.
+
+Enforced in code and covered by tests:
+- MERGE_REVIEW requires verification == VERIFIED_FIXED.
+- MERGE_REVIEW -> COMPLETED requires a HumanApproval with a non-blank approver.
+- VERIFICATION cannot jump to COMPLETED.
+- Remediation attempts are capped (default 3); exhaustion means escalate, never a fabricated pass.
+
+## Finding model
+See `models.py`. Beyond the blueprint's fields it keeps `source_tool`, `cost_to_close`,
+`suppression_reason` (suppression needs a reason, finding retained) and `model_provenance`.
+
+## Sandbox phasing
+- Local MVP / design partners: Docker, non-root, resource limits, restricted caps, disposable volumes, isolated network.
+- Paid beta: ephemeral per-job workers, egress allowlists, per-job credentials, no shared writable workspace.
+- Scaled hosted: evaluate dedicated VMs / microVMs only once volume justifies cost.
+Non-negotiable at all stages: no Docker socket, no host credential mounts, block cloud metadata and internal
+ranges, short-lived least-privilege per-tenant credentials, scanned content is untrusted.
+
+## Intended stack (not yet built)
+FastAPI, PostgreSQL, Redis queue, Temporal-style durable workflow, Tree-sitter, S3-compatible storage,
+SSO/SAML, tiered model routing behind a swappable abstraction. Frontend (Next.js) is deferred.
+
+## Operational requirements still to design
+Data-residency/hosting model (OPEN, D-002); post-merge rollback/incident procedure tied to the finding record.
