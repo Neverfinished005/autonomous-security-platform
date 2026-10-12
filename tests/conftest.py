@@ -1,9 +1,13 @@
 import os
 import subprocess
+import time
+import uuid
+from collections.abc import Iterator
 
 import pytest
 
 SANDBOX_IMAGES = ("busybox:1.36.1", "python:3.11.9-slim-bookworm")
+POSTGRES_IMAGE = "postgres:16.4"
 
 
 def _docker_available() -> bool:
@@ -24,3 +28,49 @@ def docker() -> None:
     if os.environ.get("CI") == "true":
         pytest.fail("Docker is required in CI for sandbox integration tests")
     pytest.skip("Docker daemon not available; sandbox integration tests not run")
+
+
+@pytest.fixture(scope="session")
+def postgres_dsn(docker: None) -> Iterator[str]:
+    """A migrated throwaway PostgreSQL (owner DSN). Uses AUTOSP_TEST_DATABASE_URL if set."""
+    import psycopg
+
+    from autosp.db import migrate
+
+    existing = os.environ.get("AUTOSP_TEST_DATABASE_URL")
+    if existing:
+        migrate(existing)
+        yield existing
+        return
+
+    name = f"autosp-pg-{uuid.uuid4().hex[:8]}"
+    subprocess.run(
+        [
+            "docker", "run", "-d", "--rm", "--name", name,
+            "-e", "POSTGRES_PASSWORD=autosp-test",
+            "-p", "127.0.0.1::5432",
+            POSTGRES_IMAGE,
+        ],
+        check=True,
+        capture_output=True,
+    )  # fmt: skip
+    try:
+        port_out = subprocess.run(
+            ["docker", "port", name, "5432/tcp"], capture_output=True, text=True, check=True
+        ).stdout
+        port = port_out.splitlines()[0].rsplit(":", 1)[1].strip()
+        dsn = f"postgresql://postgres:autosp-test@127.0.0.1:{port}/postgres"
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                with psycopg.connect(dsn, connect_timeout=3) as conn:
+                    conn.execute("SELECT 1")
+                break
+            except psycopg.OperationalError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(1)
+        migrate(dsn)
+        yield dsn
+    finally:
+        subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=False)

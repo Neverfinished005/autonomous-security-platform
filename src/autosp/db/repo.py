@@ -1,0 +1,229 @@
+"""Repository functions. Every state change writes its audit entry in the same transaction.
+
+Callers pass a connection from `tenant_session`, so all reads and writes are tenant-scoped by RLS.
+Merge approvals are only recorded here from verified human sources (Task 012 webhooks); agent code
+must never import this module (enforced by a test).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import uuid
+from datetime import datetime
+from typing import Any
+
+import psycopg
+
+from autosp.cost import CostEntry
+from autosp.db.audit import append_audit, canonical_json
+from autosp.models import Finding, FindingStatus, ModelProvenance
+from autosp.state_machine import HumanApproval, Job, State, transition
+from autosp.triage import TriageDecision
+from autosp.usage import LlmUsage, UsageEvent
+
+
+class ApprovalError(Exception):
+    """No recorded human approval matches this job and exact patch."""
+
+
+def create_tenant(conn: psycopg.Connection, tenant_id: uuid.UUID, name: str) -> None:
+    conn.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)", (str(tenant_id), name))
+    append_audit(conn, tenant_id, "tenant.created", {"name": name})
+
+
+# ---------- findings ----------
+
+
+def _finding_json(f: Finding) -> str:
+    return canonical_json(dataclasses.asdict(f))
+
+
+def finding_from_json(data: dict[str, Any]) -> Finding:
+    d = dict(data)
+    status = FindingStatus(d.pop("status"))
+    d["model_provenance"] = [ModelProvenance(**p) for p in d.get("model_provenance", [])]
+    d["created_at"] = datetime.fromisoformat(d["created_at"])
+    d["updated_at"] = datetime.fromisoformat(d["updated_at"])
+    f = Finding(**d)
+    f.status = status  # suppression_reason is already set, so the model's guard still applies
+    return f
+
+
+def save_finding(conn: psycopg.Connection, tenant_id: uuid.UUID, f: Finding) -> None:
+    conn.execute(
+        """
+        INSERT INTO findings (tenant_id, finding_id, assessment_id, source_tool, category,
+            location, severity, confidence, status, suppression_reason, cost_to_close, data,
+            created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
+        ON CONFLICT (tenant_id, finding_id) DO UPDATE SET
+            status = EXCLUDED.status, suppression_reason = EXCLUDED.suppression_reason,
+            cost_to_close = EXCLUDED.cost_to_close, data = EXCLUDED.data,
+            updated_at = EXCLUDED.updated_at
+        """,
+        (
+            str(tenant_id),
+            f.finding_id,
+            f.assessment_id,
+            f.source_tool,
+            f.category,
+            f.location,
+            f.severity,
+            f.confidence,
+            f.status.value,
+            f.suppression_reason,
+            f.cost_to_close,
+            _finding_json(f),
+            f.created_at,
+            f.updated_at,
+        ),
+    )
+    append_audit(
+        conn, tenant_id, "finding.saved", {"finding_id": f.finding_id, "status": f.status.value}
+    )
+
+
+def load_finding(conn: psycopg.Connection, finding_id: str) -> Finding | None:
+    row = conn.execute("SELECT data FROM findings WHERE finding_id = %s", (finding_id,)).fetchone()
+    return finding_from_json(row[0]) if row else None
+
+
+# ---------- jobs and transitions ----------
+
+
+def save_job(
+    conn: psycopg.Connection, tenant_id: uuid.UUID, job: Job, finding_id: str | None = None
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO jobs (tenant_id, job_id, finding_id, state, verification, remediation_attempts)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (tenant_id, job_id) DO UPDATE SET
+            state = EXCLUDED.state, verification = EXCLUDED.verification,
+            remediation_attempts = EXCLUDED.remediation_attempts,
+            finding_id = COALESCE(EXCLUDED.finding_id, jobs.finding_id), updated_at = now()
+        """,
+        (
+            str(tenant_id),
+            job.job_id,
+            finding_id,
+            job.state.value,
+            job.verification.value if job.verification else None,
+            job.remediation_attempts,
+        ),
+    )
+
+
+def transition_and_persist(
+    conn: psycopg.Connection,
+    tenant_id: uuid.UUID,
+    job: Job,
+    to: State,
+    approval: HumanApproval | None = None,
+) -> None:
+    """Apply a policy-checked transition and persist it plus its audit entry atomically."""
+    frm = job.state
+    transition(job, to, approval)
+    save_job(conn, tenant_id, job)
+    conn.execute(
+        "INSERT INTO job_transitions (tenant_id, job_id, from_state, to_state) "
+        "VALUES (%s, %s, %s, %s)",
+        (str(tenant_id), job.job_id, frm.value, to.value),
+    )
+    entry: dict[str, Any] = {"job_id": job.job_id, "from": frm.value, "to": to.value}
+    if approval is not None:
+        entry["approver"] = approval.approver
+    append_audit(conn, tenant_id, "job.transition", entry)
+
+
+# ---------- triage, usage, cost ----------
+
+
+def record_triage(
+    conn: psycopg.Connection, tenant_id: uuid.UUID, decisions: list[TriageDecision]
+) -> None:
+    for d in decisions:
+        conn.execute(
+            "INSERT INTO triage_decisions (tenant_id, finding_id, rule, reason, proceed, "
+            "decided_at) VALUES (%s, %s, %s, %s, %s, %s)",
+            (str(tenant_id), d.finding_id, d.rule, d.reason, d.proceed, d.decided_at),
+        )
+        append_audit(
+            conn,
+            tenant_id,
+            "triage.decision",
+            {"finding_id": d.finding_id, "rule": d.rule, "reason": d.reason, "proceed": d.proceed},
+        )
+
+
+def record_usage(conn: psycopg.Connection, tenant_id: uuid.UUID, events: list[UsageEvent]) -> None:
+    for e in events:
+        kind = "llm" if isinstance(e, LlmUsage) else "sandbox"
+        conn.execute(
+            "INSERT INTO usage_events (tenant_id, job_id, finding_id, kind, event, at) "
+            "VALUES (%s, %s, %s, %s, %s::jsonb, %s)",
+            (
+                str(tenant_id),
+                e.job_id,
+                e.finding_id,
+                kind,
+                canonical_json(dataclasses.asdict(e)),
+                e.at,
+            ),
+        )
+
+
+def record_cost_entries(
+    conn: psycopg.Connection, tenant_id: uuid.UUID, entries: list[CostEntry]
+) -> None:
+    for c in entries:
+        conn.execute(
+            "INSERT INTO cost_entries "
+            "(tenant_id, job_id, finding_id, kind, stage, usd, detail, at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (str(tenant_id), c.job_id, c.finding_id, c.kind, c.stage, c.usd, c.detail, c.at),
+        )
+
+
+# ---------- merge approvals ----------
+
+
+def record_merge_approval(
+    conn: psycopg.Connection,
+    tenant_id: uuid.UUID,
+    *,
+    job_id: str,
+    finding_id: str,
+    approver: str,
+    source: str,
+    patch_sha256: str,
+) -> None:
+    if not approver.strip():
+        raise ApprovalError("approver identity is required")
+    conn.execute(
+        "INSERT INTO merge_approvals (tenant_id, job_id, finding_id, approver, source, "
+        "patch_sha256) VALUES (%s, %s, %s, %s, %s, %s)",
+        (str(tenant_id), job_id, finding_id, approver, source, patch_sha256),
+    )
+    append_audit(
+        conn,
+        tenant_id,
+        "merge.approved",
+        {"job_id": job_id, "approver": approver, "source": source, "patch_sha256": patch_sha256},
+    )
+
+
+def complete_with_approval(
+    conn: psycopg.Connection, tenant_id: uuid.UUID, job: Job, patch_sha256: str
+) -> HumanApproval:
+    """MERGE_REVIEW -> COMPLETED only with a stored approval for this exact patch hash."""
+    row = conn.execute(
+        "SELECT approver, source FROM merge_approvals WHERE job_id = %s AND patch_sha256 = %s "
+        "ORDER BY approved_at DESC LIMIT 1",
+        (job.job_id, patch_sha256),
+    ).fetchone()
+    if row is None:
+        raise ApprovalError(f"no human approval recorded for job {job.job_id} and this patch")
+    approval = HumanApproval(approver=row[0], note=row[1])
+    transition_and_persist(conn, tenant_id, job, State.COMPLETED, approval)
+    return approval

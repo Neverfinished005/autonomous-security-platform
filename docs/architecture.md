@@ -78,6 +78,17 @@ swap/CPU/PID limits, wall-clock timeout (container force-removed), --rm, single 
 Proven against a real daemon in tests/test_sandbox_docker.py (required in CI, skipped locally only
 when Docker is down).
 
+## Storage (implemented today, Task 011)
+- PostgreSQL via psycopg 3, plain SQL in migrations/ applied by src/autosp/db/migrate.py.
+- Every tenant-owned table has tenant_id + FORCE ROW LEVEL SECURITY. The app works as role
+  autosp_app (no superuser, no BYPASSRLS) with the tenant set per transaction (tenant_session).
+- audit_log: per-tenant sha256 hash chain, UPDATE/DELETE blocked by trigger and privileges,
+  verify_chain() detects edits/deletes/reordering. Newest-row deletion needs external anchoring
+  (S3 Object Lock) later.
+- merge_approvals is append-only; COMPLETED requires an approval for the exact patch hash.
+- State changes and their audit entries commit in one transaction (transition_and_persist).
+- Raw scanner bytes are referenced by sha256 (raw_reports.s3_key reserved); not stored in Postgres.
+
 ## Intended stack (not yet built)
 FastAPI, PostgreSQL, Redis queue, Temporal-style durable workflow, Tree-sitter, S3-compatible storage,
 SSO/SAML, tiered model routing behind a swappable abstraction. Frontend (Next.js) is deferred.

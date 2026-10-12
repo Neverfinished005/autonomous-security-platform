@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 011: PostgreSQL persistence (src/autosp/db/, migrations/0001_init.sql). RLS on every tenant
+  table, app role cannot bypass; per-tenant hash-chained append-only audit log (edit/delete/reorder
+  detected); approvals immutable and bound to exact patch hash; transitions + audit atomic. New dep
+  psycopg[binary] 3.3.6. 21 real-Postgres tests, 0 skipped. verify.sh: 445 passed, exit 0.
 - Task 014: SARIF profiles (src/autosp/ingest/profiles.py) for Semgrep, CodeQL, Snyk Code; unknown
   tools -> generic profile + warning; CWE normalization (cwe-089 -> CWE-89); same SQLi from three
   tools dedups to one in triage; Semgrep IDs pinned to the Task 002 formula. CodeQL never run by

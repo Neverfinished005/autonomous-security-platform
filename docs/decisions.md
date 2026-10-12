@@ -44,3 +44,5 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   budget is exhausted, the job escalates to a human instead of failing silently or retrying.
 - **D-031 CodeQL (2026-10-12).** autosp ingests CodeQL SARIF the customer produced; it never runs the
   CodeQL CLI on customer code (CodeQL CLI license restricts use on non-open-source code without GHAS).
+- **D-032 Persistence (2026-10-12).** PostgreSQL + psycopg 3 (approved dependency), plain SQL
+  migrations, no ORM until schema churn justifies one. Tenant isolation by RLS from day one.

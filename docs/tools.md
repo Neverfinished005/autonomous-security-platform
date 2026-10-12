@@ -8,7 +8,8 @@
 | `pytest`, `ruff`, `mypy` | dev group in pyproject.toml; invoked via verify.sh |
 | `bash scripts/verify.sh` | the single evidence command (also run by CI) |
 | git | version control |
-| Docker 29.x | future sandbox / execution plane; not used yet |
+| Docker 29.x | sandbox (busybox, python:3.11.9-slim) and test Postgres (postgres:16.4) |
+| psycopg 3 | PostgreSQL driver (runtime dependency, Task 011) |
 | Node 24 / npm | only for a future frontend; not used yet |
 
 ## Proposals (NOT installed; need approval)

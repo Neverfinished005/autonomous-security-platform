@@ -1,6 +1,6 @@
 # Task 011: PostgreSQL persistence, hash-chained audit log, merge-approval records
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-12).
 Window: Days 31-60. Depends on: 001-010.
 
 ## Goal

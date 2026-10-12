@@ -3,7 +3,9 @@ name = "autosp"
 version = "0.0.1"
 description = "Verified remediation layer for existing security-scanner findings"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "psycopg[binary]>=3.2",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
