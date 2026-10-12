@@ -47,10 +47,11 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Nothing. Awaiting review of Window 1.
+- Nothing. tasks/009-014 (Days 31-60) written, awaiting approval.
 
 ## Next
-- Write Days 31-60 task files (009-014) for approval.
+- Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
+  actions (GitHub App registration, test repo branch protection, commercial API key).
 - Confirm CI passes on GitHub (Docker tests must pass there, not skip).
 - Replace hand-written Semgrep fixture with a real Semgrep CE run on testapps/sqli_app.
 - Real model provider adapter once a commercial API key exists (D-003 prices in config).
