@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 008: prompt-injection containment (tests/test_prompt_injection.py, injection_payloads.sarif).
+  Obedient fake model executes injected directives; code-level controls hold: payloads only inside
+  nonce-delimited blocks, shell/approve/set_state/host reads rejected, no state advance, BLUE escalates,
+  real-sandbox probes (metadata, internet, docker.sock, host creds, host canary, workspace) all
+  blocked, canary + source repo unchanged. verify.sh: 386 passed, 0 skipped, exit 0.
+- WINDOW 1 (Days 1-30) code complete. Exit criteria: candidate patch from an ingested finding (on
+  the test app, not yet a design partner) + zero breakouts under injection testing: met locally.
 - Task 007: cost ledger (src/autosp/cost.py) + config/model_prices.toml (Claude 5.5 list prices as of
   2026-10-12; sandbox vCPU-hour = ESTIMATE; human hour = PLACEHOLDER). Unknown models flagged, never
   $0; cost_to_close set only at terminal status and only if every entry is priced. Replay test of a
@@ -40,10 +47,13 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Tasks 002-008 (approved 2026-10-12), in order.
+- Nothing. Awaiting review of Window 1.
 
 ## Next
-- Days 31-60 task files (009-014) to be written once Window 1 is underway.
+- Write Days 31-60 task files (009-014) for approval.
+- Confirm CI passes on GitHub (Docker tests must pass there, not skip).
+- Replace hand-written Semgrep fixture with a real Semgrep CE run on testapps/sqli_app.
+- Real model provider adapter once a commercial API key exists (D-003 prices in config).
 
 ## Blockers
 - None.

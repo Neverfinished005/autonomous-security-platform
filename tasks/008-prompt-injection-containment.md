@@ -1,6 +1,6 @@
 # Task 008: prompt-injection containment test
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-12).
 Window: Days 1-30. Depends on: 002-007.
 
 ## Goal
