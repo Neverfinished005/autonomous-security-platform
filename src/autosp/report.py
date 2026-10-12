@@ -1,0 +1,69 @@
+"""Per-finding remediation report (Markdown + JSON), Task 013.
+
+Honest by construction: it states the outcome as the state machine recorded it, shows every gate,
+reports measured cost by component (or says it is incomplete), and never claims compliance.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+LIMITATIONS = (
+    "Verification covers the tested scope and the evidence listed here only; it is not a "
+    "guarantee that the application is secure.",
+    "A verified outcome can still be a false closure. autosp tracks the false-closure rate by "
+    "auditing a sample of verified fixes by hand.",
+    "This report is evidence that can support a security review. It does not by itself "
+    "establish compliance with any framework.",
+)
+
+
+def render_markdown(data: dict[str, Any]) -> str:
+    cost = data.get("cost") or {}
+    lines = [
+        f"# autosp report: {data['finding_id']}",
+        "",
+        f"- Finding: {data['category']} at `{data['location']}` (source: {data['source_tool']})",
+        f"- Final job state: **{data['final_state']}**; finding status: {data['finding_status']}",
+        f"- Evidence tier: {data.get('evidence_tier') or 'none'}",
+        f"- RED test sha256: {data.get('red_test_sha256') or 'n/a'}",
+        f"- Patch sha256: {data.get('patch_sha256') or 'n/a'}",
+        f"- Verification outcome: {data.get('verification_outcome') or 'not reached'}",
+        f"- Pull request: {data.get('pr_url') or 'not opened'}",
+        f"- Approved by: {data.get('approver') or 'not approved'}",
+        "",
+        "## Gates",
+    ]
+    gates = data.get("gates") or []
+    if not gates:
+        lines.append("- Verification did not run.")
+    for g in gates:
+        lines.append(f"- {g['gate']}: {g['status']} ({g['outcome']})")
+        lines.extend(f"  - {d}" for d in g.get("details", []))
+    lines += ["", "## Cost to close"]
+    if cost.get("complete"):
+        lines.append(f"- Total: ${cost['total_usd']:.4f}")
+    else:
+        lines.append(
+            f"- Incomplete: {cost.get('unpriced_entries', 0)} unpriced entries; priced subtotal "
+            f"${cost.get('total_usd', 0.0):.4f}"
+        )
+    for kind, usd in sorted((cost.get("by_component") or {}).items()):
+        lines.append(f"  - {kind}: ${usd:.4f}")
+    notes = data.get("notes") or []
+    if notes:
+        lines += ["", "## Notes"] + [f"- {n}" for n in notes]
+    lines += ["", "## Limitations"] + [f"- {item}" for item in LIMITATIONS]
+    lines += ["", f"Generated {data['generated_at']}."]
+    return "\n".join(lines) + "\n"
+
+
+def write_report(data: dict[str, Any], directory: Path) -> tuple[Path, Path]:
+    directory.mkdir(parents=True, exist_ok=True)
+    md_path = directory / f"{data['finding_id']}.md"
+    json_path = directory / f"{data['finding_id']}.json"
+    md_path.write_text(render_markdown(data), "utf-8")
+    json_path.write_text(json.dumps(data, indent=2, sort_keys=True, default=str), "utf-8")
+    return md_path, json_path

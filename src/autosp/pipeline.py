@@ -1,0 +1,371 @@
+"""Deterministic orchestrator for one assessment (Task 013).
+
+Order is fixed in code: scope check -> ingest -> triage -> RED -> BLUE -> regression -> Tri-Gate ->
+PR + MERGE_REVIEW. Models never choose the next step. Every step is persisted and audited in a short
+transaction; long sandbox work never holds a database transaction open. Completion happens later,
+from verified GitHub webhooks (github.pr_flow.handle_event), followed by `finalize_completed`.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from autosp.agents.blue import BluePatch, remediate
+from autosp.agents.model_client import ModelClient
+from autosp.agents.red import EvidenceTier, RedRun, reproduce
+from autosp.cost import CostLedger, CostSummary, PriceTable
+from autosp.db import (
+    append_audit,
+    persist_history,
+    record_cost_entries,
+    record_triage,
+    record_usage,
+    save_finding,
+    tenant_session,
+)
+from autosp.github.client import GitHubClient
+from autosp.github.pr_flow import PullRequestRecord, open_fix_pr
+from autosp.ingest import parse_sarif
+from autosp.models import Finding, FindingStatus, ModelProvenance
+from autosp.report import write_report
+from autosp.sandbox import SandboxResult, SandboxSpec
+from autosp.sandbox import run as sandbox_run
+from autosp.state_machine import Job, State, transition
+from autosp.testing import DEFAULT_TEST_COMMAND, Baseline, run_regression
+from autosp.triage import TriagePolicy, triage
+from autosp.usage import LlmUsage, UsageLog
+from autosp.verifier import VerificationResult, verify
+
+PROMPT_VERSIONS = {"red": "red-v1", "blue": "blue-v1"}
+
+
+def current_state(job: Job) -> State:
+    """Read state after a stage ran (stages advance the job themselves)."""
+    return job.state
+
+
+class ScopeError(Exception):
+    """The assessment has no recorded authorization basis; nothing is processed."""
+
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    tenant_id: uuid.UUID
+    project_id: str
+    assessment_id: str
+    repo: Path
+    authorization_basis: str  # e.g. signed design-partner scope document id; required
+    artifact_dir: Path
+    prices: PriceTable
+    authorized_paths: tuple[str, ...] = ("*",)
+    max_cost_usd: float = 25.0
+    max_wall_seconds: float = 3600.0
+    github_repo: str | None = None
+    base_branch: str = "main"
+    test_command: tuple[str, ...] = DEFAULT_TEST_COMMAND
+
+
+@dataclass
+class PipelineDeps:
+    dsn: str
+    model_factory: Callable[[str], ModelClient]  # stage name -> fresh client for one agent run
+    runner: Callable[[SandboxSpec], SandboxResult] = sandbox_run
+    github: GitHubClient | None = None
+
+
+@dataclass
+class FindingRun:
+    finding: Finding
+    job: Job
+    usage: UsageLog
+    red: RedRun | None = None
+    patch: BluePatch | None = None
+    verification: VerificationResult | None = None
+    pr: PullRequestRecord | None = None
+    notes: list[str] = field(default_factory=list)
+    report_paths: tuple[Path, Path] | None = None
+    persisted_history: int = 0
+    persisted_usage: int = 0
+
+
+@dataclass
+class PipelineResult:
+    raw_sha256: str
+    findings_total: int
+    suppressed: int
+    runs: list[FindingRun]
+
+
+# ---------- persistence helpers ----------
+
+
+def _persist(
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+    run: FindingRun,
+    event: str = "",
+    detail: dict[str, Any] | None = None,
+) -> None:
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        run.persisted_history = persist_history(
+            conn, cfg.tenant_id, run.job, run.persisted_history, run.finding.finding_id
+        )
+        new_usage = run.usage.events[run.persisted_usage :]
+        record_usage(conn, cfg.tenant_id, new_usage)
+        run.persisted_usage = len(run.usage.events)
+        save_finding(conn, cfg.tenant_id, run.finding)
+        if event:
+            entry = {"finding_id": run.finding.finding_id, "job_id": run.job.job_id}
+            append_audit(conn, cfg.tenant_id, event, {**entry, **(detail or {})})
+
+
+def _ledger(cfg: PipelineConfig, run: FindingRun) -> CostLedger:
+    ledger = CostLedger(cfg.prices)
+    ledger.add_usage_log(run.usage.events)
+    return ledger
+
+
+def _over_budget(cfg: PipelineConfig, run: FindingRun, started: float) -> str | None:
+    s = _ledger(cfg, run).summary(run.finding.finding_id)
+    if not s.complete:
+        return "cost budget cannot be enforced: unpriced model usage"
+    if s.total_usd > cfg.max_cost_usd:
+        return f"cost budget exceeded: ${s.total_usd:.4f} > ${cfg.max_cost_usd:.4f}"
+    if time.monotonic() - started > cfg.max_wall_seconds:
+        return f"wall-clock budget exceeded: > {cfg.max_wall_seconds:.0f}s"
+    return None
+
+
+def _add_provenance(run: FindingRun) -> None:
+    seen = {(p.stage, p.provider, p.model) for p in run.finding.model_provenance}
+    for e in run.usage.events:
+        if isinstance(e, LlmUsage) and (e.stage, e.provider, e.model) not in seen:
+            seen.add((e.stage, e.provider, e.model))
+            version = PROMPT_VERSIONS.get(e.stage, "unknown")
+            run.finding.model_provenance.append(
+                ModelProvenance(e.stage, e.provider, e.model, version)
+            )
+
+
+def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSummary:
+    """Record cost entries, set cost_to_close if complete, write the report."""
+    ledger = _ledger(cfg, run)
+    summary = ledger.close_finding(run.finding)
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        record_cost_entries(conn, cfg.tenant_id, ledger.entries)
+    _add_provenance(run)
+    _persist(cfg, deps, run, "finding.closed", {"status": run.finding.status.value})
+    run.report_paths = write_report(report_data(run, summary), cfg.artifact_dir / "reports")
+    return summary
+
+
+def report_data(
+    run: FindingRun, cost: CostSummary | None, approver: str | None = None
+) -> dict[str, Any]:
+    v = run.verification
+    return {
+        "finding_id": run.finding.finding_id,
+        "source_tool": run.finding.source_tool,
+        "category": run.finding.category,
+        "location": run.finding.location,
+        "final_state": run.job.state.value,
+        "finding_status": run.finding.status.value,
+        "evidence_tier": run.red.report.evidence_tier.value if run.red else None,
+        "red_test_sha256": v.red_test_sha256 if v else None,
+        "patch_sha256": run.patch.digest() if run.patch else None,
+        "verification_outcome": v.outcome.value if v else None,
+        "gates": [
+            {"gate": g.gate, "status": g.status, "outcome": g.outcome.value, "details": g.details}
+            for g in (v.gates if v else [])
+        ],
+        "pr_url": run.pr.url if run.pr else None,
+        "approver": approver,
+        "cost": {
+            "total_usd": cost.total_usd if cost else 0.0,
+            "by_component": cost.by_component if cost else {},
+            "complete": cost.complete if cost else False,
+            "unpriced_entries": cost.unpriced_entries if cost else 0,
+        },
+        "notes": run.notes,
+        "generated_at": datetime.now(UTC).isoformat(),
+    }
+
+
+# ---------- pipeline ----------
+
+
+def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> PipelineResult:
+    if not cfg.authorization_basis.strip():
+        raise ScopeError("no authorization basis recorded for this assessment")
+    if not cfg.repo.is_dir():
+        raise ScopeError(f"repository {cfg.repo} is not available")
+
+    ingest = parse_sarif(sarif, cfg.assessment_id)
+    result = triage(ingest.findings, TriagePolicy(allow_globs=cfg.authorized_paths))
+    tid = str(cfg.tenant_id)
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        conn.execute(
+            "INSERT INTO projects (tenant_id, project_id, name) VALUES (%s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (tid, cfg.project_id, cfg.project_id),
+        )
+        conn.execute(
+            "INSERT INTO assessments (tenant_id, assessment_id, project_id, scope) "
+            "VALUES (%s, %s, %s, jsonb_build_object('authorization_basis', %s::text, "
+            "'paths', %s::text)) ON CONFLICT DO NOTHING",
+            (
+                tid,
+                cfg.assessment_id,
+                cfg.project_id,
+                cfg.authorization_basis,
+                ",".join(cfg.authorized_paths),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO raw_reports (tenant_id, sha256, size_bytes) VALUES (%s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (tid, ingest.raw_sha256, len(sarif)),
+        )
+        append_audit(
+            conn,
+            cfg.tenant_id,
+            "assessment.ingested",
+            {
+                "assessment_id": cfg.assessment_id,
+                "raw_sha256": ingest.raw_sha256,
+                "findings": len(ingest.findings),
+                "warnings": ingest.warnings,
+            },
+        )
+        record_triage(conn, cfg.tenant_id, result.decisions)
+        for f in ingest.findings:
+            save_finding(conn, cfg.tenant_id, f)
+
+    runs = [_process(f, cfg, deps) for f in result.proceed]
+    return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
+
+
+def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> FindingRun:
+    run = FindingRun(finding=finding, job=Job(f"job-{finding.finding_id}"), usage=UsageLog())
+    job = run.job
+    for state in (State.SCOPE_VALIDATION, State.INGESTION, State.TRIAGE, State.INVESTIGATION):
+        transition(job, state)
+    _persist(cfg, deps, run, "finding.investigation_started")
+    started = time.monotonic()
+
+    run.red = reproduce(
+        finding,
+        cfg.repo,
+        client=deps.model_factory("red"),
+        usage=run.usage,
+        job_id=job.job_id,
+        artifact_dir=cfg.artifact_dir,
+        runner=deps.runner,
+    )
+    tier = run.red.report.evidence_tier
+    _persist(cfg, deps, run, "red.completed", {"evidence_tier": tier.value})
+    if tier is not EvidenceTier.E2:
+        transition(job, State.CLOSED_INCONCLUSIVE)
+        finding.status = FindingStatus.INCONCLUSIVE
+        run.notes.append(f"No executable reproduction (tier {tier.value}); not remediated.")
+        _close(cfg, deps, run)
+        return run
+    red_test_ref = run.red.report.evidence_refs[0]
+
+    transition(job, State.REMEDIATION)
+    baseline: Baseline | None = None
+    while job.state is State.REMEDIATION:
+        if reason := _over_budget(cfg, run, started):
+            transition(job, State.ESCALATED)
+            run.notes.append(reason)
+            break
+        blue = remediate(
+            finding,
+            job,
+            cfg.repo,
+            client=deps.model_factory("blue"),
+            usage=run.usage,
+            runner=deps.runner,
+            test_command=cfg.test_command,
+        )
+        _persist(cfg, deps, run, "blue.completed", {"escalation": blue.escalation_reason})
+        if blue.patch is None:
+            if job.state is State.REMEDIATION:
+                transition(job, State.ESCALATED)
+            run.notes.append(f"BLUE produced no acceptable patch: {blue.escalation_reason}")
+            break
+        run.patch = blue.patch
+        regression = run_regression(
+            cfg.repo,
+            blue.patch,
+            job,
+            finding_id=finding.finding_id,
+            usage=run.usage,
+            runner=deps.runner,
+            command=cfg.test_command,
+            baseline=baseline,
+        )
+        baseline = regression.baseline
+        _persist(cfg, deps, run, "regression.completed", {"outcome": regression.outcome.value})
+        if current_state(job) is not State.RETEST:
+            run.notes.append("Regression: " + "; ".join(regression.reasons))
+            continue
+        run.verification = verify(
+            finding,
+            job,
+            cfg.repo,
+            blue.patch,
+            regression,
+            red_test_ref=red_test_ref,
+            artifact_dir=cfg.artifact_dir,
+            usage=run.usage,
+            runner=deps.runner,
+        )
+        _persist(
+            cfg, deps, run, "verification.completed", {"outcome": run.verification.outcome.value}
+        )
+
+    if job.state is State.MERGE_REVIEW and run.patch is not None and run.verification:
+        finding.status = FindingStatus.REMEDIATION_READY
+        if deps.github is not None and cfg.github_repo:
+            cost = _ledger(cfg, run).summary(finding.finding_id)
+            run.pr = open_fix_pr(
+                deps.github,
+                cfg.github_repo,
+                cfg.base_branch,
+                finding,
+                run.patch,
+                run.verification.outcome,
+                finding.verification_record or "{}",
+                cost.total_usd if cost.complete else None,
+            )
+            _persist(cfg, deps, run, "pr.opened", {"url": run.pr.url, "head": run.pr.head_sha})
+        else:
+            run.notes.append("No GitHub connection configured; patch awaits manual review.")
+            _persist(cfg, deps, run)
+        return run  # completion arrives later via webhook -> finalize_completed
+
+    finding.status = FindingStatus.UNRESOLVED
+    _close(cfg, deps, run)
+    return run
+
+
+def finalize_completed(
+    cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun, approver: str
+) -> CostSummary:
+    """After the webhook moved the job to COMPLETED: mark verified, close cost, write report."""
+    if run.job.state is not State.COMPLETED:
+        raise ValueError(f"job is {run.job.state}, not COMPLETED")
+    run.persisted_history = len(run.job.history)  # webhook path already persisted the transition
+    run.finding.status = FindingStatus.VERIFIED
+    summary = _close(cfg, deps, run)
+    run.report_paths = write_report(
+        report_data(run, summary, approver), cfg.artifact_dir / "reports"
+    )
+    return summary

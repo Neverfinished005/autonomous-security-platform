@@ -50,3 +50,6 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   and metadata read only (config/github_app.json; admin refused in code). autosp opens a bot-branch PR
   and check run but never merges. COMPLETED requires: verified webhook, non-bot approval on the exact
   commit autosp created, merge reported by GitHub with that same head sha.
+- **D-034 Model provider wiring (2026-10-12).** The pipeline and CLI take any `ModelClient` factory
+  (`--model-factory module:function`); no provider is hard-coded. A real provider adapter is not in the
+  repo yet and is tracked as an open item; CI runs the full pipeline with scripted fake models.

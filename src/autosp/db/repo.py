@@ -136,6 +136,34 @@ def transition_and_persist(
     append_audit(conn, tenant_id, "job.transition", entry)
 
 
+def persist_history(
+    conn: psycopg.Connection,
+    tenant_id: uuid.UUID,
+    job: Job,
+    start: int,
+    finding_id: str | None = None,
+) -> int:
+    """Persist transitions already applied in memory (job.history[start:]) with audit entries.
+
+    Used for transitions made inside stages (RED/BLUE/regression/verifier), which apply the state
+    machine themselves. Returns the new persisted length of job.history.
+    """
+    for frm, to in job.history[start:]:
+        conn.execute(
+            "INSERT INTO job_transitions (tenant_id, job_id, from_state, to_state) "
+            "VALUES (%s, %s, %s, %s)",
+            (str(tenant_id), job.job_id, frm.value, to.value),
+        )
+        append_audit(
+            conn,
+            tenant_id,
+            "job.transition",
+            {"job_id": job.job_id, "from": frm.value, "to": to.value},
+        )
+    save_job(conn, tenant_id, job, finding_id)
+    return len(job.history)
+
+
 # ---------- triage, usage, cost ----------
 
 

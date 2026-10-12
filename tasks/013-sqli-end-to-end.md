@@ -1,6 +1,6 @@
 # Task 013: SQLi end to end, from SARIF to human-approved merge
 
-Status: NOT STARTED, awaiting user approval.
+Status: CODE DONE (2026-10-12); real provider adapter + real-model run open.
 Window: Days 31-60. Depends on: 002-012.
 
 ## Goal

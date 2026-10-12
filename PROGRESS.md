@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 013 (code): deterministic pipeline (src/autosp/pipeline.py), report (src/autosp/report.py),
+  CLI (`python -m autosp run`, provider via --model-factory). CI e2e with fake models + real sandbox +
+  real Postgres + fake GitHub: SARIF -> RED E2 -> BLUE -> regression -> Tri-Gate VERIFIED_FIXED -> PR ->
+  approval webhook -> merge webhook -> COMPLETED -> finding verified, cost_to_close set, report
+  written, audit chain valid. Tampering model escalates with no PR; cost budget escalates before BLUE.
+  verify.sh: 468 passed, 0 skipped, exit 0.
+  OPEN: real model provider adapter (not written in this session) and the recorded real-model run.
 - Task 012 (code): GitHub App flow (src/autosp/github/): RS256 app JWT, repo-scoped installation
   tokens, admin permission refused, HMAC webhook verification + replay guard, PR + check run via git
   data API, approvals only from non-bot reviews of autosp's exact commit, completion only on merge
@@ -68,7 +75,7 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Tasks 009-014 approved 2026-10-12; building in order 009, 010, 014, 011, 012, 013.
+- Nothing. Window 2 code complete except the items under Blockers.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
@@ -81,7 +88,8 @@ Resume from: AGENTS.md, then this file.
 - Task 012 live demo: user must register a private GitHub App (config/github_app.json permissions),
   install it on a test repo with branch protection (1 approving review), and provide App id, private
   key and webhook secret via env vars (never committed).
-- Task 013 real-model run: commercial Anthropic API key (not the Claude Code subscription).
+- Task 013: a real model provider adapter implementing ModelClient is still to be written, plus a
+  commercial API key for the recorded real-model run (not the Claude Code subscription).
 
 ## Open decisions (see docs/decisions.md)
 - D-001 ICP phase, D-003 model pricing basis. (D-002 decided: hosted on AWS.)
