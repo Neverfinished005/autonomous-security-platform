@@ -1,6 +1,6 @@
 # Task 003: triage with suppression logging
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-12).
 Window: Days 1-30. Depends on: 002.
 
 ## Goal
