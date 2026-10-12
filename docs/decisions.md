@@ -6,14 +6,17 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
 - **D-001 ICP phase (OPEN).** Start with Phase 1 (20-150 engineers, $10-30K budget, deadline-driven)
   or Phase 2 (75-500 employees, VP Eng + CISO, enterprise ACV)? Blueprint recommends Phase 1; depends on
   capital and whether an enterprise sales function exists.
-- **D-002 Hosting / data residency (OPEN).** (a) fully hosted, (b) self-hosted/VPC execution plane with
-  metadata-only egress, or (c) hybrid sending only minimal diff/context to a model provider. Must be
-  decided before enterprise conversations. Regardless: never send whole repos to a model provider when
-  targeted context suffices.
 - **D-003 Model pricing basis (OPEN).** Blueprint cites Claude Sonnet 4.6 / GPT-5.2-era pricing, which is
   dated. Re-check current models and prices before any cost-per-fix modeling. Do not hard-code model names.
 
 ## DECIDED
+- **D-002 Hosting (DECIDED 2026-10-12).** Fully hosted on AWS; encryption in transit/at rest and audit
+  logs from day one; SOC 2 readiness after launch. Never send whole repos to a model provider when
+  targeted context suffices.
+- **D-026 Vulnerability scope (2026-10-12).** Plan SQLi, XSS, dependency upgrades and IDOR (stretch);
+  build SQLi end to end through human-approved merge before any other class. See docs/ROADMAP.md.
+- **D-027 Timeline (2026-10-12).** Blueprint Days 1-30 / 31-60 / 61-90 compressed into weeks 1-3 / 4-6 /
+  7-8 for 3 developers. Design-partner target reduced from 4 to 1 signed + 2-3 in pipeline.
 - **D-010 Wedge.** Remediate and verify findings from existing scanners; no ground-up scanner. Reason:
   the discovery market is crowded and well funded; both source blueprints agreed.
 - **D-011 Human merge gate.** Verification alone never merges in v1; not configurable. Reason: legal and

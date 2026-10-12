@@ -30,6 +30,7 @@
 | Why something was decided / what is still OPEN | docs/decisions.md |
 | Available tools, proposed MCPs | docs/tools.md |
 | Repeatable task | skills/<name>/SKILL.md (see skills/README.md) |
+| Sequence, windows, which task is next | docs/ROADMAP.md |
 | Current work and resume point | PROGRESS.md, then tasks/<name>.md |
 | Verifying work | scripts/verify.sh |
 

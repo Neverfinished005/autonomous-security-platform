@@ -8,20 +8,25 @@ Resume from: AGENTS.md, then this file.
 - Core code: models.py (Finding, enums), state_machine.py (transitions + human merge gate).
 - Tests: tests/test_smoke.py, tests/test_merge_gate.py (COMPLETED without human approval fails).
 - verify.sh passes locally (Git Bash, Windows): ruff check OK, 15 files formatted, mypy 5 files OK,
-  pytest 13 passed, exit 0. CI has not run yet (nothing pushed).
+  pytest 13 passed, exit 0. Pushed to origin/main; CI result not yet checked.
+- docs/ROADMAP.md (blueprint windows -> weeks, task map, vuln-class sequence).
+- tasks/001 updated (explicit C.7 fields, MERGE_REVIEW, SARIF moved to 002); tasks/002-008 written
+  for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
 - Nothing.
 
 ## Next
-- Await user approval, then start tasks/001-finding-schema-and-state-machine.md.
+- Await user approval of tasks 001-008, then implement in order 001 -> 008.
+- Days 31-60 task files (009-014) to be written once Window 1 is underway.
 
 ## Blockers
 - None.
 
 ## Open decisions (see docs/decisions.md)
-- D-001 ICP phase, D-002 hosting/data residency, D-003 model pricing basis.
+- D-001 ICP phase, D-003 model pricing basis. (D-002 decided: hosted on AWS.)
 
 ## Notes
 - Added .gitattributes (LF for *.sh) so verify.sh runs on Windows checkouts and Ubuntu CI.
-- Nothing pushed to origin yet.
+- Pre-code actions in docs/ROADMAP.md (Claude seats, API key, partner scope template, outreach).
+- research_notes/ and reports/ are local research output, intentionally not committed.
