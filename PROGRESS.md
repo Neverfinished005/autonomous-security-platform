@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 005: RED (src/autosp/agents/red.py) + ModelClient protocol/fakes, untrusted_block delimiting,
+  usage events (src/autosp/usage.py), stdlib-only vulnerable app testapps/sqli_app. Orchestrator
+  decides tier with an independent sandboxed run; E2 confirmed, passing/erroring/unrelated tests E0.
+  Deviations: no Dockerfile (pinned python:3.11.9-slim-bookworm image + mounted workspace); real
+  provider adapter deferred until a commercial API key exists. No new dependencies.
+  verify.sh: 350 passed (Docker integration included), exit 0.
 - Task 004: Docker sandbox runner (src/autosp/sandbox/). 22 policy unit tests + 8 real-Docker
   integration tests (non-root, no socket, ro fs, metadata/internet blocked, PID/memory limits, timeout,
   internal network) all passed locally on Docker 29.8.0; CI fails (not skips) if Docker is missing.

@@ -4,7 +4,6 @@ Skipped locally (with a visible reason) when Docker is unavailable. In CI (CI=tr
 daemon is a failure, so these tests can never silently pass there.
 """
 
-import os
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -23,22 +22,7 @@ from autosp.sandbox import (
 IMAGE = "busybox:1.36.1"
 
 
-def _docker_available() -> bool:
-    try:
-        out = subprocess.run(["docker", "info"], capture_output=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return out.returncode == 0
-
-
-@pytest.fixture(scope="module", autouse=True)
-def require_docker() -> None:
-    if _docker_available():
-        subprocess.run(["docker", "pull", "-q", IMAGE], capture_output=True, check=False)
-        return
-    if os.environ.get("CI") == "true":
-        pytest.fail("Docker is required in CI for sandbox integration tests")
-    pytest.skip("Docker daemon not available; sandbox integration tests not run")
+pytestmark = pytest.mark.usefixtures("docker")
 
 
 @pytest.fixture

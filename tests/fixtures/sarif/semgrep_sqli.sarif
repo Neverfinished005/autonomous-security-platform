@@ -38,7 +38,7 @@
             {
               "physicalLocation": {
                 "artifactLocation": {"uri": "app/db.py"},
-                "region": {"startLine": 14, "snippet": {"text": "cur.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\")"}}
+                "region": {"startLine": 15, "snippet": {"text": "cur = conn.execute(\"SELECT id, name FROM users WHERE name = '\" + name + \"'\")"}}
               }
             }
           ],

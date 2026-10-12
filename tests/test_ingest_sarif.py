@@ -31,7 +31,7 @@ def test_semgrep_fixture_normalizes() -> None:
     sqli, debug = result.findings
     assert sqli.source_tool == "Semgrep OSS"
     assert sqli.category == "CWE-89"
-    assert sqli.location == "app/db.py:14"
+    assert sqli.location == "app/db.py:15"
     assert sqli.severity == "high"  # from security-severity 7.5, not from level "warning"
     assert sqli.confidence == 0.5
     assert sqli.status is FindingStatus.SUSPECTED
