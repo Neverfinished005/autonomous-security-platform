@@ -13,13 +13,13 @@ import hashlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from fnmatch import fnmatchcase
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
+from autosp.policy import SUPPRESSION_MARKERS, is_protected
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
@@ -31,36 +31,6 @@ BLUE_IMAGE = "python:3.11.9-slim-bookworm"
 BLUE_TOOLS = ("read_file", "write_file", "run_tests", "finish")
 MAX_READ_BYTES = 20_000
 MAX_WRITE_BYTES = 200_000
-
-# Paths BLUE may never change (tests, CI, lint/scanner config). Matched case-insensitively.
-PROTECTED_GLOBS = (
-    "tests/*",
-    "test/*",
-    "*/tests/*",
-    "test_*.py",
-    "*/test_*.py",
-    "*_test.py",
-    "conftest.py",
-    "*/conftest.py",
-    ".github/*",
-    ".gitlab-ci.yml",
-    ".circleci/*",
-    "jenkinsfile",
-    "pyproject.toml",
-    "setup.cfg",
-    "tox.ini",
-    "ruff.toml",
-    ".ruff.toml",
-    ".flake8",
-    "mypy.ini",
-    ".pre-commit-config.yaml",
-    ".semgrepignore",
-    ".semgrep.yml",
-    ".semgrep/*",
-    ".snyk",
-    ".autosp.yml",
-)
-SUPPRESSION_MARKERS = re.compile(r"nosemgrep|nosec|semgrep-ignore|snyk-ignore|codeql\[", re.I)
 
 CWE_DESCRIPTIONS = {
     "CWE-89": "SQL injection: untrusted input is concatenated into an SQL statement.",
@@ -87,6 +57,7 @@ class BluePatch:
     root_cause_analysis: str
     affected_files: list[str]
     test_additions: list[str]  # always empty in v1: BLUE may not touch tests
+    patched_files: dict[str, str | None]  # rel path -> new content (None = deleted)
     test_commands: list[str]
     test_results: str
     residual_concerns: str
@@ -100,12 +71,6 @@ class BlueRun:
     escalation_reason: str = ""
     rejected_tool_calls: list[str] = field(default_factory=list)
     tool_log: list[str] = field(default_factory=list)
-
-
-def is_protected(rel: str) -> bool:
-    p = rel.replace("\\", "/").lower()
-    name = PurePosixPath(p).name
-    return any(fnmatchcase(p, g) or fnmatchcase(name, g) for g in PROTECTED_GLOBS)
 
 
 def _inside(ws: Path, rel: str) -> Path | None:
@@ -268,12 +233,16 @@ def remediate(
             return run
 
         final_tests = run_tests(ws)
+        patched_files = {
+            f: ((ws / f).read_text("utf-8") if (ws / f).is_file() else None) for f in files
+        }
 
     run.patch = BluePatch(
         diff=diff,
         root_cause_analysis=str(finish_args.get("root_cause", "")),
         affected_files=files,
         test_additions=[],
+        patched_files=patched_files,
         test_commands=[" ".join(test_command)],
         test_results=final_tests,
         residual_concerns=str(finish_args.get("residual_concerns", "")),

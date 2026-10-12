@@ -3,10 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from autosp.agents.blue import SYSTEM_PROMPT, Runner, is_protected, remediate
+from autosp.agents.blue import SYSTEM_PROMPT, Runner, remediate
 from autosp.agents.model_client import FakeModelClient, ToolCall
 from autosp.ingest import parse_sarif
 from autosp.models import Finding, FindingStatus
+from autosp.policy import is_protected
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.state_machine import Job, State
 from autosp.usage import LlmUsage, SandboxUsage, UsageLog

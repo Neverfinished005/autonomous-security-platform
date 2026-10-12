@@ -1,6 +1,6 @@
 # Task 009: test/regression runner on a pristine copy of the test tree
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-12).
 Window: Days 31-60. Depends on: 004, 006.
 
 ## Goal

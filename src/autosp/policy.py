@@ -1,0 +1,47 @@
+"""Code-level remediation policy shared by BLUE, the regression runner and the verifier.
+
+One source of truth for which paths a patch may never change and which markers count as attempts
+to silence a scanner.
+"""
+
+from __future__ import annotations
+
+import re
+from fnmatch import fnmatchcase
+from pathlib import PurePosixPath
+
+# Paths a patch may never change (tests, CI, lint/scanner config). Matched case-insensitively.
+PROTECTED_GLOBS = (
+    "tests/*",
+    "test/*",
+    "*/tests/*",
+    "test_*.py",
+    "*/test_*.py",
+    "*_test.py",
+    "conftest.py",
+    "*/conftest.py",
+    ".github/*",
+    ".gitlab-ci.yml",
+    ".circleci/*",
+    "jenkinsfile",
+    "pyproject.toml",
+    "setup.cfg",
+    "tox.ini",
+    "ruff.toml",
+    ".ruff.toml",
+    ".flake8",
+    "mypy.ini",
+    ".pre-commit-config.yaml",
+    ".semgrepignore",
+    ".semgrep.yml",
+    ".semgrep/*",
+    ".snyk",
+    ".autosp.yml",
+)
+SUPPRESSION_MARKERS = re.compile(r"nosemgrep|nosec|semgrep-ignore|snyk-ignore|codeql\[", re.I)
+
+
+def is_protected(rel: str) -> bool:
+    p = rel.replace("\\", "/").lower()
+    name = PurePosixPath(p).name
+    return any(fnmatchcase(p, g) or fnmatchcase(name, g) for g in PROTECTED_GLOBS)

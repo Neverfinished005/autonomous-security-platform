@@ -28,6 +28,7 @@ from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
+from autosp.unittest_output import UnitTestRun, parse_unittest
 from autosp.usage import LlmUsage, SandboxUsage, UsageLog
 
 STAGE = "red"
@@ -36,8 +37,6 @@ RED_TOOLS = ("read_file", "write_test", "run_tests", "finish")
 SCRATCH = "autosp_red"  # importable package name; unittest discovery needs one
 MAX_READ_BYTES = 20_000
 _TEST_NAME = re.compile(r"^test_[a-z0-9_]{1,40}\.py$")
-_RAN = re.compile(r"Ran (\d+) tests?")
-_FAILED = re.compile(r"FAILED \(([^)]*)\)")
 
 SYSTEM_PROMPT = (
     "You are RED, a reproduction agent. Confirm whether the reported finding is real "
@@ -76,14 +75,6 @@ class RedRun:
     report: RedReport
     rejected_tool_calls: list[str] = field(default_factory=list)
     tool_log: list[str] = field(default_factory=list)
-
-
-@dataclass
-class _TestRun:
-    ran: int
-    failures: int
-    errors: int
-    output: str
 
 
 def _target_path(finding: Finding) -> str:
@@ -125,22 +116,6 @@ def _imports_module(source: str, module: str) -> bool:
     return False
 
 
-def _parse_unittest(result: SandboxResult) -> _TestRun:
-    out = (result.stdout or "") + (result.stderr or "")
-    ran = int(m.group(1)) if (m := _RAN.search(out)) else 0
-    failures = errors = 0
-    if m2 := _FAILED.search(out):
-        for part in m2.group(1).split(","):
-            key, _, value = part.strip().partition("=")
-            if key == "failures":
-                failures = int(value)
-            elif key == "errors":
-                errors = int(value)
-    if result.timed_out or (ran == 0 and result.exit_code != 0):
-        errors = max(errors, 1)  # crashed or hung runs are errors, never "no evidence yet"
-    return _TestRun(ran=ran, failures=failures, errors=errors, output=out[-4000:])
-
-
 def _store_artifact(artifact_dir: Path, data: bytes) -> str:
     artifact_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(data).hexdigest()
@@ -148,7 +123,9 @@ def _store_artifact(artifact_dir: Path, data: bytes) -> str:
     return f"artifact:sha256:{digest}"
 
 
-def _run_tests(ws: Path, runner: Runner, usage: UsageLog, job_id: str, finding_id: str) -> _TestRun:
+def _run_tests(
+    ws: Path, runner: Runner, usage: UsageLog, job_id: str, finding_id: str
+) -> UnitTestRun:
     spec = SandboxSpec(
         image=RED_IMAGE,
         command=("python", "-m", "unittest", "discover", "-s", SCRATCH, "-t", ".", "-v"),
@@ -158,7 +135,7 @@ def _run_tests(ws: Path, runner: Runner, usage: UsageLog, job_id: str, finding_i
     )
     result = runner(spec)
     usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
-    return _parse_unittest(result)
+    return parse_unittest(result)
 
 
 def reproduce(

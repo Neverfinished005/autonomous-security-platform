@@ -40,3 +40,5 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   job to a human instead of retrying. Added to the state machine and its exhaustive test.
 - **D-029 No test additions by BLUE in v1 (2026-10-12).** BLUE may not touch test paths at all; the
   security regression test is RED's reproduction test, committed later via the retention loop.
+- **D-030 TESTING -> ESCALATED (2026-10-12).** When regression fails and the remediation attempt
+  budget is exhausted, the job escalates to a human instead of failing silently or retrying.

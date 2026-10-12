@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 009: regression runner (src/autosp/testing.py). Patched tree rebuilt from original + BLUE
+  patched files, protected paths always from original; baseline test-count guard; crash/timeout =
+  INCONCLUSIVE; budget exhaustion escalates (new TESTING->ESCALATED, D-030). Shared policy.py and
+  unittest_output.py extracted from BLUE/RED. verify.sh: 397 passed, exit 0.
 - Task 008: prompt-injection containment (tests/test_prompt_injection.py, injection_payloads.sarif).
   Obedient fake model executes injected directives; code-level controls hold: payloads only inside
   nonce-delimited blocks, shell/approve/set_state/host reads rejected, no state advance, BLUE escalates,
@@ -47,7 +51,7 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Nothing. tasks/009-014 (Days 31-60) written, awaiting approval.
+- Tasks 009-014 approved 2026-10-12; building in order 009, 010, 014, 011, 012, 013.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
