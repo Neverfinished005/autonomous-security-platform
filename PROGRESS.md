@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 001: Finding C.7 fields locked by test, typed ModelProvenance, cost_to_close >= 0,
+  SUPPRESSED only with reason, exhaustive state-pair test. verify.sh: 279 passed, exit 0.
+- NotebookLM source brief and overview prompt prepared from project docs and dated research; claims distinguish implemented work, plans, and unverified hypotheses.
 - Harness: AGENTS.md, CLAUDE.md, docs/ (product, architecture, decisions, tools), skills/README.md,
   tasks/001, scripts/verify.sh, CI workflow, pyproject.toml.
 - Core code: models.py (Finding, enums), state_machine.py (transitions + human merge gate).
@@ -14,10 +17,9 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Nothing.
+- Tasks 002-008 (approved 2026-10-12), in order.
 
 ## Next
-- Await user approval of tasks 001-008, then implement in order 001 -> 008.
 - Days 31-60 task files (009-014) to be written once Window 1 is underway.
 
 ## Blockers
