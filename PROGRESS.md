@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 004: Docker sandbox runner (src/autosp/sandbox/). 22 policy unit tests + 8 real-Docker
+  integration tests (non-root, no socket, ro fs, metadata/internet blocked, PID/memory limits, timeout,
+  internal network) all passed locally on Docker 29.8.0; CI fails (not skips) if Docker is missing.
 - Task 003: deterministic triage (src/autosp/triage.py): scope -> duplicate (id or category+location)
   -> unsupported class -> severity floor; every suppression has a reason + TriageDecision; nothing
   dropped. verify.sh: 300 passed, exit 0.

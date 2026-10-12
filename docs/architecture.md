@@ -57,9 +57,19 @@ See `models.py`. Beyond the blueprint's fields it keeps `source_tool`, `cost_to_
 Non-negotiable at all stages: no Docker socket, no host credential mounts, block cloud metadata and internal
 ranges, short-lived least-privilege per-tenant credentials, scanned content is untrusted.
 
+### Implemented today (src/autosp/sandbox/docker_runner.py)
+Enforced in code before docker is invoked (SandboxPolicyError), tested in tests/test_sandbox_policy.py:
+user 65532, --cap-drop ALL, no-new-privileges, --read-only + size-limited noexec /tmp tmpfs, memory/
+swap/CPU/PID limits, wall-clock timeout (container force-removed), --rm, single workspace bind mount
+(read-only unless requested), mounts outside the workspace or naming docker.sock/.aws/.ssh/.docker/
+.kube/.config/gh/.git-credentials rejected, network `none` or an `autosp-int-*` network verified as
+--internal via docker network inspect, egress allowlists rejected (deny all) until a proxy exists.
+Proven against a real daemon in tests/test_sandbox_docker.py (required in CI, skipped locally only
+when Docker is down).
+
 ## Intended stack (not yet built)
 FastAPI, PostgreSQL, Redis queue, Temporal-style durable workflow, Tree-sitter, S3-compatible storage,
 SSO/SAML, tiered model routing behind a swappable abstraction. Frontend (Next.js) is deferred.
 
 ## Operational requirements still to design
-Data-residency/hosting model (OPEN, D-002); post-merge rollback/incident procedure tied to the finding record.
+Post-merge rollback/incident procedure tied to the finding record.
