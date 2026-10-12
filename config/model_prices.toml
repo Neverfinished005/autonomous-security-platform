@@ -1,0 +1,33 @@
+# Prices used by src/autosp/cost.py. Changing a price needs no code change (D-003).
+# Model prices: USD per million tokens, list price from claude.com/pricing as found by the
+# 2026-10-12 research pass. Re-check before using for customer pricing (D-014).
+as_of = "2026-10-12"
+
+[[model]]
+provider = "anthropic"
+model = "claude-opus-5-5"
+input_per_m = 4.00
+output_per_m = 20.00
+cached_per_m = 0.20
+
+[[model]]
+provider = "anthropic"
+model = "claude-sonnet-5-5"
+input_per_m = 2.00
+output_per_m = 10.00
+cached_per_m = 0.10
+
+[[model]]
+provider = "anthropic"
+model = "claude-haiku-5-5"
+input_per_m = 0.10
+output_per_m = 0.50
+cached_per_m = 0.01
+
+[sandbox]
+# ESTIMATE (UNVERIFIED): order of AWS Fargate x86 on-demand vCPU-hour. Replace with measured cost.
+vcpu_hour_usd = 0.04048
+
+[human]
+# PLACEHOLDER: loaded reviewer cost per hour. Set per design partner / internal estimate.
+hour_usd = 100.0

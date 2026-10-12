@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 007: cost ledger (src/autosp/cost.py) + config/model_prices.toml (Claude 5.5 list prices as of
+  2026-10-12; sandbox vCPU-hour = ESTIMATE; human hour = PLACEHOLDER). Unknown models flagged, never
+  $0; cost_to_close set only at terminal status and only if every entry is priced. Replay test of a
+  RED+BLUE fake run checks exact per-component totals. verify.sh: 380 passed, exit 0.
 - Task 006: BLUE (src/autosp/agents/blue.py) + disposable workspace/snapshots (src/autosp/workspace.py).
   No .git/RED scratch in workspace, RED payload never in prompts, protected paths + suppression markers
   escalate (new REMEDIATION->ESCALATED, D-028), independent final-diff check, source repo proven
