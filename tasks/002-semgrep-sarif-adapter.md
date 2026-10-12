@@ -1,6 +1,6 @@
 # Task 002: Semgrep SARIF ingestion adapter -> normalized findings
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-12).
 Window: Days 1-30. Depends on: 001.
 
 ## Goal

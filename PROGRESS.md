@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 002: SARIF 2.1.0 adapter (src/autosp/ingest/sarif.py), deterministic IDs, raw sha256 refs,
+  IngestError on malformed/oversized. Fixture is hand-written to spec, not yet a real Semgrep run
+  (replace once Task 005 test app exists). verify.sh: 294 passed, exit 0.
 - Task 001: Finding C.7 fields locked by test, typed ModelProvenance, cost_to_close >= 0,
   SUPPRESSED only with reason, exhaustive state-pair test. verify.sh: 279 passed, exit 0.
 - NotebookLM source brief and overview prompt prepared from project docs and dated research; claims distinguish implemented work, plans, and unverified hypotheses.

@@ -1,0 +1,63 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep OSS",
+          "semanticVersion": "1.90.0",
+          "rules": [
+            {
+              "id": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+              "shortDescription": {"text": "Detected possible formatted SQL query"},
+              "defaultConfiguration": {"level": "warning"},
+              "properties": {
+                "precision": "very-high",
+                "security-severity": "7.5",
+                "tags": ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command", "OWASP-A03:2021 - Injection", "security"]
+              }
+            },
+            {
+              "id": "python.flask.security.audit.debug-enabled.debug-enabled",
+              "shortDescription": {"text": "Flask debug mode enabled"},
+              "defaultConfiguration": {"level": "note"},
+              "properties": {
+                "tags": ["CWE-489: Active Debug Code", "security"]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+          "level": "warning",
+          "message": {"text": "Detected possible formatted SQL query. Use parameterized queries instead."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "app/db.py"},
+                "region": {"startLine": 14, "snippet": {"text": "cur.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\")"}}
+              }
+            }
+          ],
+          "fingerprints": {"matchBasedId/v1": "3f1c9a0d5e7b2a6c"}
+        },
+        {
+          "ruleId": "python.flask.security.audit.debug-enabled.debug-enabled",
+          "level": "note",
+          "message": {"text": "Flask debug mode enabled."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "app/main.py"},
+                "region": {"startLine": 30, "snippet": {"text": "app.run(debug=True)"}}
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
