@@ -1,0 +1,224 @@
+"""Verified patch -> pull request + check run; webhooks -> approval / completion (Task 012).
+
+autosp never calls the merge API. A job completes only when GitHub reports the PR merged, the
+merged head is exactly the commit autosp created, and a human approval for that exact patch hash
+was recorded from a verified pull_request_review webhook.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+import psycopg
+
+from autosp.agents.blue import BluePatch
+from autosp.db import (
+    ApprovalError,
+    append_audit,
+    complete_with_approval,
+    record_merge_approval,
+    transition_and_persist,
+)
+from autosp.github.client import GitHubClient
+from autosp.models import Finding, VerificationOutcome
+from autosp.state_machine import Job, State
+
+CHECK_NAME = "autosp verification"
+BRANCH_PREFIX = "autosp/fix/"
+
+
+@dataclass(frozen=True)
+class PullRequestRecord:
+    repo: str  # "owner/name"
+    number: int
+    url: str
+    branch: str
+    head_sha: str
+    patch_sha256: str
+    check_run_id: int
+
+
+def pr_body(
+    finding: Finding, patch: BluePatch, verification_json: str, cost_usd: float | None
+) -> str:
+    cost = f"${cost_usd:.4f} so far" if cost_usd is not None else "not yet complete"
+    return "\n".join(
+        [
+            f"## autosp verified fix for `{finding.finding_id}`",
+            "",
+            f"- Finding: {finding.category} at `{finding.location}` (from {finding.source_tool})",
+            f"- Files changed: {', '.join(f'`{p}`' for p in patch.affected_files)}",
+            f"- Patch sha256: `{patch.digest()}`",
+            f"- Measured cost: {cost}",
+            "",
+            "### Verification",
+            "Independent Tri-Gate verification (exploit retest, mutation re-probe, regression and "
+            "diff audit). Full record:",
+            "```json",
+            verification_json,
+            "```",
+            "",
+            "### Limitations",
+            "- Verification covers the tested scope only; it is not a guarantee that the "
+            "application is secure.",
+            "- This change must be reviewed and approved by a human before merging. Approving a "
+            "later commit than the one autosp created does not count as approval of this patch.",
+            "",
+            f"Rollback: {patch.rollback_instructions}",
+        ]
+    )
+
+
+def open_fix_pr(
+    client: GitHubClient,
+    repo: str,
+    base_branch: str,
+    finding: Finding,
+    patch: BluePatch,
+    verification: VerificationOutcome,
+    verification_json: str,
+    cost_usd: float | None = None,
+) -> PullRequestRecord:
+    if verification is not VerificationOutcome.VERIFIED_FIXED:
+        raise ValueError("only VERIFIED_FIXED patches are delivered as pull requests")
+    base = client.request("GET", f"/repos/{repo}/git/ref/heads/{base_branch}")
+    base_sha = base["object"]["sha"]
+    base_commit = client.request("GET", f"/repos/{repo}/git/commits/{base_sha}")
+    tree_items: list[dict[str, Any]] = [
+        {"path": path, "mode": "100644", "type": "blob", "content": content}
+        if content is not None
+        else {"path": path, "mode": "100644", "type": "blob", "sha": None}
+        for path, content in sorted(patch.patched_files.items())
+    ]
+    tree = client.request(
+        "POST",
+        f"/repos/{repo}/git/trees",
+        {"base_tree": base_commit["tree"]["sha"], "tree": tree_items},
+    )
+    commit = client.request(
+        "POST",
+        f"/repos/{repo}/git/commits",
+        {
+            "message": f"autosp: fix {finding.category} in {finding.location}\n\n"
+            f"Finding {finding.finding_id}; patch sha256 {patch.digest()}",
+            "tree": tree["sha"],
+            "parents": [base_sha],
+        },
+    )
+    branch = BRANCH_PREFIX + finding.finding_id
+    client.request(
+        "POST", f"/repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]}
+    )
+    pr = client.request(
+        "POST",
+        f"/repos/{repo}/pulls",
+        {
+            "title": f"autosp: verified fix for {finding.category} ({finding.finding_id})",
+            "head": branch,
+            "base": base_branch,
+            "body": pr_body(finding, patch, verification_json, cost_usd),
+        },
+    )
+    check = client.request(
+        "POST",
+        f"/repos/{repo}/check-runs",
+        {
+            "name": CHECK_NAME,
+            "head_sha": commit["sha"],
+            "status": "completed",
+            "conclusion": "success",
+            "output": {
+                "title": "VERIFIED_FIXED (human approval still required)",
+                "summary": f"Patch sha256 {patch.digest()}. Tri-Gate passed.",
+            },
+        },
+    )
+    return PullRequestRecord(
+        repo=repo,
+        number=int(pr["number"]),
+        url=str(pr["html_url"]),
+        branch=branch,
+        head_sha=str(commit["sha"]),
+        patch_sha256=patch.digest(),
+        check_run_id=int(check["id"]),
+    )
+
+
+class WebhookOutcome(StrEnum):
+    IGNORED = "ignored"
+    APPROVAL_RECORDED = "approval_recorded"
+    APPROVAL_IGNORED = "approval_ignored"
+    COMPLETED = "completed"
+    REJECTED = "rejected"
+    MERGED_WITHOUT_VALID_APPROVAL = "merged_without_valid_approval"
+
+
+def handle_event(
+    conn: psycopg.Connection,
+    tenant_id: uuid.UUID,
+    job: Job,
+    finding_id: str,
+    pr: PullRequestRecord,
+    event: str,
+    payload: dict[str, Any],
+    *,
+    bot_login: str,
+) -> WebhookOutcome:
+    """Apply one VERIFIED webhook (see webhooks.parse_verified) to a job in MERGE_REVIEW."""
+    pr_payload = payload.get("pull_request") or {}
+    if int(pr_payload.get("number", -1)) != pr.number:
+        return WebhookOutcome.IGNORED
+
+    if event == "pull_request_review" and payload.get("action") == "submitted":
+        review = payload.get("review") or {}
+        user = review.get("user") or {}
+        reasons = []
+        if str(review.get("state", "")).lower() != "approved":
+            return WebhookOutcome.IGNORED
+        if user.get("type") == "Bot" or user.get("login") == bot_login:
+            reasons.append("approval by a bot account")
+        if review.get("commit_id") != pr.head_sha:
+            reasons.append("approval is for a different commit than autosp created")
+        if reasons:
+            append_audit(
+                conn,
+                tenant_id,
+                "merge.approval_ignored",
+                {"job_id": job.job_id, "review_id": review.get("id"), "reasons": reasons},
+            )
+            return WebhookOutcome.APPROVAL_IGNORED
+        record_merge_approval(
+            conn,
+            tenant_id,
+            job_id=job.job_id,
+            finding_id=finding_id,
+            approver=str(user.get("login", "")),
+            source=f"github:pull_request_review:{review.get('id')}",
+            patch_sha256=pr.patch_sha256,
+        )
+        return WebhookOutcome.APPROVAL_RECORDED
+
+    if event == "pull_request" and payload.get("action") == "closed":
+        if not pr_payload.get("merged"):
+            transition_and_persist(conn, tenant_id, job, State.REJECTED)
+            return WebhookOutcome.REJECTED
+        merged_head = (pr_payload.get("head") or {}).get("sha")
+        if merged_head != pr.head_sha:
+            append_audit(
+                conn,
+                tenant_id,
+                "merge.head_changed",
+                {"job_id": job.job_id, "expected": pr.head_sha, "merged": merged_head},
+            )
+            return WebhookOutcome.MERGED_WITHOUT_VALID_APPROVAL
+        try:
+            complete_with_approval(conn, tenant_id, job, pr.patch_sha256)
+        except ApprovalError:
+            append_audit(conn, tenant_id, "merge.without_approval", {"job_id": job.job_id})
+            return WebhookOutcome.MERGED_WITHOUT_VALID_APPROVAL
+        return WebhookOutcome.COMPLETED
+
+    return WebhookOutcome.IGNORED

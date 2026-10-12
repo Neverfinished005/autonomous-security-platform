@@ -10,6 +10,7 @@ the patch.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -62,6 +63,11 @@ class BluePatch:
     test_results: str
     residual_concerns: str
     rollback_instructions: str
+
+    def digest(self) -> str:
+        """Canonical hash of the exact file contents; approvals are bound to this value."""
+        canonical = json.dumps(self.patched_files, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 @dataclass

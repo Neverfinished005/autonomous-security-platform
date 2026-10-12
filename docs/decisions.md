@@ -46,3 +46,7 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   CodeQL CLI on customer code (CodeQL CLI license restricts use on non-open-source code without GHAS).
 - **D-032 Persistence (2026-10-12).** PostgreSQL + psycopg 3 (approved dependency), plain SQL
   migrations, no ORM until schema churn justifies one. Tenant isolation by RLS from day one.
+- **D-033 GitHub delivery (2026-10-12).** Private GitHub App with contents/pull_requests/checks write
+  and metadata read only (config/github_app.json; admin refused in code). autosp opens a bot-branch PR
+  and check run but never merges. COMPLETED requires: verified webhook, non-bot approval on the exact
+  commit autosp created, merge reported by GitHub with that same head sha.

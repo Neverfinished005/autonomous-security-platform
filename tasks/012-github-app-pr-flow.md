@@ -1,6 +1,6 @@
 # Task 012: GitHub App pull-request flow with the human merge gate
 
-Status: NOT STARTED, awaiting user approval.
+Status: CODE DONE (2026-10-12); live demo pending user GitHub App.
 Window: Days 31-60. Depends on: 010, 011.
 
 ## Goal

@@ -1,0 +1,102 @@
+"""A tiny local fake of the GitHub REST endpoints autosp uses. No network beyond 127.0.0.1."""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+
+@dataclass
+class Recorded:
+    method: str
+    path: str
+    headers: dict[str, str]
+    body: Any
+
+
+@dataclass
+class FakeGitHub:
+    base_url: str = ""
+    requests: list[Recorded] = field(default_factory=list)
+    installation_token: str = "ghs_FAKE_SECRET_TOKEN"
+
+    def paths(self, method: str | None = None) -> list[str]:
+        return [r.path for r in self.requests if method is None or r.method == method]
+
+    def body_of(self, method: str, suffix: str) -> Any:
+        for r in self.requests:
+            if r.method == method and r.path.endswith(suffix):
+                return r.body
+        raise KeyError(suffix)
+
+
+def _handler(state: FakeGitHub) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:  # keep test output quiet
+            return
+
+        def _reply(self, status: int, payload: Any) -> None:
+            data = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _handle(self, method: str) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b""
+            body = json.loads(raw) if raw else None
+            state.requests.append(Recorded(method, self.path, dict(self.headers.items()), body))
+            p = self.path
+            routes: dict[tuple[str, str], Any] = {
+                ("GET", "/git/ref/heads/main"): {"object": {"sha": "base000"}},
+                ("GET", "/git/commits/base000"): {"sha": "base000", "tree": {"sha": "tree000"}},
+                ("POST", "/git/trees"): {"sha": "tree111"},
+                ("POST", "/git/commits"): {"sha": "commit111"},
+                ("POST", "/git/refs"): {"ref": "refs/heads/x", "object": {"sha": "commit111"}},
+                ("POST", "/pulls"): {"number": 7, "html_url": "https://github.test/o/r/pull/7"},
+                ("POST", "/check-runs"): {"id": 99},
+            }
+            if (
+                method == "POST"
+                and p.startswith("/app/installations/")
+                and p.endswith("/access_tokens")
+            ):
+                return self._reply(201, {"token": state.installation_token})
+            for (m, suffix), payload in routes.items():
+                if m == method and p.endswith(suffix):
+                    return self._reply(201 if method == "POST" else 200, payload)
+            # Echo the auth header so tests can prove the client redacts it from errors.
+            auth = self.headers.get("Authorization", "")
+            return self._reply(404, {"message": f"Not Found ({auth})"})
+
+        def do_GET(self) -> None:
+            self._handle("GET")
+
+        def do_POST(self) -> None:
+            self._handle("POST")
+
+        def do_PUT(self) -> None:
+            self._handle("PUT")
+
+    return Handler
+
+
+@contextmanager
+def fake_github() -> Iterator[FakeGitHub]:
+    state = FakeGitHub()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(state))
+    state.base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield state
+    finally:
+        server.shutdown()
+        server.server_close()

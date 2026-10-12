@@ -5,6 +5,7 @@ description = "Verified remediation layer for existing security-scanner findings
 requires-python = ">=3.11"
 dependencies = [
     "psycopg[binary]>=3.2",
+    "pyjwt[crypto]>=2.9",
 ]
 
 [dependency-groups]

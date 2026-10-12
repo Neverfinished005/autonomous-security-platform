@@ -10,6 +10,8 @@
 | git | version control |
 | Docker 29.x | sandbox (busybox, python:3.11.9-slim) and test Postgres (postgres:16.4) |
 | psycopg 3 | PostgreSQL driver (runtime dependency, Task 011) |
+| PyJWT[crypto] | RS256 GitHub App JWTs (runtime dependency, Task 012) |
+| tests/fake_github.py | local fake GitHub REST server for CI (no live GitHub calls) |
 | Node 24 / npm | only for a future frontend; not used yet |
 
 ## Proposals (NOT installed; need approval)

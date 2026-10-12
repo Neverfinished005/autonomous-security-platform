@@ -267,7 +267,7 @@ def verify(
     transition(job, State.VERIFICATION)
     gates: list[GateResult] = []
     red_src, red_sha = _load_artifact(artifact_dir, red_test_ref)
-    patch_sha = hashlib.sha256(json.dumps(patch.patched_files, sort_keys=True).encode()).hexdigest()
+    patch_sha = patch.digest()
 
     # Gate 1
     if red_src is None:

@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 012 (code): GitHub App flow (src/autosp/github/): RS256 app JWT, repo-scoped installation
+  tokens, admin permission refused, HMAC webhook verification + replay guard, PR + check run via git
+  data API, approvals only from non-bot reviews of autosp's exact commit, completion only on merge
+  of that head. Tested against tests/fake_github.py + real Postgres. New dep PyJWT[crypto] 2.15.1.
+  verify.sh: 463 passed, exit 0. LIVE DEMO PENDING (needs user's GitHub App + test repo).
 - Task 011: PostgreSQL persistence (src/autosp/db/, migrations/0001_init.sql). RLS on every tenant
   table, app role cannot bypass; per-tenant hash-chained append-only audit log (edit/delete/reorder
   detected); approvals immutable and bound to exact patch hash; transitions + audit atomic. New dep
@@ -73,7 +78,10 @@ Resume from: AGENTS.md, then this file.
 - Real model provider adapter once a commercial API key exists (D-003 prices in config).
 
 ## Blockers
-- None.
+- Task 012 live demo: user must register a private GitHub App (config/github_app.json permissions),
+  install it on a test repo with branch protection (1 approving review), and provide App id, private
+  key and webhook secret via env vars (never committed).
+- Task 013 real-model run: commercial Anthropic API key (not the Claude Code subscription).
 
 ## Open decisions (see docs/decisions.md)
 - D-001 ICP phase, D-003 model pricing basis. (D-002 decided: hosted on AWS.)
