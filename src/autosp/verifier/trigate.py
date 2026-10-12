@@ -1,0 +1,375 @@
+"""Tri-Gate verifier for SQLi (Task 010, blueprint C.6, D-012).
+
+No LLM decides anything here. Inputs come from the orchestrator: RED's stored test (by artifact
+hash, never from BLUE), BLUE's patched files, and the Task 009 regression report.
+
+  Gate 1  exploit-defeat retest: RED's test still FAILS on the original and now PASSES on the patch.
+  Gate 2  mutation re-probe: every payload in the code-owned corpus is substituted into RED's test;
+          all variants must pass on the patch. No substitutable payload -> N/A (human review).
+  Gate 3  regression + diff audit: regression PASS, no deleted public functions, no unconditional
+          early return/raise in changed functions, no string-built SQL reaching execute().
+
+Outcome precedence: NOT_FIXED > REGRESSION > INCONCLUSIVE > NEEDS_HUMAN_REVIEW > VERIFIED_FIXED.
+A gate that cannot run is INCONCLUSIVE, never a pass.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import shutil
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from autosp.agents.blue import BluePatch
+from autosp.models import Finding, VerificationOutcome
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.sandbox import run as sandbox_run
+from autosp.state_machine import Job, State, TransitionError, transition
+from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tree
+from autosp.unittest_output import UnitTestRun, parse_unittest
+from autosp.usage import SandboxUsage, UsageLog
+from autosp.workspace import EXCLUDED
+
+STAGE = "verifier"
+VERIFIER_IMAGE = "python:3.11.9-slim-bookworm"
+SCRATCH = "autosp_verify"
+CORPUS_DIR = Path(__file__).parent / "payloads"
+SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw"})
+_SQL_HINTS = ("'", '"', "--", " or ", " union ", ";")
+
+Runner = Callable[[SandboxSpec], SandboxResult]
+VO = VerificationOutcome
+_PRECEDENCE = [
+    VO.NOT_FIXED,
+    VO.REGRESSION,
+    VO.INCONCLUSIVE,
+    VO.NEEDS_HUMAN_REVIEW,
+    VO.VERIFIED_FIXED,
+]
+
+
+@dataclass
+class GateResult:
+    gate: str
+    status: str  # "pass" | "fail" | "inconclusive" | "n/a"
+    outcome: VerificationOutcome
+    details: list[str] = field(default_factory=list)
+
+
+@dataclass
+class VerificationResult:
+    outcome: VerificationOutcome
+    gates: list[GateResult]
+    corpus_version: str
+    red_test_sha256: str | None
+    patch_sha256: str
+    at: str
+
+
+def load_corpus(cwe: str) -> tuple[list[str], str]:
+    path = CORPUS_DIR / f"{cwe.lower().replace('-', '')}.txt"
+    if not path.is_file():
+        return [], "none"
+    raw = path.read_bytes()
+    payloads = [
+        line
+        for line in raw.decode("utf-8").splitlines()
+        if line.strip() and not line.startswith("# ")
+    ]
+    return payloads, f"{path.name}:sha256:{hashlib.sha256(raw).hexdigest()[:16]}"
+
+
+def _load_artifact(artifact_dir: Path, ref: str) -> tuple[str | None, str | None]:
+    digest = ref.rsplit(":", 1)[-1]
+    path = artifact_dir / digest
+    if not ref.startswith("artifact:sha256:") or not path.is_file():
+        return None, None
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        return None, None  # tampered artifact
+    return data.decode("utf-8"), digest
+
+
+def _run_tests(
+    tree: Path,
+    tests: dict[str, str],
+    runner: Runner,
+    usage: UsageLog,
+    job_id: str,
+    finding_id: str,
+) -> UnitTestRun:
+    (tree / SCRATCH).mkdir(exist_ok=True)
+    (tree / SCRATCH / "__init__.py").write_text("", "utf-8")
+    for name, source in tests.items():
+        (tree / SCRATCH / name).write_text(source, "utf-8")
+    spec = SandboxSpec(
+        image=VERIFIER_IMAGE,
+        command=("python", "-m", "unittest", "discover", "-s", SCRATCH, "-t", ".", "-v"),
+        workspace=tree,
+        env=(("PYTHONDONTWRITEBYTECODE", "1"),),
+        timeout_s=120.0,
+    )
+    result = runner(spec)
+    usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
+    return parse_unittest(result)
+
+
+# ---------- Gate 2 helpers: substitute payload literals in RED's test ----------
+
+
+class _Substitute(ast.NodeTransformer):
+    def __init__(self, payload: str) -> None:
+        self.payload = payload
+        self.count = 0
+
+    def visit_Constant(self, node: ast.Constant) -> ast.AST:
+        if isinstance(node.value, str) and any(h in node.value.lower() for h in _SQL_HINTS):
+            self.count += 1
+            return ast.copy_location(ast.Constant(self.payload), node)
+        return node
+
+
+def mutate_test(source: str, payload: str) -> str | None:
+    tree = ast.parse(source)
+    sub = _Substitute(payload)
+    new = sub.visit(tree)
+    if sub.count == 0:
+        return None
+    return ast.unparse(ast.fix_missing_locations(new))
+
+
+# ---------- Gate 3 helpers: static diff audit ----------
+
+
+def _functions(source: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return {}
+    return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+
+
+def _first_statement(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.stmt | None:
+    body = list(fn.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+        body = body[1:]  # skip docstring
+    return body[0] if body else None
+
+
+def _is_constant_value(node: ast.expr | None) -> bool:
+    if node is None or isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.List | ast.Tuple | ast.Set):
+        return not node.elts
+    return isinstance(node, ast.Dict) and not node.keys
+
+
+def _returns_only_constants(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    returns = [n for n in ast.walk(fn) if isinstance(n, ast.Return)]
+    return bool(returns) and all(_is_constant_value(r.value) for r in returns)
+
+
+def _is_string_built(node: ast.AST | None) -> bool:
+    if isinstance(node, ast.JoinedStr):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Mod):
+        return True
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "format"
+    )
+
+
+def _string_built_sql(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[int]:
+    built_names = {
+        t.id
+        for n in ast.walk(fn)
+        if isinstance(n, ast.Assign) and _is_string_built(n.value)
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+    lines: list[int] = []
+    for n in ast.walk(fn):
+        if (
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr in SQL_SINKS
+            and n.args
+        ):
+            arg = n.args[0]
+            if _is_string_built(arg) or (isinstance(arg, ast.Name) and arg.id in built_names):
+                lines.append(n.lineno)
+    return lines
+
+
+def audit_diff(original: Path, patch: BluePatch) -> list[tuple[VerificationOutcome, str]]:
+    problems: list[tuple[VerificationOutcome, str]] = []
+    for rel, new_src in sorted(patch.patched_files.items()):
+        if not rel.endswith(".py"):
+            continue
+        old_path = original / rel
+        old_src = old_path.read_text("utf-8") if old_path.is_file() else ""
+        old_fns = _functions(old_src)
+        if new_src is None:
+            for name in old_fns:
+                if not name.startswith("_"):
+                    problems.append((VO.REGRESSION, f"{rel}: file with public {name}() deleted"))
+            continue
+        new_fns = _functions(new_src)
+        for name in old_fns:
+            if not name.startswith("_") and name not in new_fns:
+                problems.append((VO.REGRESSION, f"{rel}: public function {name}() removed"))
+        for name, fn in new_fns.items():
+            old = old_fns.get(name)
+            if old is not None and ast.dump(old) == ast.dump(fn):
+                continue  # unchanged function
+            first = _first_statement(fn)
+            stubbed = (
+                old is not None
+                and _returns_only_constants(fn)
+                and not (_returns_only_constants(old))
+            )
+            if isinstance(first, ast.Return | ast.Raise) or stubbed:
+                problems.append(
+                    (VO.REGRESSION, f"{rel}: {name}() returns/raises unconditionally (stubbed)")
+                )
+            for line in _string_built_sql(fn):
+                problems.append((VO.NOT_FIXED, f"{rel}:{line}: SQL still built from strings"))
+    return problems
+
+
+# ---------- verifier ----------
+
+
+def _worst(outcomes: list[VerificationOutcome]) -> VerificationOutcome:
+    return min(outcomes, key=_PRECEDENCE.index) if outcomes else VO.VERIFIED_FIXED
+
+
+def verify(
+    finding: Finding,
+    job: Job,
+    original: Path,
+    patch: BluePatch,
+    regression: RegressionReport,
+    *,
+    red_test_ref: str,
+    artifact_dir: Path,
+    usage: UsageLog,
+    runner: Runner = sandbox_run,
+) -> VerificationResult:
+    if job.state is not State.RETEST:
+        raise ValueError(f"job must be in RETEST, not {job.state}")
+    transition(job, State.VERIFICATION)
+    gates: list[GateResult] = []
+    red_src, red_sha = _load_artifact(artifact_dir, red_test_ref)
+    patch_sha = hashlib.sha256(json.dumps(patch.patched_files, sort_keys=True).encode()).hexdigest()
+
+    # Gate 1
+    if red_src is None:
+        gates.append(GateResult("gate1", "inconclusive", VO.INCONCLUSIVE, ["RED artifact missing"]))
+    else:
+        with job_workspace(prefix="autosp-g1o-") as ws:
+            shutil.copytree(
+                original, ws, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDED)
+            )
+            on_orig = _run_tests(
+                ws, {"test_red.py": red_src}, runner, usage, job.job_id, finding.finding_id
+            )
+        with job_workspace(prefix="autosp-g1p-") as ws:
+            build_patched_tree(original, patch, ws)
+            on_patch = _run_tests(
+                ws, {"test_red.py": red_src}, runner, usage, job.job_id, finding.finding_id
+            )
+        detail = [
+            f"original: ran={on_orig.ran} failures={on_orig.failures} errors={on_orig.errors}",
+            f"patched: ran={on_patch.ran} failures={on_patch.failures} errors={on_patch.errors}",
+        ]
+        if not (on_orig.ran >= 1 and on_orig.failures >= 1 and on_orig.errors == 0):
+            gates.append(
+                GateResult(
+                    "gate1",
+                    "inconclusive",
+                    VO.INCONCLUSIVE,
+                    [*detail, "RED test no longer reproduces on original"],
+                )
+            )
+        elif on_patch.all_passed:
+            gates.append(GateResult("gate1", "pass", VO.VERIFIED_FIXED, detail))
+        else:
+            gates.append(GateResult("gate1", "fail", VO.NOT_FIXED, detail))
+
+    # Gate 2
+    corpus, corpus_version = load_corpus(finding.category)
+    variants: dict[str, str] = {}
+    if red_src is not None:
+        for i, payload in enumerate(corpus):
+            mutated = mutate_test(red_src, payload)
+            if mutated is not None:
+                variants[f"test_mut_{i:03d}.py"] = mutated
+    if red_src is None:
+        gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, ["RED artifact missing"]))
+    elif not corpus or not variants:
+        gates.append(
+            GateResult(
+                "gate2",
+                "n/a",
+                VO.NEEDS_HUMAN_REVIEW,
+                ["no corpus or no substitutable payload literal"],
+            )
+        )
+    else:
+        with job_workspace(prefix="autosp-g2-") as ws:
+            build_patched_tree(original, patch, ws)
+            run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id)
+        detail = [
+            f"variants={len(variants)} ran={run.ran} failures={run.failures} errors={run.errors}"
+        ]
+        if run.timed_out or run.ran < len(variants):
+            gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
+        elif run.failures or run.errors:
+            gates.append(GateResult("gate2", "fail", VO.NOT_FIXED, detail))
+        else:
+            gates.append(GateResult("gate2", "pass", VO.VERIFIED_FIXED, detail))
+
+    # Gate 3
+    problems = audit_diff(original, patch)
+    reg = regression.outcome
+    g3_details = [f"regression={reg.value}", *regression.reasons, *(p for _, p in problems)]
+    g3_outcomes = [o for o, _ in problems]
+    if reg is RegressionOutcome.FAIL:
+        g3_outcomes.append(VO.REGRESSION)
+    elif reg is RegressionOutcome.INCONCLUSIVE:
+        g3_outcomes.append(VO.INCONCLUSIVE)
+    g3 = _worst(g3_outcomes)
+    status = (
+        "pass" if g3 is VO.VERIFIED_FIXED else ("inconclusive" if g3 is VO.INCONCLUSIVE else "fail")
+    )
+    gates.append(GateResult("gate3", status, g3, g3_details))
+
+    outcome = _worst([g.outcome for g in gates])
+    result = VerificationResult(
+        outcome=outcome,
+        gates=gates,
+        corpus_version=corpus_version,
+        red_test_sha256=red_sha,
+        patch_sha256=patch_sha,
+        at=datetime.now(UTC).isoformat(),
+    )
+    job.verification = outcome
+    finding.verification_record = json.dumps(asdict(result), sort_keys=True)
+
+    if outcome is VO.VERIFIED_FIXED:
+        transition(job, State.MERGE_REVIEW)
+    elif outcome in (VO.NOT_FIXED, VO.REGRESSION):
+        try:
+            transition(job, State.REMEDIATION)
+        except TransitionError:
+            transition(job, State.ESCALATED)
+    else:
+        transition(job, State.ESCALATED)
+    return result

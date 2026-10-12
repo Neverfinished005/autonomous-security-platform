@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 010: Tri-Gate verifier for SQLi (src/autosp/verifier/). Real-Docker: parameterized patch
+  VERIFIED_FIXED -> MERGE_REVIEW; denylist passes Gate 1 but fails Gate 2; stubbed patch fails Gate 3;
+  f-string NOT_FIXED; missing/tampered RED artifact INCONCLUSIVE. Agents cannot import the verifier
+  (tested). verify.sh: 412 passed, exit 0.
 - Task 009: regression runner (src/autosp/testing.py). Patched tree rebuilt from original + BLUE
   patched files, protected paths always from original; baseline test-count guard; crash/timeout =
   INCONCLUSIVE; budget exhaustion escalates (new TESTING->ESCALATED, D-030). Shared policy.py and

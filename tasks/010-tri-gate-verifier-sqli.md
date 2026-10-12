@@ -1,6 +1,6 @@
 # Task 010: Tri-Gate verifier for SQLi
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-12).
 Window: Days 31-60. Depends on: 005, 006, 009.
 
 ## Goal

@@ -1,0 +1,21 @@
+# CWE-89 mutation corpus v1 (Gate 2). One payload per line; lines starting with "# " are comments.
+# Code-owned and versioned; never shown to BLUE. None of these is a legitimate user name, so a
+# correctly parameterized lookup must treat each as an ordinary, non-matching string.
+' OR '1'='1
+' OR 1=1 --
+' OR 1=1#
+" OR ""="
+') OR ('1'='1
+' OR 'a'='a' /*
+x' OR 'x'='x
+' UNION SELECT id, secret FROM users --
+' UNION ALL SELECT 1, name FROM users --
+'; DROP TABLE users; --
+admin'--
+' AND 1=0 UNION SELECT id, name FROM users WHERE '1'='1
+' OR '1'='1' LIMIT 1 --
+' OR name LIKE '%
+'||(SELECT name FROM users LIMIT 1)||'
+%27%20OR%20%271%27%3D%271
+' oR '1'='1
+'/**/OR/**/'1'='1

@@ -33,6 +33,17 @@ BLUE patch -> tests -> retest -> Tri-Gate verifier -> MERGE_REVIEW -> human appr
 3. Regression and lint audit: customer suite passes; static analysis finds no new high-confidence issue.
 A verified result only lets the merge gate present the patch to a human.
 
+### Implemented today (src/autosp/verifier/trigate.py, Task 010, SQLi)
+- Gate 1: RED's test (loaded by artifact hash, integrity-checked) must still fail on the original
+  and pass on the rebuilt patched tree; otherwise NOT_FIXED, or INCONCLUSIVE if it no longer reproduces.
+- Gate 2: each payload in verifier/payloads/cwe89.txt is substituted (via `ast`) into RED's SQL-ish
+  string literals; every variant must pass. No corpus or no literal -> N/A -> NEEDS_HUMAN_REVIEW.
+- Gate 3: Task 009 regression must PASS, and an `ast` diff audit rejects removed public functions,
+  stubbed functions (unconditional/constant-only returns) and string-built SQL reaching execute().
+- Precedence NOT_FIXED > REGRESSION > INCONCLUSIVE > NEEDS_HUMAN_REVIEW > VERIFIED_FIXED. Only
+  VERIFIED_FIXED moves to MERGE_REVIEW; NOT_FIXED/REGRESSION retry (or escalate when the budget is
+  spent); the rest escalate. Result stored as JSON in Finding.verification_record.
+
 ## State machine (implemented in state_machine.py)
 CREATED -> SCOPE_VALIDATION (-> INGESTION | REJECTED) -> INGESTION -> TRIAGE (-> INVESTIGATION | COMPLETED)
 -> INVESTIGATION (-> REMEDIATION | CLOSED_INCONCLUSIVE) -> REMEDIATION (-> TESTING | ESCALATED) -> TESTING (-> RETEST | REMEDIATION | ESCALATED)
