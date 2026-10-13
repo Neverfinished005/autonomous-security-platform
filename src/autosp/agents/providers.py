@@ -1,0 +1,241 @@
+"""Provider-agnostic model layer (Task 022).
+
+`from_env()` selects the provider (MODEL_PROVIDER = gemini | anthropic), the model name
+(GEMINI_MODEL / ANTHROPIC_MODEL, falling back to MODEL_NAME) and the key (GEMINI_API_KEY /
+ANTHROPIC_API_KEY). Each agent run gets a fresh transport wrapped in `ResilientModelClient`, which
+adds backoff on rate limits / transient errors and never retries auth errors. Free-tier providers
+may only be pointed at `testapps/` or an explicit allowlist of our own test repos.
+
+Never logged: API keys, prompts, model output. Logged: provider, model, attempt, wait, error class.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import random
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from autosp.agents.model_client import ModelClient, ModelRequest, ModelResponse, ToolCall
+
+log = logging.getLogger("autosp.agents.providers")
+REPO_ROOT = Path(__file__).resolve().parents[3]
+TESTAPPS = REPO_ROOT / "testapps"
+DEV_PROVIDERS = frozenset({"gemini"})  # free tier: development only (D-036)
+KEY_VARS = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+MODEL_VARS = {"gemini": "GEMINI_MODEL", "anthropic": "ANTHROPIC_MODEL"}
+
+
+# ---------- errors a transport raises ----------
+
+
+class ProviderError(Exception):
+    """Base class. Messages must never contain keys, prompts or response bodies."""
+
+
+class RateLimited(ProviderError):
+    def __init__(self, message: str = "rate limited", retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class TransientError(ProviderError):
+    """Timeouts, connection resets, 408 and 5xx: safe to retry."""
+
+
+class AuthError(ProviderError):
+    """401/403 or an invalid key: never retried."""
+
+
+class ProviderUnavailable(ProviderError):
+    """Retries exhausted."""
+
+
+class ProviderConfigError(ValueError):
+    """Missing or invalid provider configuration (names the variable, never its value)."""
+
+
+class DevRepoRefused(PermissionError):
+    """A free-tier provider was pointed at a repository outside the allowed set."""
+
+
+def classify_http_status(
+    status: int, retry_after_header: str | None = None
+) -> ProviderError | None:
+    """Shared mapping for transports: None for 2xx, else the error to raise."""
+    if 200 <= status < 300:
+        return None
+    if status == 429:
+        try:
+            retry_after = float(retry_after_header) if retry_after_header else None
+        except ValueError:
+            retry_after = None
+        return RateLimited(f"HTTP {status}", retry_after)
+    if status in (401, 403):
+        return AuthError(f"HTTP {status}: check the API key and its permissions")
+    if status == 408 or status >= 500:
+        return TransientError(f"HTTP {status}")
+    return ProviderError(f"HTTP {status}")
+
+
+# ---------- transport interface ----------
+
+
+@dataclass(frozen=True)
+class TransportResult:
+    tool_call: ToolCall
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cached_tokens: int = 0
+
+
+class ProviderTransport(Protocol):
+    """One instance per agent run. `send` makes one provider call for one ModelRequest.
+
+    Contract (README "Model provider interface"):
+    - return exactly one ToolCall; `finish` with no args when the model gives none or declines;
+    - report real token counts from the provider response;
+    - raise RateLimited / TransientError / AuthError (use `classify_http_status`) and never put the
+      key, prompt or response body in an exception message.
+    """
+
+    provider: str
+
+    def send(self, request: ModelRequest) -> TransportResult: ...
+
+
+# ---------- resilient client ----------
+
+
+class ResilientModelClient:
+    """ModelClient over a transport: backoff + jitter, no retry on auth, one response per call."""
+
+    def __init__(
+        self,
+        transport: ProviderTransport,
+        *,
+        max_attempts: int = 5,
+        base_delay: float = 1.0,
+        max_delay: float = 30.0,
+        max_total_wait: float = 120.0,
+        sleep: Callable[[float], None] = time.sleep,
+        jitter: Callable[[], float] = random.random,
+    ) -> None:
+        self.transport = transport
+        self.max_attempts = max_attempts
+        self.base_delay = base_delay
+        self.max_delay = max_delay
+        self.max_total_wait = max_total_wait
+        self._sleep = sleep
+        self._jitter = jitter
+
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        waited = 0.0
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                result = self.transport.send(request)
+            except AuthError:
+                log.error("provider=%s auth error: not retrying", self.transport.provider)
+                raise
+            except (RateLimited, TransientError) as exc:
+                if attempt == self.max_attempts:
+                    break
+                backoff = min(self.max_delay, self.base_delay * 2 ** (attempt - 1))
+                delay = backoff * (0.5 + self._jitter() / 2)
+                if isinstance(exc, RateLimited) and exc.retry_after is not None:
+                    delay = max(delay, exc.retry_after)
+                if waited + delay > self.max_total_wait:
+                    break
+                log.warning(
+                    "provider=%s %s attempt=%d waiting %.1fs",
+                    self.transport.provider,
+                    type(exc).__name__,
+                    attempt,
+                    delay,
+                )
+                self._sleep(delay)
+                waited += delay
+                continue
+            return ModelResponse(
+                tool_call=result.tool_call,
+                provider=self.transport.provider,
+                model=result.model,
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
+                cached_tokens=result.cached_tokens,
+            )
+        raise ProviderUnavailable(
+            f"provider {self.transport.provider} unavailable after retries "
+            f"(attempts={self.max_attempts}, waited={waited:.1f}s)"
+        )
+
+
+# ---------- free-tier guard ----------
+
+
+def _allowlist() -> list[Path]:
+    raw = os.environ.get("AUTOSP_DEV_REPO_ALLOWLIST", "")
+    return [Path(p).resolve() for p in raw.split(os.pathsep) if p.strip()]
+
+
+def check_dev_repo(provider: str, repo: Path) -> None:
+    """Refuse a free-tier provider outside testapps/ or AUTOSP_DEV_REPO_ALLOWLIST."""
+    if provider not in DEV_PROVIDERS:
+        return
+    target = repo.resolve()
+    allowed = [TESTAPPS.resolve(), *_allowlist()]
+    if any(target == a or a in target.parents for a in allowed):
+        return
+    raise DevRepoRefused(
+        f"{provider} is a development-only provider; it may only run on testapps/ or repos "
+        "listed in AUTOSP_DEV_REPO_ALLOWLIST"
+    )
+
+
+# ---------- selection ----------
+
+
+class ProviderFactory:
+    """`factory(stage)` -> fresh ResilientModelClient. Exposes `provider` and `check_repo`."""
+
+    def __init__(
+        self, provider: str, model: str, api_key: str, transport_cls: type[ProviderTransport]
+    ) -> None:
+        self.provider = provider
+        self.model = model
+        self._api_key = api_key
+        self._transport_cls = transport_cls
+
+    def __repr__(self) -> str:
+        return f"ProviderFactory(provider={self.provider!r}, model={self.model!r}, key=<redacted>)"
+
+    def __call__(self, stage: str) -> ModelClient:
+        transport = self._transport_cls(model=self.model, api_key=self._api_key)  # type: ignore[call-arg]
+        return ResilientModelClient(transport)
+
+    def check_repo(self, repo: Path) -> None:
+        check_dev_repo(self.provider, repo)
+
+
+def from_env() -> ProviderFactory:
+    from autosp.agents.transports import TRANSPORTS
+
+    provider = os.environ.get("MODEL_PROVIDER", "").strip().lower()
+    if provider not in TRANSPORTS:
+        raise ProviderConfigError(
+            f"MODEL_PROVIDER must be one of {sorted(TRANSPORTS)} (got {provider or 'nothing'})"
+        )
+    model_var = MODEL_VARS[provider]
+    model = os.environ.get(model_var, "").strip() or os.environ.get("MODEL_NAME", "").strip()
+    if not model:
+        raise ProviderConfigError(f"{model_var} (or MODEL_NAME) is not set")
+    key_var = KEY_VARS[provider]
+    key = os.environ.get(key_var, "").strip()
+    if not key:
+        raise ProviderConfigError(f"{key_var} is not set; it is required for {provider}")
+    return ProviderFactory(provider, model, key, TRANSPORTS[provider])

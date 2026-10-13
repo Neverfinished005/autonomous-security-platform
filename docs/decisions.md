@@ -62,3 +62,7 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
 - **D-035 Webhook routing (2026-10-13).** GitHub installation id -> tenant via github_installations
   (ids only, operator-written, app read-only). Replay protection persisted in webhook_deliveries.
   Events map to a job only through the stored pull_requests record. Service is stdlib http.server.
+- **D-036 Provider layer (2026-10-13).** MODEL_PROVIDER selects gemini (development, free tier) or
+  anthropic (before any client work). Free-tier usage is recorded unpriced ('dev model, not for
+  pricing'), never $0, and excluded from pricing data; the free tier may only run on testapps/ or
+  AUTOSP_DEV_REPO_ALLOWLIST. Transports are thin and swappable; CI uses mocks only.

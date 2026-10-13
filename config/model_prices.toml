@@ -3,6 +3,10 @@
 # 2026-10-12 research pass. Re-check before using for customer pricing (D-014).
 as_of = "2026-10-12"
 
+# Development-only providers (free tier). Usage is recorded, never priced; labelled
+# "dev model, not for pricing" and excluded from cost-per-fix data (Task 022).
+dev_providers = ["gemini"]
+
 [[model]]
 provider = "anthropic"
 model = "claude-opus-5-5"

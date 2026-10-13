@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 022: provider layer (src/autosp/agents/providers.py): env selection, ResilientModelClient
+  (backoff+jitter, Retry-After, no auth retry, capped), free-tier repo guard (pipeline refuses before
+  any model call), dev_providers in price table -> unpriced 'dev model, not for pricing' in ledger,
+  report, cost report and benchmark; budget check tolerates dev-only unpriced usage. Transports
+  (src/autosp/agents/transports.py) are marked STUBS with contract tests that run once implemented.
+  CLI `run --model-factory env` default.
 - `python -m autosp serve` (127.0.0.1:8080 default, --host/--port, Ctrl+C clean shutdown, refuses
   without AUTOSP_GITHUB_WEBHOOK_SECRET / AUTOSP_GITHUB_BOT_LOGIN, no secrets logged); tests incl. real
   bind + 401 + port released. docs/GITHUB_APP_DEV_SETUP.md (Option A: env names, Checks, check_run, smee).
@@ -131,7 +137,8 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- tasks/022 (provider-agnostic model layer) written, awaiting approval.
+- GeminiTransport / AnthropicTransport stubs to be implemented (outside this session), then the
+  Gemini smoke run on testapps/sqli_app.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user

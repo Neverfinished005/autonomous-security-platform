@@ -1,6 +1,6 @@
 # Task 022: provider-agnostic model layer (Gemini for development, Anthropic before client work)
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-13) except transports (stubs by agreement).
 Window: pre-live-run. Depends on: 005, 006, 007, 013, 018, envfile loading.
 
 ## Goal

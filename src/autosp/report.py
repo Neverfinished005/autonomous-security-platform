@@ -43,6 +43,8 @@ def render_markdown(data: dict[str, Any]) -> str:
         lines.append(f"- {g['gate']}: {g['status']} ({g['outcome']})")
         lines.extend(f"  - {d}" for d in g.get("details", []))
     lines += ["", "## Cost to close"]
+    if cost.get("dev_model"):
+        lines.append("- **dev model, not for pricing**: model usage is recorded but not priced.")
     if cost.get("complete"):
         lines.append(f"- Total: ${cost['total_usd']:.4f}")
     else:

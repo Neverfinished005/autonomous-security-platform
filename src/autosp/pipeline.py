@@ -20,7 +20,7 @@ from typing import Any
 from autosp.agents.blue import BluePatch, remediate
 from autosp.agents.model_client import ModelClient
 from autosp.agents.red import EvidenceTier, RedRun, reproduce
-from autosp.cost import CostLedger, CostSummary, PriceTable
+from autosp.cost import DEV_MODEL_LABEL, CostLedger, CostSummary, PriceTable
 from autosp.db import (
     append_audit,
     persist_history,
@@ -138,9 +138,13 @@ def _ledger(cfg: PipelineConfig, run: FindingRun) -> CostLedger:
 
 
 def _over_budget(cfg: PipelineConfig, run: FindingRun, started: float) -> str | None:
-    s = _ledger(cfg, run).summary(run.finding.finding_id)
-    if not s.complete:
-        return "cost budget cannot be enforced: unpriced model usage"
+    ledger = _ledger(cfg, run)
+    s = ledger.summary(run.finding.finding_id)
+    unknown = [
+        e for e in ledger.entries if e.usd is None and not e.detail.startswith(DEV_MODEL_LABEL)
+    ]
+    if unknown:
+        return "cost budget cannot be enforced: usage from a model missing from the price table"
     if s.total_usd > cfg.max_cost_usd:
         return f"cost budget exceeded: ${s.total_usd:.4f} > ${cfg.max_cost_usd:.4f}"
     if time.monotonic() - started > cfg.max_wall_seconds:
@@ -167,12 +171,17 @@ def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSumm
         record_cost_entries(conn, cfg.tenant_id, ledger.entries)
     _add_provenance(run)
     _persist(cfg, deps, run, "finding.closed", {"status": run.finding.status.value})
-    run.report_paths = write_report(report_data(run, summary), cfg.artifact_dir / "reports")
+    run.report_paths = write_report(
+        report_data(run, summary, None, cfg.prices.dev_providers), cfg.artifact_dir / "reports"
+    )
     return summary
 
 
 def report_data(
-    run: FindingRun, cost: CostSummary | None, approver: str | None = None
+    run: FindingRun,
+    cost: CostSummary | None,
+    approver: str | None = None,
+    run_dev_providers: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     v = run.verification
     return {
@@ -193,6 +202,10 @@ def report_data(
         "pr_url": run.pr.url if run.pr else None,
         "approver": approver,
         "cost": {
+            "dev_model": any(
+                isinstance(e, LlmUsage) and e.provider in run_dev_providers
+                for e in run.usage.events
+            ),
             "total_usd": cost.total_usd if cost else 0.0,
             "by_component": cost.by_component if cost else {},
             "complete": cost.complete if cost else False,
@@ -212,12 +225,20 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
     if not cfg.repo.is_dir():
         raise ScopeError(f"repository {cfg.repo} is not available")
 
+    _check_provider_scope(cfg, deps)
     ingest = parse_sarif(sarif, cfg.assessment_id)
     result = _record_assessment(
         cfg, deps, ingest.raw_sha256, len(sarif), ingest.findings, ingest.warnings
     )
     runs = [_process(f, cfg, deps) for f in result.proceed]
     return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
+
+
+def _check_provider_scope(cfg: PipelineConfig, deps: PipelineDeps) -> None:
+    """Free-tier providers may only touch testapps/ or allowlisted repos (Task 022)."""
+    check = getattr(deps.model_factory, "check_repo", None)
+    if callable(check):
+        check(cfg.repo)
 
 
 def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> PipelineResult:
@@ -473,6 +494,6 @@ def finalize_completed(
     run.finding.status = FindingStatus.VERIFIED
     summary = _close(cfg, deps, run)
     run.report_paths = write_report(
-        report_data(run, summary, approver), cfg.artifact_dir / "reports"
+        report_data(run, summary, approver, cfg.prices.dev_providers), cfg.artifact_dir / "reports"
     )
     return summary

@@ -14,23 +14,25 @@ bash scripts/verify.sh      # lint + format check + typecheck + tests + build ch
 uv run pytest -q            # tests only
 ```
 
-## Model provider interface (to implement)
+## Model provider interface
 
-RED and BLUE talk to a model only through `ModelClient` in
-`src/autosp/agents/model_client.py`. A placeholder lives in `src/autosp/agents/provider_stub.py`;
-replace its `complete()` or pass your own factory with `--model-factory module:function`.
+RED and BLUE call models only through `ModelClient` (`src/autosp/agents/model_client.py`).
+Provider selection, retries and guards live in `src/autosp/agents/providers.py` (Task 022):
 
-Contract for `complete(request: ModelRequest) -> ModelResponse`:
-- **Input:** `request.stage` (`"red"` or `"blue"`), `request.system` (fixed prompt),
-  `request.messages` (first is the task, then one `role="tool"` message per earlier call, in order),
-  `request.tools` (allowed tool names for this stage).
-- **Output:** exactly one `ToolCall(name, args)` per call. Return `ToolCall("finish", {})` when the
-  model gives no tool call or declines. Code decides what to run; the model only proposes.
-- **State:** the factory creates one instance per agent run, so the instance may keep that run's
-  transcript (needed if the provider requires earlier assistant turns to be sent back).
-- **Usage:** fill `input_tokens`, `output_tokens`, `cached_tokens`, and `provider` / `model` exactly
-  as listed in `config/model_prices.toml`, or cost is reported as unpriced.
-- **Do not:** move text out of the `<untrusted_data>` blocks, add tools, or make policy decisions.
+- `MODEL_PROVIDER=gemini|anthropic`; model from `GEMINI_MODEL` / `ANTHROPIC_MODEL` (falls back to
+  `MODEL_NAME`); key from `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`. `run --model-factory env` (the
+  default) builds the client from these; missing values fail at startup naming the variable.
+- Gemini is development-only (free tier): it refuses any repo outside `testapps/` or
+  `AUTOSP_DEV_REPO_ALLOWLIST`, and its usage is recorded unpriced as "dev model, not for pricing".
+- `ResilientModelClient` retries rate limits / transient errors with backoff and jitter, never
+  retries auth errors, and returns one response (one usage record) per agent step.
+
+**Still to implement:** `GeminiTransport` and `AnthropicTransport` in
+`src/autosp/agents/transports.py` are stubs. Each implements `send(request) -> TransportResult`
+(one provider call, one `ToolCall`, real token counts, errors via `classify_http_status`, key never
+in logs/exceptions/repr), sets `IMPLEMENTED = True`, and adds
+`tests/fixtures/providers/<provider>_success.json`; `tests/test_transport_contract.py` then runs
+against it. `provider_stub.py` remains for tests.
 
 ## Project structure
 

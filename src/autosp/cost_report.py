@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from autosp.cost import DEV_MODEL_LABEL
 from autosp.db import tenant_session
 
 OUTCOME_BY_STATE = {
@@ -35,6 +36,7 @@ class FindingCost:
     total_usd: float
     by_stage: dict[str, float] = field(default_factory=dict)
     unpriced_entries: int = 0
+    dev_model: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,7 @@ class CostReport:
     by_outcome: dict[str, Stats]
     by_stage: dict[str, float]
     unpriced_findings: list[str]
+    dev_model_findings: list[str]
     verified_fixes: int
     cost_per_verified_fix: float | None
 
@@ -76,19 +79,20 @@ def _stats(values: list[float]) -> Stats:
 def build_report(dsn: str, tenant_id: uuid.UUID, since: datetime | None = None) -> CostReport:
     with tenant_session(dsn, tenant_id) as conn:
         rows = conn.execute(
-            "SELECT c.finding_id, c.stage, c.usd, j.state FROM cost_entries c "
+            "SELECT c.finding_id, c.stage, c.usd, j.state, c.detail FROM cost_entries c "
             "LEFT JOIN jobs j ON j.finding_id = c.finding_id "
             "WHERE (%s::timestamptz IS NULL OR c.at >= %s::timestamptz)",
             (since, since),
         ).fetchall()
     per: dict[str, FindingCost] = {}
-    for finding_id, stage, usd, state in rows:
+    for finding_id, stage, usd, state, detail in rows:
         fc = per.setdefault(
             finding_id,
             FindingCost(finding_id, OUTCOME_BY_STATE.get(state or "", "in_progress"), 0.0),
         )
         if usd is None:
             fc.unpriced_entries += 1
+            fc.dev_model = fc.dev_model or str(detail).startswith(DEV_MODEL_LABEL)
             continue
         fc.total_usd += usd
         fc.by_stage[stage] = fc.by_stage.get(stage, 0.0) + usd
@@ -107,6 +111,7 @@ def build_report(dsn: str, tenant_id: uuid.UUID, since: datetime | None = None) 
         by_outcome={o: _stats([f.total_usd for f in priced if f.outcome == o]) for o in outcomes},
         by_stage=dict(sorted(by_stage.items())),
         unpriced_findings=sorted(f.finding_id for f in per.values() if f.unpriced_entries),
+        dev_model_findings=sorted(f.finding_id for f in per.values() if f.dev_model),
         verified_fixes=verified,
         cost_per_verified_fix=(total / verified) if verified else None,
     )
@@ -126,6 +131,7 @@ def render_markdown(r: CostReport) -> str:
         "",
         f"- Cost per verified fix (all priced spend incl. failed attempts / verified fixes): {cpv}",
         f"- Verified fixes: {r.verified_fixes}",
+        f"- Findings run on a {DEV_MODEL_LABEL} (excluded): {len(r.dev_model_findings)}",
         f"- Findings excluded for unpriced usage: {len(r.unpriced_findings)}"
         + (f" ({', '.join(r.unpriced_findings)})" if r.unpriced_findings else ""),
         "",

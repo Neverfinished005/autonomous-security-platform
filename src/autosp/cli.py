@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from autosp import envfile
+from autosp.agents import providers
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
 from autosp.cost_report import build_report as build_cost_report
@@ -43,6 +44,8 @@ from autosp.pipeline import (
 
 
 def load_factory(spec: str) -> Callable[[str], ModelClient]:
+    if spec == "env":
+        return providers.from_env()
     module_name, sep, attr = spec.partition(":")
     if not sep or not module_name or not attr:
         raise ValueError("--model-factory must look like package.module:function")
@@ -68,7 +71,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--authorization", required=True, help="scope/authorization record id")
     r.add_argument("--paths", default="*", help="comma-separated authorized path globs")
     r.add_argument("--cwes", default="CWE-89", help="comma-separated classes to remediate")
-    r.add_argument("--model-factory", required=True)
+    r.add_argument(
+        "--model-factory",
+        default="env",
+        help="'env' (MODEL_PROVIDER etc.) or package.module:function",
+    )
     r.add_argument("--artifacts", type=Path, default=Path("artifacts"))
     r.add_argument("--max-cost-usd", type=float, default=25.0)
     r.add_argument("--github-repo")
@@ -169,13 +176,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         github_repo=args.github_repo,
         base_branch=args.base_branch,
     )
-    deps = PipelineDeps(dsn=dsn, model_factory=load_factory(args.model_factory), github=github)
+    try:
+        factory = load_factory(args.model_factory)
+    except providers.ProviderConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    deps = PipelineDeps(dsn=dsn, model_factory=factory, github=github)
     try:
         if args.osv is not None:
             result = run_pipeline_osv(args.osv.read_bytes(), cfg, deps)
         else:
             result = run_pipeline(args.sarif.read_bytes(), cfg, deps)
-    except ScopeError as exc:
+    except (ScopeError, providers.DevRepoRefused) as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
     print(f"findings={result.findings_total} suppressed={result.suppressed}")

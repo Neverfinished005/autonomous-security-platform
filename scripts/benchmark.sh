@@ -29,6 +29,10 @@ if [ -z "${AUTOSP_DATABASE_URL:-}" ]; then
   exit 2
 fi
 
+if [ "${MODEL_PROVIDER:-}" = "gemini" ]; then
+  echo "benchmark: MODEL_PROVIDER=gemini -> dev model, not for pricing (costs are unpriced)" >&2
+fi
+
 apps=("sqli_app:tests/fixtures/sarif/semgrep_sqli.sarif:CWE-89"
       "xss_app:tests/fixtures/sarif/semgrep_xss.sarif:CWE-79")
 for i in $(seq 1 "$runs"); do

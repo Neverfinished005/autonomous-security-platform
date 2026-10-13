@@ -40,6 +40,12 @@ class PriceTable:
     models: dict[tuple[str, str], ModelPrice]
     sandbox_vcpu_hour_usd: float
     human_hour_usd: float
+    # Providers used only for development (e.g. a free tier). Their usage is recorded but never
+    # priced: usd=None with DEV_MODEL_LABEL, so it is excluded from pricing data (Task 022).
+    dev_providers: frozenset[str] = frozenset()
+
+
+DEV_MODEL_LABEL = "dev model, not for pricing"
 
 
 def load_prices(path: Path = DEFAULT_PRICES) -> PriceTable:
@@ -55,6 +61,7 @@ def load_prices(path: Path = DEFAULT_PRICES) -> PriceTable:
         models=models,
         sandbox_vcpu_hour_usd=float(data["sandbox"]["vcpu_hour_usd"]),
         human_hour_usd=float(data["human"]["hour_usd"]),
+        dev_providers=frozenset(str(p) for p in data.get("dev_providers", [])),
     )
 
 
@@ -109,6 +116,9 @@ class CostLedger:
                 f"{event.provider}/{event.model} in={event.input_tokens} "
                 f"out={event.output_tokens} cached={event.cached_tokens}"
             )
+            if event.provider in self.prices.dev_providers:
+                usd = None  # free/dev tier: never $0, never pricing data
+                detail = f"{DEV_MODEL_LABEL}: {detail}"
             entry = CostEntry("llm", event.finding_id, event.job_id, event.stage, usd, detail, now)
         elif isinstance(event, SandboxUsage):
             vcpu_hours = event.wall_seconds * event.cpus / 3600

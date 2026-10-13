@@ -124,6 +124,13 @@ def test_malformed_env_stops_cli_with_config_error(
 def test_example_file_is_committed_with_placeholders_only() -> None:
     example = (ROOT / ".env.example").read_text("utf-8")
     values = envfile.parse(example)
-    assert {"MODEL_PROVIDER", "MODEL_NAME", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"} <= set(values)
+    expected = {
+        "MODEL_PROVIDER",
+        "GEMINI_MODEL",
+        "ANTHROPIC_MODEL",
+        "GEMINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+    }
+    assert expected <= set(values)
     for key in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "AUTOSP_GITHUB_WEBHOOK_SECRET"):
         assert values[key] == "replace-me"
