@@ -1,0 +1,131 @@
+"""Dependency-upgrade verification profile (Task 017, decision D-012a amending D-012).
+
+Gate 2 (mutation re-probe) does not apply to version upgrades and is recorded as "n/a", never as a
+pass. VERIFIED_FIXED requires ALL of:
+  Gate 1  the manifest no longer pins the vulnerable version and pins an advisory-listed fixed one;
+  Gate 3  the regression suite passed (Task 009) AND at least one test imports the package.
+If no test exercises the package, the outcome falls back to NEEDS_HUMAN_REVIEW (report and
+escalation, no pull request). The sandbox is offline, so regression runs against the installed
+environment; the upgraded version itself is validated by the customer's CI on the pull request.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+
+from autosp.agents.blue import BluePatch
+from autosp.ingest.sca import ScaFinding
+from autosp.models import Finding, VerificationOutcome
+from autosp.policy import is_protected
+from autosp.remediate_deps import UpgradeRefused, version_key
+from autosp.state_machine import Job, State, transition
+from autosp.testing import RegressionOutcome, RegressionReport
+from autosp.verifier.trigate import GateResult, VerificationResult
+from autosp.workspace import EXCLUDED
+
+VO = VerificationOutcome
+PROFILE = "dependency-upgrade"
+NOT_APPLICABLE = "Mutation check (Gate 2) does not apply to dependency upgrades (D-012a)."
+
+
+def exercising_tests(repo: Path, import_names: tuple[str, ...]) -> list[str]:
+    """Test files (protected test paths) that import any of `import_names`."""
+    hits: list[str] = []
+    for path in sorted(repo.rglob("*.py")):
+        rel = path.relative_to(repo).as_posix()
+        if any(part in EXCLUDED for part in path.relative_to(repo).parts):
+            continue
+        if not is_protected(rel):  # only real test files count
+            continue
+        try:
+            tree = ast.parse(path.read_text("utf-8"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                names = [node.module.split(".")[0]]
+            if any(n in import_names for n in names):
+                hits.append(rel)
+                break
+    return hits
+
+
+def _pinned_version(text: str, package: str) -> str | None:
+    norm = package.lower().replace("_", "-")
+    for line in text.splitlines():
+        body = line.split("#", 1)[0].strip()
+        if "==" in body and body.split("==")[0].strip().lower().replace("_", "-") == norm:
+            return body.split("==", 1)[1].strip()
+    return None
+
+
+def verify_dependency_upgrade(
+    finding: Finding,
+    sca: ScaFinding,
+    job: Job,
+    original: Path,
+    patch: BluePatch,
+    regression: RegressionReport,
+) -> VerificationResult:
+    if job.state is not State.RETEST:
+        raise ValueError(f"job must be in RETEST, not {job.state}")
+    transition(job, State.VERIFICATION)
+    gates: list[GateResult] = []
+
+    new_text = patch.patched_files.get(sca.manifest)
+    pinned = _pinned_version(new_text, sca.package) if new_text is not None else None
+    try:
+        ok_fixed = pinned is not None and any(
+            version_key(pinned) == version_key(f) for f in sca.fixed_versions
+        )
+        ok_gone = pinned is not None and version_key(pinned) != version_key(sca.current_version)
+    except UpgradeRefused:
+        ok_fixed = ok_gone = False
+    g1_detail = [f"{sca.package}: {sca.current_version} -> {pinned or 'not pinned'}"]
+    if ok_fixed and ok_gone:
+        gates.append(GateResult("gate1", "pass", VO.VERIFIED_FIXED, g1_detail))
+    else:
+        gates.append(GateResult("gate1", "fail", VO.NOT_FIXED, g1_detail))
+
+    gates.append(GateResult("gate2", "n/a", VO.VERIFIED_FIXED, [NOT_APPLICABLE]))
+
+    exercising = exercising_tests(original, sca.import_names)
+    g3_detail = [
+        f"regression={regression.outcome.value}",
+        *regression.reasons,
+        "tests importing the package: " + (", ".join(exercising) or "none"),
+        "regression ran against the installed environment (offline sandbox); the upgraded "
+        "version is validated by the customer's CI on the pull request",
+    ]
+    if regression.outcome is RegressionOutcome.FAIL:
+        gates.append(GateResult("gate3", "fail", VO.REGRESSION, g3_detail))
+    elif regression.outcome is RegressionOutcome.INCONCLUSIVE:
+        gates.append(GateResult("gate3", "inconclusive", VO.INCONCLUSIVE, g3_detail))
+    elif not exercising:
+        g3_detail.append("no test exercises the package: falls back to report + escalation")
+        gates.append(GateResult("gate3", "insufficient", VO.NEEDS_HUMAN_REVIEW, g3_detail))
+    else:
+        gates.append(GateResult("gate3", "pass", VO.VERIFIED_FIXED, g3_detail))
+
+    order = [VO.NOT_FIXED, VO.REGRESSION, VO.INCONCLUSIVE, VO.NEEDS_HUMAN_REVIEW, VO.VERIFIED_FIXED]
+    outcome = min((g.outcome for g in gates), key=order.index)
+    result = VerificationResult(
+        outcome=outcome,
+        gates=gates,
+        corpus_version="n/a",
+        red_test_sha256=None,
+        patch_sha256=patch.digest(),
+        at=datetime.now(UTC).isoformat(),
+        profile=PROFILE,
+    )
+    job.verification = outcome
+    finding.verification_record = json.dumps(asdict(result), sort_keys=True)
+    transition(job, State.MERGE_REVIEW if outcome is VO.VERIFIED_FIXED else State.ESCALATED)
+    return result

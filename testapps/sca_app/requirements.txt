@@ -1,0 +1,2 @@
+# deliberately outdated pin for autosp tests; never installed from here
+setuptools==65.5.0  # build tooling

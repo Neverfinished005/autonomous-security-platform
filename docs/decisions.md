@@ -53,3 +53,9 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
 - **D-034 Model provider wiring (2026-10-12).** The pipeline and CLI take any `ModelClient` factory
   (`--model-factory module:function`); no provider is hard-coded. A real provider adapter is not in the
   repo yet and is tracked as an open item; CI runs the full pipeline with scripted fake models.
+- **D-012a Dependency-upgrade verification profile (2026-10-13, amends D-012).** For dependency
+  upgrades only, Gate 2 (mutation re-probe) is recorded "n/a" (never "pass"), and VERIFIED_FIXED
+  requires Gate 1 (vulnerable version no longer pinned, an advisory-listed fixed version pinned) and
+  Gate 3 (regression passed AND at least one test imports the package). If no test exercises the
+  package, the outcome is NEEDS_HUMAN_REVIEW: report + escalation, no PR. The PR body states that the
+  mutation check does not apply and lists which checks passed. D-012 is otherwise unchanged.

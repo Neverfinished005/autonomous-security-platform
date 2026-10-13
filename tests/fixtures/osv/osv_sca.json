@@ -1,0 +1,32 @@
+{
+  "results": [
+    {
+      "source": {"path": "requirements.txt", "type": "lockfile"},
+      "packages": [
+        {
+          "package": {"name": "setuptools", "version": "65.5.0", "ecosystem": "PyPI"},
+          "vulnerabilities": [
+            {
+              "id": "TEST-ADVISORY-0001",
+              "aliases": [],
+              "summary": "Synthetic advisory used only by autosp tests.",
+              "affected": [
+                {
+                  "package": {"name": "setuptools", "ecosystem": "PyPI"},
+                  "ranges": [
+                    {"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "70.0.0"}]},
+                    {"type": "ECOSYSTEM", "events": [{"introduced": "71.0.0"}, {"fixed": "71.2.1"}]}
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {"name": "left-pad", "version": "1.0.0", "ecosystem": "npm"},
+          "vulnerabilities": [{"id": "TEST-ADVISORY-0002", "affected": []}]
+        }
+      ]
+    }
+  ]
+}

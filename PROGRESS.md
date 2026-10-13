@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 017: dependency upgrades with D-012a profile. osv-scanner JSON ingest (src/autosp/ingest/sca.py),
+  deterministic exact-pin upgrade to smallest fixed version (src/autosp/remediate_deps.py; refuses
+  downgrades, ranges, mismatched pins, non-numeric versions), verifier profile
+  (src/autosp/verifier/dependency.py): Gate 2 'n/a', VERIFIED_FIXED needs Gate 1 + regression PASS + a
+  test importing the package, else NEEDS_HUMAN_REVIEW -> escalation, no PR. PR body states the
+  mutation check does not apply and lists checks passed/not applicable. Synthetic advisory fixture.
+  verify.sh: 500 passed, exit 0.
+  FOLLOW-UP (not in brief): wire SCA findings into run_pipeline / CLI.
 - Task 016: XSS (CWE-79). testapps/xss_app, cwe79.txt corpus (every payload has an HTML-special
   char; oracle = raw payload never reflected), PAYLOAD-constant mutation (SQL hint fallback kept),
   CWE-79 Gate 3 rule, CWE-specific audit rules, enabled_cwes on PipelineConfig. Fixed a Gate 3 false

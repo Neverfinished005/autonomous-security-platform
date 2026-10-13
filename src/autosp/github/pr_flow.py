@@ -7,6 +7,7 @@ was recorded from a verified pull_request_review webhook.
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
@@ -45,6 +46,26 @@ def pr_body(
     finding: Finding, patch: BluePatch, verification_json: str, cost_usd: float | None
 ) -> str:
     cost = f"${cost_usd:.4f} so far" if cost_usd is not None else "not yet complete"
+    try:
+        record = json.loads(verification_json)
+    except json.JSONDecodeError:
+        record = {}
+    gates = record.get("gates") or []
+    passed = [g["gate"] for g in gates if g.get("status") == "pass"]
+    not_applicable = [g["gate"] for g in gates if g.get("status") == "n/a"]
+    if record.get("profile") == "dependency-upgrade":
+        method = [
+            "Dependency-upgrade verification (D-012a): the vulnerable version is no longer pinned "
+            "(gate1) and the regression suite, which imports the package, passed (gate3).",
+            "**The mutation check (gate2) does not apply to dependency upgrades and was not run.**",
+            "Regression ran offline against the installed environment; your CI on this pull "
+            "request is what tests the upgraded version itself.",
+        ]
+    else:
+        method = [
+            "Independent Tri-Gate verification (exploit retest, mutation re-probe, regression "
+            "and diff audit)."
+        ]
     return "\n".join(
         [
             f"## autosp verified fix for `{finding.finding_id}`",
@@ -55,8 +76,11 @@ def pr_body(
             f"- Measured cost: {cost}",
             "",
             "### Verification",
-            "Independent Tri-Gate verification (exploit retest, mutation re-probe, regression and "
-            "diff audit). Full record:",
+            *method,
+            f"- Checks passed: {', '.join(passed) or 'none'}",
+            f"- Checks not applicable: {', '.join(not_applicable) or 'none'}",
+            "",
+            "Full record:",
             "```json",
             verification_json,
             "```",
@@ -132,7 +156,7 @@ def open_fix_pr(
             "conclusion": "success",
             "output": {
                 "title": "VERIFIED_FIXED (human approval still required)",
-                "summary": f"Patch sha256 {patch.digest()}. Tri-Gate passed.",
+                "summary": f"Patch sha256 {patch.digest()}. Verification passed; see PR body.",
             },
         },
     )

@@ -1,6 +1,6 @@
 # Task 017: dependency upgrades (SCA) as a vulnerability class
 
-Status: NOT STARTED, awaiting user approval (includes one decision below).
+Status: DONE (2026-10-13); option (b) per D-012a. Pipeline wiring is a follow-up.
 Window: Days 61-90. Depends on: 002, 009, 011.
 
 ## Goal

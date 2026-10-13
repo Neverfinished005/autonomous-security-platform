@@ -70,6 +70,7 @@ class VerificationResult:
     red_test_sha256: str | None
     patch_sha256: str
     at: str
+    profile: str = "tri-gate"  # or "dependency-upgrade" (D-012a)
 
 
 def load_corpus(cwe: str) -> tuple[list[str], str]:
