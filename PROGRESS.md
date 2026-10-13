@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- .env loading (src/autosp/envfile.py) on CLI startup: real env wins, missing file silent, malformed
+  line -> 'config error: .env line N' without the value; .env.example committed (placeholders);
+  tests prove values never reach logs/stdout/stderr.
 - CI (2026-10-13): gh authenticated by user (fine-grained, repo-only). Runs 307631b, 5cc3a0d, 6cfb642
   green; cb46d61 the only red, fixed by 6cfb642. scripts/push.sh now waits for the pushed commit's CI
   run and exits non-zero if it is red.
@@ -125,6 +128,7 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
+- tasks/022 (provider-agnostic model layer) written, awaiting approval.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user

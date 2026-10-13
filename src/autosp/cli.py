@@ -17,6 +17,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
+from autosp import envfile
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
 from autosp.cost_report import build_report as build_cost_report
@@ -95,6 +96,11 @@ def _export(args: argparse.Namespace, dsn: str) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        envfile.load()  # real environment variables always win
+    except envfile.EnvFileError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
     dsn = os.environ.get("AUTOSP_DATABASE_URL")
     if not dsn:
         print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)
