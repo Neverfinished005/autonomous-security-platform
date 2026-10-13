@@ -228,3 +228,33 @@ def test_http_endpoint_wiring(ctx) -> None:  # type: ignore[no-untyped-def]
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO github_installations (installation_id, tenant_id) "
+        "VALUES (424242, '00000000-0000-0000-0000-000000000000')",
+        "UPDATE github_installations SET tenant_id = tenant_id",
+        "DELETE FROM github_installations",
+    ],
+    ids=["insert", "update", "delete"],
+)
+def test_app_role_cannot_write_installation_routing(ctx, sql: str) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with tenant_session(ctx["cfg"].dsn, ctx["tenant"]) as conn:
+            conn.execute(sql)  # type: ignore[arg-type]
+
+
+def test_unknown_installation_is_not_routed_anywhere(ctx) -> None:  # type: ignore[no-untyped-def]
+    service = WebhookService(ctx["cfg"])
+    with tenant_session(ctx["cfg"].dsn, ctx["tenant"]) as conn:
+        before = conn.execute("SELECT count(*) FROM audit_log").fetchone()
+    stranger = review(ctx)
+    stranger["installation"] = {"id": 987654321}
+    assert deliver(service, "pull_request_review", stranger) == (202, "unknown installation")
+    with tenant_session(ctx["cfg"].dsn, ctx["tenant"]) as conn:
+        assert conn.execute("SELECT count(*) FROM audit_log").fetchone() == before
+        assert conn.execute("SELECT count(*) FROM merge_approvals").fetchone() == (0,)
+        state = conn.execute("SELECT state FROM jobs WHERE job_id = %s", (ctx["job"].job_id,))
+        assert state.fetchone() == ("MERGE_REVIEW",)

@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Scope confirmations (2026-10-13): tests added proving the app role cannot insert/update/delete
+  github_installations and that an unknown installation writes nothing to any tenant. 016 false-positive
+  and stub regression tests already present.
 - Task 020 (stretch): IDOR (CWE-639). testapps/idor_app (3 users), cwe639.txt id corpus, two-user
   RED test via PAYLOAD constant. Real Docker: ownership check VERIFIED_FIXED; deny-all REGRESSION
   (owner regression test fails); single-id special case passes Gate 1, fails Gate 2. No CWE-639
@@ -110,7 +113,8 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Nothing. Window 3 tasks 015-020 code complete; open items under Blockers and follow-ups.
+- tasks/021 (wire dependency upgrades into pipeline + run) written, awaiting approval.
+- CI result on GitHub not yet observed (private repo; no gh CLI).
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
