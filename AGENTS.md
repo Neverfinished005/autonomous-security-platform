@@ -12,6 +12,8 @@
 - Tests only:        `uv run pytest -q`
 - Lint / format:     `uv run ruff check .` / `uv run ruff format .`
 - Typecheck:         `uv run mypy`
+- Push (only way):  `bash scripts/push.sh` (verify then push). One-time per clone:
+                     `git config core.hooksPath .githooks` (pre-push hook runs verify too)
 
 ## Directory map
 - `src/autosp/models.py`         Finding, statuses, verification outcomes
@@ -46,7 +48,7 @@
 - Never claim SOC 2 / PCI "satisfaction". Say "supports evidence for".
 - Never hard-code model names or prices into plans or logic; model routing must be swappable.
 - Never mark UNVERIFIED figures (competitors, unit economics) as fact.
-- Never claim "done" without pasting real `scripts/verify.sh` output.
+- Never claim "done" without pasting real `scripts/verify.sh` output; never push except via scripts/push.sh.
 - No new dependencies without stating why. No destructive actions without user approval.
 - Don't guess APIs; check docs or installed source.
 

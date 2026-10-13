@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Pre-push gate: a push only proceeds if the full verify suite passes (lint, format, mypy, tests).
+# Enabled per clone with: git config core.hooksPath .githooks
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+echo "pre-push: running scripts/verify.sh (push aborts on any failure)" >&2
+if ! bash scripts/verify.sh; then
+  echo "pre-push: verify FAILED - push aborted" >&2
+  exit 1
+fi

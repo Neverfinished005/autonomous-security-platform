@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Push guard (2026-10-13): scripts/push.sh (verify && push) and versioned .githooks/pre-push running
+  verify; proven to abort a push on a lint failure (exit 1). gh 2.102 installed, awaiting user's
+  fine-grained token (repo-only, Actions + Contents read).
 - Scope confirmations (2026-10-13): tests added proving the app role cannot insert/update/delete
   github_installations and that an unknown installation writes nothing to any tenant. 016 false-positive
   and stub regression tests already present.
