@@ -42,7 +42,7 @@ if ($smeeUrl -notmatch "^https://smee\.io/") {
     exit 2
 }
 
-$smee = Get-Command smee -ErrorAction SilentlyContinue
+$smee = Get-Command smee.cmd -ErrorAction SilentlyContinue  # .cmd shim; Start-Process cannot run smee.ps1
 if (-not $smee) {
     Write-Host "smee client is not installed. Install it once with:  npm install -g smee-client"
     Write-Host "(not installed automatically)"
