@@ -1,0 +1,18 @@
+{
+  "id": "msg_contract_fixture",
+  "type": "message",
+  "role": "assistant",
+  "model": "m",
+  "content": [
+    {"type": "text", "text": "Reading the target file first."},
+    {"type": "tool_use", "id": "toolu_contract_1", "name": "read_file", "input": {"path": "app/db.py"}}
+  ],
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 412,
+    "output_tokens": 57,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  }
+}

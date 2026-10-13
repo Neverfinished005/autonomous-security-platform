@@ -1,69 +1,271 @@
-"""Provider transports. STUBS - to be implemented (Task 022 split of work).
+"""Provider transports over the official SDKs (`google-genai`, `anthropic`).
 
-Each class must implement the `ProviderTransport` interface in providers.py:
+Each class implements the `ProviderTransport` interface in providers.py:
 
     class XTransport:
         provider: str        # "gemini" / "anthropic" (matches config/model_prices.toml)
-        IMPLEMENTED: bool    # set True when filled in; enables the contract tests
+        IMPLEMENTED: bool    # True: tests/test_transport_contract.py runs against it
         def __init__(self, *, model: str, api_key: str,
                      http: HttpPost | None = None) -> None: ...
         def send(self, request: ModelRequest) -> TransportResult: ...
 
-`http` is an injectable POST function (url, headers, json body) -> (status, headers, json body),
-so the contract tests can run without network. Use `classify_http_status` for error mapping.
-Keep the key out of every log line, exception and repr. One instance serves one agent run,
-so it may keep that run's transcript. Contract tests: tests/test_transport_contract.py
-(skipped while these are stubs).
+`http` is an injectable POST function (url, headers, json body) -> (status, headers, json body).
+When given, it replaces the SDK's network layer through an httpx transport, so the contract tests
+run the real SDK code path without network. SDK retries are disabled: `ResilientModelClient` owns
+retries. Errors are mapped with `classify_http_status`; SDK exceptions (which can echo response
+bodies) are never chained or re-raised. The key stays out of every log line, exception and repr.
+
+One instance serves one agent run. Agents send tool results as plain `tool` messages, so each
+transport keeps the run's own tool calls and pairs the n-th `tool` message with the n-th call
+(Gemini also needs the exact model turn back, including thought signatures).
+
+Tools are declared by name with an open object schema; argument names come from the system prompt.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
+import json
+from collections.abc import Callable, Iterator
+from typing import Any, cast
 
-from autosp.agents.model_client import ModelRequest
-from autosp.agents.providers import ProviderTransport, TransportResult
+import anthropic
+import httpx
+import httpx2
+from anthropic.types import MessageParam, ToolChoiceAnyParam, ToolParam
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as gt
+
+from autosp.agents.model_client import ModelRequest, ToolCall
+from autosp.agents.providers import (
+    ProviderError,
+    ProviderTransport,
+    TransientError,
+    TransportResult,
+    classify_http_status,
+)
 
 HttpPost = Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, str], Any]]
 
+MAX_OUTPUT_TOKENS = 8192
+FINISH = ToolCall("finish", {})
+
+
+def _post_args(url: str, headers: Any, content: bytes) -> tuple[str, dict[str, str], Any]:
+    return url, dict(headers.items()), json.loads(content) if content else {}
+
+
+class _HttpxBridge(httpx.BaseTransport):
+    """Routes google-genai's httpx requests through an injected `HttpPost`."""
+
+    def __init__(self, post: HttpPost) -> None:
+        self._post = post
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        status, headers, body = self._post(
+            *_post_args(str(request.url), request.headers, request.read())
+        )
+        return httpx.Response(status, headers=headers, json=body, request=request)
+
+
+class _Httpx2Bridge(httpx2.BaseTransport):
+    """Routes anthropic's httpx2 requests through an injected `HttpPost`."""
+
+    def __init__(self, post: HttpPost) -> None:
+        self._post = post
+
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        status, headers, body = self._post(
+            *_post_args(str(request.url), request.headers, request.read())
+        )
+        return httpx2.Response(status, headers=headers, json=body, request=request)
+
+
+def _status_error(status: int, headers: Any) -> ProviderError:
+    retry_after = headers.get("retry-after") if headers is not None else None
+    return classify_http_status(status, retry_after) or ProviderError(f"HTTP {status}")
+
+
+def _tool_messages(request: ModelRequest) -> Iterator[tuple[str, str, int | None]]:
+    """Yield (role, content, index of the paired earlier call or None) per request message."""
+    n = 0
+    for message in request.messages:
+        if message.role == "tool":
+            yield "tool", message.content, n
+            n += 1
+        else:
+            yield message.role, message.content, None
+
 
 class GeminiTransport:
-    """STUB. Development provider (free tier). Model from GEMINI_MODEL / MODEL_NAME."""
+    """Development provider (free tier). Model from GEMINI_MODEL / MODEL_NAME."""
 
     provider = "gemini"
-    IMPLEMENTED = False
+    IMPLEMENTED = True
 
     def __init__(self, *, model: str, api_key: str, http: HttpPost | None = None) -> None:
         self.model = model
-        self._api_key = api_key
-        self._http = http
+        options = gt.HttpOptions(
+            retry_options=gt.HttpRetryOptions(attempts=1),
+            httpx_client=httpx.Client(transport=_HttpxBridge(http)) if http else None,
+        )
+        self._client = genai.Client(api_key=api_key, http_options=options)
+        self._turns: list[gt.Content] = []  # this run's model turns, one per returned tool call
 
     def __repr__(self) -> str:
         return f"GeminiTransport(model={self.model!r}, key=<redacted>)"
 
+    def _contents(self, request: ModelRequest) -> list[gt.Content]:
+        contents: list[gt.Content] = []
+        for role, text, idx in _tool_messages(request):
+            if idx is not None and idx < len(self._turns):
+                turn = self._turns[idx]
+                call = next(p.function_call for p in turn.parts or [] if p.function_call)
+                contents.append(turn)
+                response = gt.FunctionResponse(
+                    id=call.id, name=call.name, response={"result": text}
+                )
+                contents.append(
+                    gt.Content(role="user", parts=[gt.Part(function_response=response)])
+                )
+            else:
+                gemini_role = "model" if role == "assistant" else "user"
+                contents.append(gt.Content(role=gemini_role, parts=[gt.Part(text=text)]))
+        return contents
+
     def send(self, request: ModelRequest) -> TransportResult:
-        raise NotImplementedError(
-            "GeminiTransport is a stub: implement send() per src/autosp/agents/transports.py"
+        config = gt.GenerateContentConfig(
+            system_instruction=request.system,
+            max_output_tokens=MAX_OUTPUT_TOKENS,
+            tools=[
+                gt.Tool(
+                    function_declarations=[
+                        gt.FunctionDeclaration(name=n, parameters_json_schema={"type": "object"})
+                        for n in request.tools
+                    ]
+                )
+            ],
+            tool_config=gt.ToolConfig(
+                function_calling_config=gt.FunctionCallingConfig(
+                    mode=gt.FunctionCallingConfigMode.ANY,
+                    allowed_function_names=list(request.tools),
+                )
+            ),
+            automatic_function_calling=gt.AutomaticFunctionCallingConfig(disable=True),
+        )
+        try:
+            resp = self._client.models.generate_content(
+                model=self.model, contents=self._contents(request), config=config
+            )
+        except genai_errors.APIError as exc:
+            headers = exc.response.headers if exc.response is not None else None
+            raise _status_error(exc.code, headers) from None
+        except (httpx.TransportError, httpx2.TransportError):
+            raise TransientError("connection error or timeout") from None
+
+        tool_call = FINISH
+        content = resp.candidates[0].content if resp.candidates else None
+        if content is not None and content.parts:
+            first = next((i for i, p in enumerate(content.parts) if p.function_call), None)
+            if first is not None:
+                fc = content.parts[first].function_call
+                assert fc is not None
+                tool_call = ToolCall(fc.name or "", dict(fc.args or {}))
+                # keep thoughts/text, drop any further parallel calls (only one is answered)
+                parts = [
+                    p for i, p in enumerate(content.parts) if i <= first or not p.function_call
+                ]
+                self._turns.append(gt.Content(role="model", parts=parts))
+
+        usage = resp.usage_metadata
+        cached = (usage.cached_content_token_count or 0) if usage else 0
+        prompt = (usage.prompt_token_count or 0) if usage else 0
+        output = (
+            ((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0))
+            if usage
+            else 0
+        )
+        return TransportResult(
+            tool_call=tool_call,
+            model=resp.model_version or self.model,
+            input_tokens=prompt - cached,
+            output_tokens=output,
+            cached_tokens=cached,
         )
 
 
 class AnthropicTransport:
-    """STUB. Production provider. Model from ANTHROPIC_MODEL / MODEL_NAME."""
+    """Production provider. Model from ANTHROPIC_MODEL / MODEL_NAME."""
 
     provider = "anthropic"
-    IMPLEMENTED = False
+    IMPLEMENTED = True
 
     def __init__(self, *, model: str, api_key: str, http: HttpPost | None = None) -> None:
         self.model = model
-        self._api_key = api_key
-        self._http = http
+        self._client = anthropic.Anthropic(
+            api_key=api_key,
+            max_retries=0,
+            http_client=httpx2.Client(transport=_Httpx2Bridge(http)) if http else None,
+        )
+        self._calls: list[dict[str, Any]] = []  # this run's tool_use blocks, one per send
 
     def __repr__(self) -> str:
         return f"AnthropicTransport(model={self.model!r}, key=<redacted>)"
 
+    def _messages(self, request: ModelRequest) -> list[dict[str, Any]]:
+        messages: list[dict[str, Any]] = []
+
+        def add(role: str, block: dict[str, Any]) -> None:
+            if messages and messages[-1]["role"] == role:
+                messages[-1]["content"].append(block)
+            else:
+                messages.append({"role": role, "content": [block]})
+
+        for role, text, idx in _tool_messages(request):
+            if idx is not None and idx < len(self._calls):
+                call = self._calls[idx]
+                add("assistant", call)
+                add("user", {"type": "tool_result", "tool_use_id": call["id"], "content": text})
+            else:
+                add("assistant" if role == "assistant" else "user", {"type": "text", "text": text})
+        return messages
+
     def send(self, request: ModelRequest) -> TransportResult:
-        raise NotImplementedError(
-            "AnthropicTransport is a stub: implement send() per src/autosp/agents/transports.py"
+        tools: list[ToolParam] = [
+            {"name": n, "description": n, "input_schema": {"type": "object"}} for n in request.tools
+        ]
+        choice: ToolChoiceAnyParam = {"type": "any", "disable_parallel_tool_use": True}
+        try:
+            resp = self._client.messages.create(
+                model=self.model,
+                max_tokens=MAX_OUTPUT_TOKENS,
+                system=request.system,
+                messages=cast(list[MessageParam], self._messages(request)),
+                tools=tools,
+                tool_choice=choice,
+            )
+        except anthropic.APIStatusError as exc:
+            raise _status_error(exc.status_code, exc.response.headers) from None
+        except anthropic.APIConnectionError:  # includes APITimeoutError
+            raise TransientError("connection error or timeout") from None
+
+        tool_call = FINISH
+        for block in resp.content:
+            if block.type == "tool_use":
+                args = dict(block.input) if isinstance(block.input, dict) else {}
+                tool_call = ToolCall(block.name, args)
+                self._calls.append(
+                    {"type": "tool_use", "id": block.id, "name": block.name, "input": args}
+                )
+                break
+
+        usage = resp.usage
+        return TransportResult(
+            tool_call=tool_call,
+            model=resp.model or self.model,
+            input_tokens=usage.input_tokens + (usage.cache_creation_input_tokens or 0),
+            output_tokens=usage.output_tokens,
+            cached_tokens=usage.cache_read_input_tokens or 0,
         )
 
 

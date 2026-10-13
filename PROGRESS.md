@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 022 transports (2026-10-14): GeminiTransport / AnthropicTransport over the official SDKs
+  (deps added: google-genai, anthropic; user asked for official SDKs). One ToolCall + token counts
+  per send, SDK retries off, errors via classify_http_status, key/body never in exceptions; injected
+  `http` bridged into the SDK httpx layer; fixtures tests/fixtures/providers/*_success.json; contract
+  tests now run. NOT yet exercised against the live APIs: Task 022 smoke run on testapps/sqli_app
+  (Gemini) still pending.
 - Test repo JA7M1N/autosp-test: standalone copy of testapps/sqli_app + minimal CI (unittest, py3.11),
   pushed aa6752c, CI green. Local clone C:\Users\jaymi\Documents\autosp-test (allowlist path).
 - `python -m autosp doctor`: env vars (set/missing only), database + migrations, private key

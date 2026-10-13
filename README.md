@@ -27,12 +27,14 @@ Provider selection, retries and guards live in `src/autosp/agents/providers.py` 
 - `ResilientModelClient` retries rate limits / transient errors with backoff and jitter, never
   retries auth errors, and returns one response (one usage record) per agent step.
 
-**Still to implement:** `GeminiTransport` and `AnthropicTransport` in
-`src/autosp/agents/transports.py` are stubs. Each implements `send(request) -> TransportResult`
-(one provider call, one `ToolCall`, real token counts, errors via `classify_http_status`, key never
-in logs/exceptions/repr), sets `IMPLEMENTED = True`, and adds
-`tests/fixtures/providers/<provider>_success.json`; `tests/test_transport_contract.py` then runs
-against it. `provider_stub.py` remains for tests.
+**Transports:** `GeminiTransport` (`google-genai`) and `AnthropicTransport` (`anthropic`) in
+`src/autosp/agents/transports.py` send one SDK call per step and return one `ToolCall` (`finish`
+when the model returns none) with real token counts (Gemini output includes thinking tokens).
+SDK retries are off; errors map through `classify_http_status` to `RateLimited` / `TransientError` /
+`AuthError`, with the SDK exception dropped so response bodies never reach messages. Each run's tool
+calls are kept so `tool` messages go back as proper tool results. Tests inject `http` into the SDK's
+httpx layer (`tests/test_transport_contract.py`, `tests/test_transports.py`); no network in CI.
+`provider_stub.py` remains for tests.
 
 ## Project structure
 

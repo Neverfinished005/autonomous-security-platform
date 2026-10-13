@@ -67,7 +67,7 @@ def test_all_good_passes_with_model_skipped(good_env: None, gh: FakeGitHub) -> N
     assert all(v == "PASS" for k, v in s.items() if k != "model provider"), s
     assert s["model provider"] == "SKIP"
     model = next(c for c in checks if c.name == "model provider")
-    assert model.detail == "skipped: transport not implemented"
+    assert model.detail == "transport present; live call not made by doctor"
     installation = next(c for c in checks if c.name == "github installation")
     assert "4242" in installation.detail
     code, text = render(checks)

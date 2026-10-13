@@ -1,6 +1,6 @@
 # Task 022: provider-agnostic model layer (Gemini for development, Anthropic before client work)
 
-Status: DONE (2026-10-13) except transports (stubs by agreement).
+Status: DONE (2026-10-13); transports implemented 2026-10-14 (live smoke run pending).
 Window: pre-live-run. Depends on: 005, 006, 007, 013, 018, envfile loading.
 
 ## Goal

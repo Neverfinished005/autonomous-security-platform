@@ -1,0 +1,21 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {"functionCall": {"name": "read_file", "args": {"path": "app/db.py"}}, "thoughtSignature": "Y29udHJhY3QtZml4dHVyZQ=="}
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 398,
+    "candidatesTokenCount": 21,
+    "thoughtsTokenCount": 64,
+    "totalTokenCount": 483
+  },
+  "modelVersion": "m"
+}
