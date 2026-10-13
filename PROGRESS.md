@@ -3,6 +3,8 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- ModelClient stub (src/autosp/agents/provider_stub.py) + README "Model provider interface"; the
+  user's team will implement the real adapter. verify.sh: 470 passed, exit 0.
 - Task 013 (code): deterministic pipeline (src/autosp/pipeline.py), report (src/autosp/report.py),
   CLI (`python -m autosp run`, provider via --model-factory). CI e2e with fake models + real sandbox +
   real Postgres + fake GitHub: SARIF -> RED E2 -> BLUE -> regression -> Tri-Gate VERIFIED_FIXED -> PR ->
@@ -75,8 +77,8 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- tasks/015-020 (Days 61-90) written 2026-10-13, awaiting approval. 017 has a decision to make
-  (SCA verification profile).
+- Tasks 015-019 approved 2026-10-13 (020 stretch after 015-019). 017 option (b) approved with
+  conditions; 019 against mocked webhooks first.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
