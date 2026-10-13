@@ -52,7 +52,15 @@ setup is in `docs/design-partner-setup.md`; permissions and events below match i
    ```
    Tell Claude Code it is done without pasting any values.
 
-## 5. Run the webhook service
+## 5. Check everything, then run the webhook service
+```
+python -m autosp doctor           # PASS/FAIL/SKIP per item; never prints values
+```
+Service and smee together (reads SMEE_URL from the environment or .env; installs nothing):
+```
+powershell -ExecutionPolicy Bypass -File scripts\dev-webhook.ps1 -Port 8080
+```
+Service only:
 ```
 python -m autosp serve            # binds 127.0.0.1:8080, Ctrl+C for a clean shutdown
 ```
