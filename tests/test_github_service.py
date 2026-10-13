@@ -243,7 +243,7 @@ def test_http_endpoint_wiring(ctx) -> None:  # type: ignore[no-untyped-def]
 def test_app_role_cannot_write_installation_routing(ctx, sql: str) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         with tenant_session(ctx["cfg"].dsn, ctx["tenant"]) as conn:
-            conn.execute(sql)  # type: ignore[arg-type]
+            conn.execute(sql)
 
 
 def test_unknown_installation_is_not_routed_anywhere(ctx) -> None:  # type: ignore[no-untyped-def]
