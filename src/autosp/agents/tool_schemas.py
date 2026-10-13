@@ -1,0 +1,66 @@
+"""Explicit argument schemas per stage and tool, sent to model providers (Task 022 follow-up).
+
+These only help the model fill arguments correctly. The agents' code-side checks (allowlists, path
+containment, filename pattern, protected paths) remain the real defense and run regardless.
+Keyed by stage because `finish` takes different arguments in RED and BLUE.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+_STRING: dict[str, Any] = {"type": "string"}
+
+
+def _obj(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+    }
+
+
+_PATH = {"type": "string", "description": "Repository-relative path, e.g. app/db.py"}
+_NO_ARGS = _obj({}, [])
+
+TOOL_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
+    "red": {
+        "read_file": _obj({"path": _PATH}, ["path"]),
+        "write_test": _obj(
+            {
+                "filename": {
+                    "type": "string",
+                    "pattern": r"^test_[a-z0-9_]{1,40}\.py$",
+                    "description": "Test file name, e.g. test_repro.py",
+                },
+                "content": {"type": "string", "description": "Full Python unittest source"},
+            },
+            ["filename", "content"],
+        ),
+        "run_tests": _NO_ARGS,
+        "finish": _obj(
+            {
+                "hypothesis": _STRING,
+                "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                "prerequisites": _STRING,
+                "expected_result": _STRING,
+            },
+            ["hypothesis", "confidence"],
+        ),
+    },
+    "blue": {
+        "read_file": _obj({"path": _PATH}, ["path"]),
+        "write_file": _obj(
+            {"path": _PATH, "content": {"type": "string", "description": "Full new file content"}},
+            ["path", "content"],
+        ),
+        "run_tests": _NO_ARGS,
+        "finish": _obj({"root_cause": _STRING, "residual_concerns": _STRING}, ["root_cause"]),
+    },
+}
+
+
+def schema_for(stage: str, tool: str) -> dict[str, Any]:
+    """Schema for a tool in a stage; unknown pairs get a closed empty object (no free-form args)."""
+    return TOOL_SCHEMAS.get(stage, {}).get(tool, _NO_ARGS)

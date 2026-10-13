@@ -19,7 +19,8 @@ One instance serves one agent run. Agents send tool results as plain `tool` mess
 transport keeps the run's own tool calls and pairs the n-th `tool` message with the n-th call
 (Gemini also needs the exact model turn back, including thought signatures).
 
-Tools are declared by name with an open object schema; argument names come from the system prompt.
+Tools are declared with explicit per-stage argument schemas (agents/tool_schemas.py); the agents'
+code-side checks remain the real defense.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ from autosp.agents.providers import (
     TransportResult,
     classify_http_status,
 )
+from autosp.agents.tool_schemas import schema_for
 
 HttpPost = Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, str], Any]]
 
@@ -153,7 +155,9 @@ class GeminiTransport:
             tools=[
                 gt.Tool(
                     function_declarations=[
-                        gt.FunctionDeclaration(name=n, parameters_json_schema={"type": "object"})
+                        gt.FunctionDeclaration(
+                            name=n, parameters_json_schema=schema_for(request.stage, n)
+                        )
                         for n in request.tools
                     ]
                 )
@@ -251,7 +255,8 @@ class AnthropicTransport:
 
     def send(self, request: ModelRequest) -> TransportResult:
         tools: list[ToolParam] = [
-            {"name": n, "description": n, "input_schema": {"type": "object"}} for n in request.tools
+            {"name": n, "description": n, "input_schema": schema_for(request.stage, n)}
+            for n in request.tools
         ]
         choice: ToolChoiceAnyParam = {"type": "any", "disable_parallel_tool_use": True}
         try:
