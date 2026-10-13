@@ -62,6 +62,8 @@ def _handler(state: FakeGitHub) -> type[BaseHTTPRequestHandler]:
                 ("POST", "/git/refs"): {"ref": "refs/heads/x", "object": {"sha": "commit111"}},
                 ("POST", "/pulls"): {"number": 7, "html_url": "https://github.test/o/r/pull/7"},
                 ("POST", "/check-runs"): {"id": 99},
+                ("GET", "/app/installations"): [{"id": 4242}],
+                ("GET", "/app"): {"slug": "autosp-dev-test"},
             }
             if (
                 method == "POST"

@@ -19,7 +19,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
-from autosp import envfile
+from autosp import doctor, envfile
 from autosp.agents import providers
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
@@ -88,6 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--artifacts", type=Path, default=Path("artifacts"))
+    sub.add_parser("doctor", help="check configuration, database, GitHub App and model")
     c = sub.add_parser("costs", help="cost report across runs")
     c.add_argument("--tenant", type=uuid.UUID, required=True)
     c.add_argument("--since", type=datetime.fromisoformat)
@@ -145,6 +146,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except envfile.EnvFileError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
+    if args.command == "doctor":
+        return doctor.report(doctor.run_checks())
     dsn = os.environ.get("AUTOSP_DATABASE_URL")
     if not dsn:
         print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)

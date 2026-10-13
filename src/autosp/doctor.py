@@ -1,0 +1,149 @@
+"""`autosp doctor`: pre-flight checks with a clear PASS / FAIL / SKIP per item.
+
+Never prints a value: env vars are reported as set or missing, keys only as "parses", GitHub
+responses only by app slug and installation ids (not secrets).
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import psycopg
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+from autosp.agents.providers import KEY_VARS, MODEL_VARS
+from autosp.agents.transports import TRANSPORTS
+from autosp.github.app_auth import make_app_jwt
+from autosp.github.client import GitHubClient, GitHubError
+
+GITHUB_API = "https://api.github.com"
+GITHUB_VARS = (
+    "AUTOSP_GITHUB_APP_ID",
+    "AUTOSP_GITHUB_PRIVATE_KEY_PATH",
+    "AUTOSP_GITHUB_WEBHOOK_SECRET",
+    "AUTOSP_GITHUB_BOT_LOGIN",
+)
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    status: str  # PASS | FAIL | SKIP
+    detail: str
+
+
+def required_vars() -> list[str]:
+    names = ["AUTOSP_DATABASE_URL", "MODEL_PROVIDER", *GITHUB_VARS]
+    provider = os.environ.get("MODEL_PROVIDER", "").strip().lower()
+    if provider in KEY_VARS:
+        names += [KEY_VARS[provider]]
+    return names
+
+
+def check_env() -> list[Check]:
+    out = []
+    for name in required_vars():
+        ok = bool(os.environ.get(name, "").strip())
+        out.append(Check(f"env {name}", "PASS" if ok else "FAIL", "set" if ok else "missing"))
+    provider = os.environ.get("MODEL_PROVIDER", "").strip().lower()
+    if provider in MODEL_VARS:
+        var = MODEL_VARS[provider]
+        ok = bool(os.environ.get(var, "").strip() or os.environ.get("MODEL_NAME", "").strip())
+        out.append(
+            Check(f"env {var}/MODEL_NAME", "PASS" if ok else "FAIL", "set" if ok else "missing")
+        )
+    elif provider:
+        out.append(Check("env MODEL_PROVIDER value", "FAIL", f"must be one of {sorted(KEY_VARS)}"))
+    return out
+
+
+def check_database() -> Check:
+    dsn = os.environ.get("AUTOSP_DATABASE_URL", "")
+    if not dsn:
+        return Check("database", "SKIP", "AUTOSP_DATABASE_URL missing")
+    try:
+        with psycopg.connect(dsn, connect_timeout=5) as conn:
+            versions = {r[0] for r in conn.execute("SELECT version FROM schema_migrations")}
+    except psycopg.errors.UndefinedTable:
+        return Check("database", "FAIL", "reachable, but migrations have not been applied")
+    except psycopg.Error as exc:
+        return Check("database", "FAIL", f"not reachable ({type(exc).__name__})")
+    expected = {p.stem for p in (Path(__file__).resolve().parents[2] / "migrations").glob("*.sql")}
+    missing = sorted(expected - versions)
+    if missing:
+        return Check("database", "FAIL", f"reachable; pending migrations: {', '.join(missing)}")
+    return Check("database", "PASS", f"reachable; {len(versions)} migrations applied")
+
+
+def check_private_key() -> tuple[Check, str | None]:
+    path = os.environ.get("AUTOSP_GITHUB_PRIVATE_KEY_PATH", "")
+    if not path:
+        return Check("github private key", "SKIP", "AUTOSP_GITHUB_PRIVATE_KEY_PATH missing"), None
+    p = Path(path)
+    if not p.is_file():
+        return Check("github private key", "FAIL", "file not found at the configured path"), None
+    pem = p.read_bytes()
+    try:
+        load_pem_private_key(pem, password=None)
+    except (ValueError, TypeError):
+        return Check("github private key", "FAIL", "file exists but is not a valid PEM key"), None
+    return Check("github private key", "PASS", "exists and parses"), pem.decode()
+
+
+def check_github_app(pem: str | None, api: str = GITHUB_API) -> list[Check]:
+    app_id = os.environ.get("AUTOSP_GITHUB_APP_ID", "")
+    if pem is None or not app_id:
+        return [Check("github app auth", "SKIP", "needs a valid private key and app id")]
+    client = GitHubClient(api, make_app_jwt(app_id, pem))
+    try:
+        app = client.request("GET", "/app")
+        installs = client.request("GET", "/app/installations")
+    except GitHubError as exc:
+        return [
+            Check("github app auth", "FAIL", f"GitHub rejected the App JWT (HTTP {exc.status})")
+        ]
+    except OSError as exc:
+        return [Check("github app auth", "FAIL", f"GitHub not reachable ({type(exc).__name__})")]
+    ids = sorted(int(i["id"]) for i in installs or [])
+    checks = [Check("github app auth", "PASS", f"authenticated as app '{app.get('slug', '?')}'")]
+    if not ids:
+        checks.append(Check("github installation", "FAIL", "App is not installed anywhere"))
+    else:
+        checks.append(Check("github installation", "PASS", f"installation ids: {ids}"))
+    return checks
+
+
+def check_model() -> Check:
+    provider = os.environ.get("MODEL_PROVIDER", "").strip().lower()
+    cls = TRANSPORTS.get(provider)
+    if cls is None:
+        return Check("model provider", "SKIP", "MODEL_PROVIDER not set to a known provider")
+    if not getattr(cls, "IMPLEMENTED", False):
+        return Check("model provider", "SKIP", "skipped: transport not implemented")
+    return Check("model provider", "SKIP", "transport present; live call not made by doctor")
+
+
+def run_checks(api: str = GITHUB_API) -> list[Check]:
+    key_check, pem = check_private_key()
+    return [
+        *check_env(),
+        check_database(),
+        key_check,
+        *check_github_app(pem, api),
+        check_model(),
+    ]
+
+
+def report(checks: list[Check], emit: Callable[[str], None] = print) -> int:
+    width = max(len(c.name) for c in checks)
+    for c in checks:
+        emit(f"{c.status:<4}  {c.name:<{width}}  {c.detail}")
+    failed = sum(c.status == "FAIL" for c in checks)
+    emit(
+        f"\n{failed} failed, {sum(c.status == 'PASS' for c in checks)} passed, "
+        f"{sum(c.status == 'SKIP' for c in checks)} skipped"
+    )
+    return 1 if failed else 0
