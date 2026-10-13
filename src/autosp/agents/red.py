@@ -41,7 +41,8 @@ _TEST_NAME = re.compile(r"^test_[a-z0-9_]{1,40}\.py$")
 SYSTEM_PROMPT = (
     "You are RED, a reproduction agent. Confirm whether the reported finding is real "
     "by writing ONE Python unittest file that FAILS while the vulnerability exists and "
-    "would PASS once it is fixed. The test must import the vulnerable module. You cannot "
+    "would PASS once it is fixed. The test must import the vulnerable module. Put the "
+    "attack input in a module-level string constant named PAYLOAD. You cannot "
     "run code except through run_tests, which runs in an isolated sandbox with no "
     "network. Tools: read_file(path), write_test(filename, content), run_tests(), "
     "finish(hypothesis, prerequisites, expected_result, confidence). " + UNTRUSTED_NOTICE

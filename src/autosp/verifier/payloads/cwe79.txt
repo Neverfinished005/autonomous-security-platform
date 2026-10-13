@@ -1,0 +1,20 @@
+# CWE-79 mutation corpus v1 (Gate 2). One payload per line; lines starting with "# " are comments.
+# Code-owned and versioned; never shown to BLUE. Every payload contains at least one HTML-special
+# character, so correct output encoding always changes it; the oracle is "the raw payload never
+# appears verbatim in the output".
+<script>alert(1)</script>
+<ScRiPt>alert(1)</sCrIpT>
+<img src=x onerror=alert(1)>
+<svg onload=alert(1)>
+<body onload=alert(1)>
+<iframe src="javascript:alert(1)"></iframe>
+"><script>alert(1)</script>
+' onmouseover='alert(1)
+" onfocus="alert(1)" autofocus="
+<a href="javascript:alert(1)">x</a>
+<details open ontoggle=alert(1)>
+<math><mtext><img src=x onerror=alert(1)></mtext></math>
+<scr<script>ipt>alert(1)</scr</script>ipt>
+<<script>alert(1)//<</script>
+&lt;script&gt;alert(1)&lt;/script&gt;<b>
+<input value="" autofocus onfocus=alert(1)>

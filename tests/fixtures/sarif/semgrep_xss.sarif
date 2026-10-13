@@ -1,0 +1,38 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep OSS",
+          "rules": [
+            {
+              "id": "python.lang.security.audit.html-string-concat.html-string-concat",
+              "shortDescription": {"text": "HTML built by string concatenation with user input"},
+              "defaultConfiguration": {"level": "warning"},
+              "properties": {
+                "security-severity": "6.1",
+                "tags": ["CWE-79: Improper Neutralization of Input During Web Page Generation", "security"]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "python.lang.security.audit.html-string-concat.html-string-concat",
+          "message": {"text": "User input is concatenated into HTML without escaping."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "app/views.py"},
+                "region": {"startLine": 5, "snippet": {"text": "return \"<p>Hello \" + name + \"</p>\""}}
+              }
+            }
+          ],
+          "fingerprints": {"matchBasedId/v1": "7c0de79a11b2c3d4"}
+        }
+      ]
+    }
+  ]
+}

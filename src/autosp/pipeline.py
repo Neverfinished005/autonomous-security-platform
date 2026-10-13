@@ -64,6 +64,7 @@ class PipelineConfig:
     artifact_dir: Path
     prices: PriceTable
     authorized_paths: tuple[str, ...] = ("*",)
+    enabled_cwes: tuple[str, ...] = ("CWE-89",)  # classes must be enabled explicitly
     max_cost_usd: float = 25.0
     max_wall_seconds: float = 3600.0
     github_repo: str | None = None
@@ -207,7 +208,10 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
         raise ScopeError(f"repository {cfg.repo} is not available")
 
     ingest = parse_sarif(sarif, cfg.assessment_id)
-    result = triage(ingest.findings, TriagePolicy(allow_globs=cfg.authorized_paths))
+    result = triage(
+        ingest.findings,
+        TriagePolicy(allow_globs=cfg.authorized_paths, enabled_cwes=frozenset(cfg.enabled_cwes)),
+    )
     tid = str(cfg.tenant_id)
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
         conn.execute(

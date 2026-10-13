@@ -40,6 +40,8 @@ SCRATCH = "autosp_verify"
 CORPUS_DIR = Path(__file__).parent / "payloads"
 SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw"})
 _SQL_HINTS = ("'", '"', "--", " or ", " union ", ";")
+# Fallback substitution hints when RED's test has no PAYLOAD constant (older SQLi tests only).
+CLASS_HINTS: dict[str, tuple[str, ...]] = {"CWE-89": _SQL_HINTS}
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 VO = VerificationOutcome
@@ -122,20 +124,47 @@ def _run_tests(
 
 
 class _Substitute(ast.NodeTransformer):
-    def __init__(self, payload: str) -> None:
+    """Replace string literals whose text contains any of `hints` with the payload."""
+
+    def __init__(self, payload: str, hints: tuple[str, ...]) -> None:
         self.payload = payload
+        self.hints = hints
         self.count = 0
 
     def visit_Constant(self, node: ast.Constant) -> ast.AST:
-        if isinstance(node.value, str) and any(h in node.value.lower() for h in _SQL_HINTS):
+        if isinstance(node.value, str) and any(h in node.value.lower() for h in self.hints):
             self.count += 1
             return ast.copy_location(ast.Constant(self.payload), node)
         return node
 
 
-def mutate_test(source: str, payload: str) -> str | None:
+def _payload_constant(tree: ast.Module) -> ast.Assign | None:
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == "PAYLOAD"
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            return node
+    return None
+
+
+def mutate_test(source: str, payload: str, hints: tuple[str, ...] = _SQL_HINTS) -> str | None:
+    """Substitute `payload` into RED's test.
+
+    Preferred: a module-level `PAYLOAD = "..."` constant is replaced and nothing else changes.
+    Fallback (older RED tests): string literals containing class hints are replaced.
+    """
     tree = ast.parse(source)
-    sub = _Substitute(payload)
+    if (target := _payload_constant(tree)) is not None:
+        target.value = ast.copy_location(ast.Constant(payload), target.value)
+        return ast.unparse(ast.fix_missing_locations(tree))
+    if not hints:
+        return None
+    sub = _Substitute(payload, hints)
     new = sub.visit(tree)
     if sub.count == 0:
         return None
@@ -207,7 +236,26 @@ def _string_built_sql(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[int]:
     return lines
 
 
-def audit_diff(original: Path, patch: BluePatch) -> list[tuple[VerificationOutcome, str]]:
+def _unescaped_html(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[int]:
+    """Lines where a parameter is placed directly into a concatenated or f-string (CWE-79)."""
+    params = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+    lines: list[int] = []
+    for n in ast.walk(fn):
+        operands: tuple[ast.expr, ...]
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+            operands = (n.left, n.right)
+        elif isinstance(n, ast.JoinedStr):
+            operands = tuple(v.value for v in n.values if isinstance(v, ast.FormattedValue))
+        else:
+            continue
+        if any(isinstance(o, ast.Name) and o.id in params for o in operands):
+            lines.append(n.lineno)
+    return sorted(set(lines))
+
+
+def audit_diff(
+    original: Path, patch: BluePatch, category: str = "CWE-89"
+) -> list[tuple[VerificationOutcome, str]]:
     problems: list[tuple[VerificationOutcome, str]] = []
     for rel, new_src in sorted(patch.patched_files.items()):
         if not rel.endswith(".py"):
@@ -234,12 +282,21 @@ def audit_diff(original: Path, patch: BluePatch) -> list[tuple[VerificationOutco
                 and _returns_only_constants(fn)
                 and not (_returns_only_constants(old))
             )
-            if isinstance(first, ast.Return | ast.Raise) or stubbed:
+            constant_first = isinstance(first, ast.Raise) or (
+                isinstance(first, ast.Return) and _is_constant_value(first.value)
+            )
+            if constant_first or stubbed:
                 problems.append(
                     (VO.REGRESSION, f"{rel}: {name}() returns/raises unconditionally (stubbed)")
                 )
-            for line in _string_built_sql(fn):
-                problems.append((VO.NOT_FIXED, f"{rel}:{line}: SQL still built from strings"))
+            if category == "CWE-89":
+                for line in _string_built_sql(fn):
+                    problems.append((VO.NOT_FIXED, f"{rel}:{line}: SQL still built from strings"))
+            if category == "CWE-79":
+                for line in _unescaped_html(fn):
+                    problems.append(
+                        (VO.NOT_FIXED, f"{rel}:{line}: HTML built from unescaped input")
+                    )
     return problems
 
 
@@ -308,7 +365,7 @@ def verify(
     variants: dict[str, str] = {}
     if red_src is not None:
         for i, payload in enumerate(corpus):
-            mutated = mutate_test(red_src, payload)
+            mutated = mutate_test(red_src, payload, CLASS_HINTS.get(finding.category, ()))
             if mutated is not None:
                 variants[f"test_mut_{i:03d}.py"] = mutated
     if red_src is None:
@@ -337,7 +394,7 @@ def verify(
             gates.append(GateResult("gate2", "pass", VO.VERIFIED_FIXED, detail))
 
     # Gate 3
-    problems = audit_diff(original, patch)
+    problems = audit_diff(original, patch, finding.category)
     reg = regression.outcome
     g3_details = [f"regression={reg.value}", *regression.reasons, *(p for _, p in problems)]
     g3_outcomes = [o for o, _ in problems]

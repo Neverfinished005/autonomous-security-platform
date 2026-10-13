@@ -1,6 +1,6 @@
 # Task 016: XSS (CWE-79) as the second vulnerability class
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-13).
 Window: Days 61-90. Depends on: 005, 006, 009, 010.
 
 ## Goal

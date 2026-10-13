@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 016: XSS (CWE-79). testapps/xss_app, cwe79.txt corpus (every payload has an HTML-special
+  char; oracle = raw payload never reflected), PAYLOAD-constant mutation (SQL hint fallback kept),
+  CWE-79 Gate 3 rule, CWE-specific audit rules, enabled_cwes on PipelineConfig. Fixed a Gate 3 false
+  positive: one-line non-constant returns were flagged as stubs. Real Docker: escape fix VERIFIED_FIXED,
+  strip-<script> denylist passes Gate 1 but fails Gate 2, stub REGRESSION. verify.sh: 486 passed.
 - Task 015: assessment export (src/autosp/export.py, `python -m autosp export`): findings, suppression
   reasons, triage decisions, transitions, PRs, approvals, cost (unpriced flagged), audit entries,
   verify_chain result + head hash. Broken chain -> exit 4; unknown/other-tenant assessment -> exit 5.
