@@ -66,3 +66,5 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   anthropic (before any client work). Free-tier usage is recorded unpriced ('dev model, not for
   pricing'), never $0, and excluded from pricing data; the free tier may only run on testapps/ or
   AUTOSP_DEV_REPO_ALLOWLIST. Transports are thin and swappable; CI uses mocks only.
+- **D-037 Installable package (2026-10-13).** `[tool.uv] package = true` with hatchling as build
+  backend so `python -m autosp` works outside pytest; no runtime dependency added.

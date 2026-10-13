@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Live wiring (2026-10-13): project now installable (hatchling; `python -m autosp` works outside
+  pytest). Dev Postgres container autosp-dev-postgres on 127.0.0.1:5434 (volume autosp-dev-pgdata);
+  tenant ja7m1n-dev = 19914b7f-c4b8-47a0-8f03-186c40eca376; installation 171107036 mapped. doctor:
+  11 PASS, 1 SKIP (model), 1 FAIL (GEMINI_MODEL unset). Signed test webhook via smee reached
+  `autosp serve`, verified (202), delivery recorded, routed to tenant (webhook.unknown_pr).
 - Task 022 transports (2026-10-14): GeminiTransport / AnthropicTransport over the official SDKs
   (deps added: google-genai, anthropic; user asked for official SDKs). One ToolCall + token counts
   per send, SDK retries off, errors via classify_http_status, key/body never in exceptions; injected
