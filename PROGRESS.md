@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 021: dependency upgrades wired end to end. run_pipeline_osv + _process_dependency (no model calls,
+  asserted), shared _record_assessment/_finish with the code path, CLI `run --osv` (mutually exclusive
+  with --sarif; SCA opt-in via --cwes). E2E: osv -> sca_app -> D-012a VERIFIED_FIXED -> PR (body says
+  mutation check n/a) -> signed approval + merge via webhook service -> COMPLETED, verified, sandbox-only
+  cost, report. No exercising test -> escalated, no PR; range pin -> CLOSED_INCONCLUSIVE with reason.
+  triage.py needed no change. verify.sh: 526 passed, exit 0.
 - Push guard (2026-10-13): scripts/push.sh (verify && push) and versioned .githooks/pre-push running
   verify; proven to abort a push on a lint failure (exit 1). gh 2.102 installed, awaiting user's
   fine-grained token (repo-only, Actions + Contents read).
@@ -32,7 +38,7 @@ Resume from: AGENTS.md, then this file.
   test importing the package, else NEEDS_HUMAN_REVIEW -> escalation, no PR. PR body states the
   mutation check does not apply and lists checks passed/not applicable. Synthetic advisory fixture.
   verify.sh: 500 passed, exit 0.
-  FOLLOW-UP (not in brief): wire SCA findings into run_pipeline / CLI.
+  (Pipeline wiring done in Task 021.)
 - Task 016: XSS (CWE-79). testapps/xss_app, cwe79.txt corpus (every payload has an HTML-special
   char; oracle = raw payload never reflected), PAYLOAD-constant mutation (SQL hint fallback kept),
   CWE-79 Gate 3 rule, CWE-specific audit rules, enabled_cwes on PipelineConfig. Fixed a Gate 3 false
@@ -116,7 +122,6 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- tasks/021 (wire dependency upgrades into pipeline + run) written, awaiting approval.
 - CI result on GitHub not yet observed (private repo; no gh CLI).
 
 ## Next

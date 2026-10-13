@@ -1,6 +1,6 @@
 # Task 021: wire dependency upgrades into the end-to-end pipeline and `run` command
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-13).
 Window: Days 61-90 follow-up (from Task 017). Depends on: 013, 017, 019.
 
 ## Goal

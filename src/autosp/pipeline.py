@@ -8,6 +8,7 @@ from verified GitHub webhooks (github.pr_flow.handle_event), followed by `finali
 
 from __future__ import annotations
 
+import hashlib
 import time
 import uuid
 from collections.abc import Callable
@@ -33,15 +34,18 @@ from autosp.db import (
 from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import PullRequestRecord, open_fix_pr
 from autosp.ingest import parse_sarif
+from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance
+from autosp.remediate_deps import UpgradeRefused, plan_upgrade
 from autosp.report import write_report
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
 from autosp.testing import DEFAULT_TEST_COMMAND, Baseline, run_regression
-from autosp.triage import TriagePolicy, triage
+from autosp.triage import TriagePolicy, TriageResult, triage
 from autosp.usage import LlmUsage, UsageLog
 from autosp.verifier import VerificationResult, verify
+from autosp.verifier.dependency import verify_dependency_upgrade
 
 PROMPT_VERSIONS = {"red": "red-v1", "blue": "blue-v1"}
 
@@ -209,8 +213,41 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
         raise ScopeError(f"repository {cfg.repo} is not available")
 
     ingest = parse_sarif(sarif, cfg.assessment_id)
+    result = _record_assessment(
+        cfg, deps, ingest.raw_sha256, len(sarif), ingest.findings, ingest.warnings
+    )
+    runs = [_process(f, cfg, deps) for f in result.proceed]
+    return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
+
+
+def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> PipelineResult:
+    """Dependency findings (osv-scanner JSON): same scope, audit and triage; no model calls."""
+    if not cfg.authorization_basis.strip():
+        raise ScopeError("no authorization basis recorded for this assessment")
+    if not cfg.repo.is_dir():
+        raise ScopeError(f"repository {cfg.repo} is not available")
+
+    pairs = parse_osv(osv, cfg.assessment_id)
+    raw_sha = hashlib.sha256(osv).hexdigest()
+    findings = [f for f, _ in pairs]
+    for f in findings:
+        f.evidence_refs.append(f"raw:sha256:{raw_sha}")
+    result = _record_assessment(cfg, deps, raw_sha, len(osv), findings, [])
+    sca_by_id = {sca.finding_id: sca for _, sca in pairs}
+    runs = [_process_dependency(f, sca_by_id[f.finding_id], cfg, deps) for f in result.proceed]
+    return PipelineResult(raw_sha, len(findings), len(result.suppressed), runs)
+
+
+def _record_assessment(
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+    raw_sha: str,
+    raw_len: int,
+    findings: list[Finding],
+    warnings: list[str],
+) -> TriageResult:
     result = triage(
-        ingest.findings,
+        findings,
         TriagePolicy(allow_globs=cfg.authorized_paths, enabled_cwes=frozenset(cfg.enabled_cwes)),
     )
     tid = str(cfg.tenant_id)
@@ -235,7 +272,7 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
         conn.execute(
             "INSERT INTO raw_reports (tenant_id, sha256, size_bytes) VALUES (%s, %s, %s) "
             "ON CONFLICT DO NOTHING",
-            (tid, ingest.raw_sha256, len(sarif)),
+            (tid, raw_sha, raw_len),
         )
         append_audit(
             conn,
@@ -243,17 +280,15 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
             "assessment.ingested",
             {
                 "assessment_id": cfg.assessment_id,
-                "raw_sha256": ingest.raw_sha256,
-                "findings": len(ingest.findings),
-                "warnings": ingest.warnings,
+                "raw_sha256": raw_sha,
+                "findings": len(findings),
+                "warnings": warnings,
             },
         )
         record_triage(conn, cfg.tenant_id, result.decisions)
-        for f in ingest.findings:
+        for f in findings:
             save_finding(conn, cfg.tenant_id, f)
-
-    runs = [_process(f, cfg, deps) for f in result.proceed]
-    return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
+    return result
 
 
 def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> FindingRun:
@@ -336,6 +371,59 @@ def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> Findi
             cfg, deps, run, "verification.completed", {"outcome": run.verification.outcome.value}
         )
 
+    return _finish(cfg, deps, run)
+
+
+def _process_dependency(
+    finding: Finding, sca: ScaFinding, cfg: PipelineConfig, deps: PipelineDeps
+) -> FindingRun:
+    """Deterministic upgrade -> regression -> D-012a verification. No model is ever called."""
+    run = FindingRun(finding=finding, job=Job(f"job-{finding.finding_id}"), usage=UsageLog())
+    job = run.job
+    for state in (State.SCOPE_VALIDATION, State.INGESTION, State.TRIAGE, State.INVESTIGATION):
+        transition(job, state)
+    _persist(cfg, deps, run, "finding.investigation_started")
+
+    try:
+        plan = plan_upgrade(sca, cfg.repo)
+    except UpgradeRefused as exc:
+        transition(job, State.CLOSED_INCONCLUSIVE)
+        finding.status = FindingStatus.INCONCLUSIVE
+        run.notes.append(f"Upgrade refused: {exc}")
+        _close(cfg, deps, run)
+        return run
+
+    run.patch = plan.patch
+    finding.patch_ref = "diff:sha256:" + plan.patch.digest()
+    transition(job, State.REMEDIATION)
+    transition(job, State.TESTING)
+    _persist(cfg, deps, run, "upgrade.planned", {"from": plan.from_version, "to": plan.to_version})
+    regression = run_regression(
+        cfg.repo,
+        plan.patch,
+        job,
+        finding_id=finding.finding_id,
+        usage=run.usage,
+        runner=deps.runner,
+        command=cfg.test_command,
+    )
+    _persist(cfg, deps, run, "regression.completed", {"outcome": regression.outcome.value})
+    if current_state(job) is State.REMEDIATION:
+        # A deterministic upgrade does not change on retry: a human decides.
+        transition(job, State.ESCALATED)
+    if current_state(job) is not State.RETEST:
+        run.notes.append("Regression: " + "; ".join(regression.reasons))
+        return _finish(cfg, deps, run)
+    run.verification = verify_dependency_upgrade(
+        finding, sca, job, cfg.repo, plan.patch, regression
+    )
+    _persist(cfg, deps, run, "verification.completed", {"outcome": run.verification.outcome.value})
+    return _finish(cfg, deps, run)
+
+
+def _finish(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> FindingRun:
+    """MERGE_REVIEW -> open PR (when configured) and wait; anything else -> unresolved + report."""
+    job, finding = run.job, run.finding
     if job.state is State.MERGE_REVIEW and run.patch is not None and run.verification:
         finding.status = FindingStatus.REMEDIATION_READY
         if deps.github is not None and cfg.github_repo:

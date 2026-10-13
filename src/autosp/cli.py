@@ -23,7 +23,13 @@ from autosp.cost_report import build_report as build_cost_report
 from autosp.cost_report import write_report as write_cost_report
 from autosp.export import export_assessment
 from autosp.github.client import GitHubClient
-from autosp.pipeline import PipelineConfig, PipelineDeps, ScopeError, run_pipeline
+from autosp.pipeline import (
+    PipelineConfig,
+    PipelineDeps,
+    ScopeError,
+    run_pipeline,
+    run_pipeline_osv,
+)
 
 
 def load_factory(spec: str) -> Callable[[str], ModelClient]:
@@ -40,7 +46,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="autosp")
     sub = p.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run", help="remediate findings from one SARIF report")
-    r.add_argument("--sarif", type=Path, required=True)
+    src = r.add_mutually_exclusive_group(required=True)
+    src.add_argument("--sarif", type=Path, help="SARIF from a code scanner")
+    src.add_argument(
+        "--osv", type=Path, help="osv-scanner JSON (dependency findings; add SCA to --cwes)"
+    )
     r.add_argument("--repo", type=Path, required=True)
     r.add_argument("--tenant", type=uuid.UUID, required=True)
     r.add_argument("--project", required=True)
@@ -116,7 +126,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     deps = PipelineDeps(dsn=dsn, model_factory=load_factory(args.model_factory), github=github)
     try:
-        result = run_pipeline(args.sarif.read_bytes(), cfg, deps)
+        if args.osv is not None:
+            result = run_pipeline_osv(args.osv.read_bytes(), cfg, deps)
+        else:
+            result = run_pipeline(args.sarif.read_bytes(), cfg, deps)
     except ScopeError as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
