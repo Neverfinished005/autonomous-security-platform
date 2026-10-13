@@ -11,7 +11,9 @@ from __future__ import annotations
 import argparse
 import importlib
 import os
+import signal
 import sys
+import threading
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -24,6 +26,13 @@ from autosp.cost_report import build_report as build_cost_report
 from autosp.cost_report import write_report as write_cost_report
 from autosp.export import export_assessment
 from autosp.github.client import GitHubClient
+from autosp.github.service import (
+    WEBHOOK_PATH,
+    ServiceConfig,
+    WebhookService,
+    make_server,
+    run_until_stopped,
+)
 from autosp.pipeline import (
     PipelineConfig,
     PipelineDeps,
@@ -68,11 +77,39 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--tenant", type=uuid.UUID, required=True)
     e.add_argument("--assessment", required=True)
     e.add_argument("--out", type=Path, required=True)
+    sv = sub.add_parser("serve", help="run the GitHub webhook service")
+    sv.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
+    sv.add_argument("--port", type=int, default=8080)
+    sv.add_argument("--artifacts", type=Path, default=Path("artifacts"))
     c = sub.add_parser("costs", help="cost report across runs")
     c.add_argument("--tenant", type=uuid.UUID, required=True)
     c.add_argument("--since", type=datetime.fromisoformat)
     c.add_argument("--out", type=Path, required=True)
     return p
+
+
+def _serve(args: argparse.Namespace, dsn: str, stop: threading.Event | None = None) -> int:
+    secret = os.environ.get("AUTOSP_GITHUB_WEBHOOK_SECRET", "")
+    bot = os.environ.get("AUTOSP_GITHUB_BOT_LOGIN", "")
+    if not secret or not bot:
+        print(
+            "serve needs AUTOSP_GITHUB_WEBHOOK_SECRET and AUTOSP_GITHUB_BOT_LOGIN", file=sys.stderr
+        )
+        return 2
+    service = WebhookService(ServiceConfig(dsn, secret, bot, load_prices(), args.artifacts))
+    server = make_server(service, args.host, args.port)
+    host, port = str(server.server_address[0]), int(server.server_address[1])
+    print(f"listening on http://{host}:{port}{WEBHOOK_PATH} (Ctrl+C to stop)", flush=True)
+    stop = stop or threading.Event()
+    on_main = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGINT, lambda *_: stop.set()) if on_main else None
+    try:
+        run_until_stopped(server, stop)
+    finally:
+        if on_main:
+            signal.signal(signal.SIGINT, previous)
+    print("stopped", flush=True)
+    return 0
 
 
 def _costs(args: argparse.Namespace, dsn: str) -> int:
@@ -109,6 +146,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
+    if args.command == "serve":
+        return _serve(args, dsn)
     github = None
     if args.github_repo:
         token = os.environ.get("AUTOSP_GITHUB_TOKEN")

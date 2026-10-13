@@ -215,3 +215,18 @@ def serve_in_thread(server: ThreadingHTTPServer) -> threading.Thread:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return thread
+
+
+def run_until_stopped(server: ThreadingHTTPServer, stop: threading.Event) -> None:
+    """Serve until `stop` is set, then shut down cleanly (in-flight requests finish first)."""
+    thread = serve_in_thread(server)
+    host, port = str(server.server_address[0]), int(server.server_address[1])
+    log.info("listening on http://%s:%s%s", host, port, WEBHOOK_PATH)
+    try:
+        while not stop.wait(0.5):
+            pass
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=10)
+        log.info("stopped")

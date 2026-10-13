@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- `python -m autosp serve` (127.0.0.1:8080 default, --host/--port, Ctrl+C clean shutdown, refuses
+  without AUTOSP_GITHUB_WEBHOOK_SECRET / AUTOSP_GITHUB_BOT_LOGIN, no secrets logged); tests incl. real
+  bind + 401 + port released. docs/GITHUB_APP_DEV_SETUP.md (Option A: env names, Checks, check_run, smee).
 - .env loading (src/autosp/envfile.py) on CLI startup: real env wins, missing file silent, malformed
   line -> 'config error: .env line N' without the value; .env.example committed (placeholders);
   tests prove values never reach logs/stdout/stderr.
