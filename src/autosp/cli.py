@@ -18,6 +18,7 @@ from pathlib import Path
 
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
+from autosp.export import export_assessment
 from autosp.github.client import GitHubClient
 from autosp.pipeline import PipelineConfig, PipelineDeps, ScopeError, run_pipeline
 
@@ -48,7 +49,23 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--max-cost-usd", type=float, default=25.0)
     r.add_argument("--github-repo")
     r.add_argument("--base-branch", default="main")
+    e = sub.add_parser("export", help="export one assessment with its audit trail")
+    e.add_argument("--tenant", type=uuid.UUID, required=True)
+    e.add_argument("--assessment", required=True)
+    e.add_argument("--out", type=Path, required=True)
     return p
+
+
+def _export(args: argparse.Namespace, dsn: str) -> int:
+    result = export_assessment(dsn, args.tenant, args.assessment, args.out)
+    if not result.found:
+        print(f"assessment {args.assessment} not found for this tenant", file=sys.stderr)
+        return 5
+    print(f"wrote {result.json_path} and {result.md_path}")
+    if not result.chain_ok:
+        print("AUDIT CHAIN BROKEN: see the export for details", file=sys.stderr)
+        return 4
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -57,6 +74,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not dsn:
         print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)
         return 2
+    if args.command == "export":
+        return _export(args, dsn)
     github = None
     if args.github_repo:
         token = os.environ.get("AUTOSP_GITHUB_TOKEN")

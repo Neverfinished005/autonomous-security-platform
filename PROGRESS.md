@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 015: assessment export (src/autosp/export.py, `python -m autosp export`): findings, suppression
+  reasons, triage decisions, transitions, PRs, approvals, cost (unpriced flagged), audit entries,
+  verify_chain result + head hash. Broken chain -> exit 4; unknown/other-tenant assessment -> exit 5.
+  verify.sh: 474 passed, exit 0.
 - ModelClient stub (src/autosp/agents/provider_stub.py) + README "Model provider interface"; the
   user's team will implement the real adapter. verify.sh: 470 passed, exit 0.
 - Task 013 (code): deterministic pipeline (src/autosp/pipeline.py), report (src/autosp/report.py),

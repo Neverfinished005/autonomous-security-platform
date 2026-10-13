@@ -1,6 +1,6 @@
 # Task 015: assessment report and audit-trail export
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-13).
 Window: Days 61-90 (weeks 7-8). Depends on: 011, 013.
 
 ## Goal
