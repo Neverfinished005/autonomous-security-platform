@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Test repo JA7M1N/autosp-test: standalone copy of testapps/sqli_app + minimal CI (unittest, py3.11),
+  pushed aa6752c, CI green. Local clone C:\Users\jaymi\Documents\autosp-test (allowlist path).
+- `python -m autosp doctor`: env vars (set/missing only), database + migrations, private key
+  exists/parses, App JWT auth + installations, model "skipped: transport not implemented".
+- scripts/dev-webhook.ps1: serve + smee together, SMEE_URL from env/.env, never installs smee.
 - Task 022: provider layer (src/autosp/agents/providers.py): env selection, ResilientModelClient
   (backoff+jitter, Retry-After, no auth retry, capped), free-tier repo guard (pipeline refuses before
   any model call), dev_providers in price table -> unpriced 'dev model, not for pricing' in ledger,
