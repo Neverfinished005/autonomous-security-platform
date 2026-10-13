@@ -38,6 +38,7 @@ from google.genai import types as gt
 
 from autosp.agents.model_client import ModelRequest, ToolCall
 from autosp.agents.providers import (
+    AuthError,
     ProviderError,
     ProviderTransport,
     TransientError,
@@ -79,6 +80,18 @@ class _Httpx2Bridge(httpx2.BaseTransport):
             *_post_args(str(request.url), request.headers, request.read())
         )
         return httpx2.Response(status, headers=headers, json=body, request=request)
+
+
+GEMINI_KEY_REASONS = frozenset({"API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED"})
+
+
+def _gemini_reason(exc: genai_errors.APIError) -> str | None:
+    """The google.rpc ErrorInfo reason (e.g. API_KEY_INVALID), never the message text."""
+    details = exc.details if isinstance(exc.details, dict) else {}
+    for item in (details.get("error") or {}).get("details") or []:
+        if isinstance(item, dict) and isinstance(item.get("reason"), str):
+            return str(item["reason"])
+    return None
 
 
 def _status_error(status: int, headers: Any) -> ProviderError:
@@ -158,6 +171,12 @@ class GeminiTransport:
                 model=self.model, contents=self._contents(request), config=config
             )
         except genai_errors.APIError as exc:
+            reason = _gemini_reason(exc)
+            if reason in GEMINI_KEY_REASONS:
+                # Google reports a bad/blocked key as 400/401 with a reason, not always 401.
+                raise AuthError(
+                    f"Gemini rejected the API key ({reason}): check GEMINI_API_KEY"
+                ) from None
             headers = exc.response.headers if exc.response is not None else None
             raise _status_error(exc.code, headers) from None
         except (httpx.TransportError, httpx2.TransportError):
