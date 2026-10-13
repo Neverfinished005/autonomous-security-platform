@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 019 (code): webhook service (src/autosp/github/service.py), migration 0002 (github_installations,
+  webhook_deliveries, pull_requests), PR record saved by the pipeline, finalize-from-DB on COMPLETED,
+  docs/design-partner-setup.md. Tested with mocked signed webhooks + real Postgres: approval + merge
+  completes and writes report; replay rejected after restart; bad signature rejected before parsing
+  and not recorded; unknown PR/installation ignored; logs contain no secret/body/repo/user.
+  verify.sh: 511 passed, exit 0. LIVE RUN PENDING (user's GitHub App). Scope note: added the
+  github_installations routing table (not in the brief; needed to find the tenant).
 - Task 018: cost report (src/autosp/cost_report.py, `python -m autosp costs`): per-finding count/total/
   mean/median/p90/max, split by outcome and stage, cost per verified fix; unpriced findings listed
   and excluded (CSV shows blank total, never 0). scripts/benchmark.sh refuses without model factory,

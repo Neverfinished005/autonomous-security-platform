@@ -1,6 +1,6 @@
 # Task 019: GitHub App packaging for design partners (private install)
 
-Status: NOT STARTED, awaiting user approval.
+Status: CODE DONE (2026-10-13) against mocked webhooks; live App run pending.
 Window: Days 61-90. Depends on: 011, 012, 013.
 
 ## Goal

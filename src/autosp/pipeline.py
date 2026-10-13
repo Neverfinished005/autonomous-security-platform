@@ -27,6 +27,7 @@ from autosp.db import (
     record_triage,
     record_usage,
     save_finding,
+    save_pull_request,
     tenant_session,
 )
 from autosp.github.client import GitHubClient
@@ -349,6 +350,20 @@ def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> Findi
                 finding.verification_record or "{}",
                 cost.total_usd if cost.complete else None,
             )
+            with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+                save_pull_request(
+                    conn,
+                    cfg.tenant_id,
+                    repo=run.pr.repo,
+                    number=run.pr.number,
+                    job_id=job.job_id,
+                    finding_id=finding.finding_id,
+                    url=run.pr.url,
+                    branch=run.pr.branch,
+                    head_sha=run.pr.head_sha,
+                    patch_sha256=run.pr.patch_sha256,
+                    check_run_id=run.pr.check_run_id,
+                )
             _persist(cfg, deps, run, "pr.opened", {"url": run.pr.url, "head": run.pr.head_sha})
         else:
             run.notes.append("No GitHub connection configured; patch awaits manual review.")

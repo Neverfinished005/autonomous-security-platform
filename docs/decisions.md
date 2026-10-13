@@ -59,3 +59,6 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   Gate 3 (regression passed AND at least one test imports the package). If no test exercises the
   package, the outcome is NEEDS_HUMAN_REVIEW: report + escalation, no PR. The PR body states that the
   mutation check does not apply and lists which checks passed. D-012 is otherwise unchanged.
+- **D-035 Webhook routing (2026-10-13).** GitHub installation id -> tenant via github_installations
+  (ids only, operator-written, app read-only). Replay protection persisted in webhook_deliveries.
+  Events map to a job only through the stored pull_requests record. Service is stdlib http.server.

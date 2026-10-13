@@ -16,10 +16,10 @@ import psycopg
 
 from autosp.cost import CostEntry
 from autosp.db.audit import append_audit, canonical_json
-from autosp.models import Finding, FindingStatus, ModelProvenance
+from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
 from autosp.state_machine import HumanApproval, Job, State, transition
 from autosp.triage import TriageDecision
-from autosp.usage import LlmUsage, UsageEvent
+from autosp.usage import LlmUsage, SandboxUsage, UsageEvent
 
 
 class ApprovalError(Exception):
@@ -255,3 +255,95 @@ def complete_with_approval(
     approval = HumanApproval(approver=row[0], note=row[1])
     transition_and_persist(conn, tenant_id, job, State.COMPLETED, approval)
     return approval
+
+
+# ---------- jobs, usage and GitHub delivery state (Task 019) ----------
+
+
+def load_job(conn: psycopg.Connection, job_id: str) -> Job | None:
+    row = conn.execute(
+        "SELECT state, verification, remediation_attempts FROM jobs WHERE job_id = %s", (job_id,)
+    ).fetchone()
+    if row is None:
+        return None
+    verification = VerificationOutcome(row[1]) if row[1] else None
+    return Job(job_id, state=State(row[0]), verification=verification, remediation_attempts=row[2])
+
+
+def load_usage(conn: psycopg.Connection, finding_id: str) -> list[UsageEvent]:
+    events: list[UsageEvent] = []
+    for kind, event in conn.execute(
+        "SELECT kind, event FROM usage_events WHERE finding_id = %s ORDER BY id", (finding_id,)
+    ):
+        data = dict(event)
+        data["at"] = datetime.fromisoformat(data["at"])
+        events.append(LlmUsage(**data) if kind == "llm" else SandboxUsage(**data))
+    return events
+
+
+def save_pull_request(
+    conn: psycopg.Connection,
+    tenant_id: uuid.UUID,
+    *,
+    repo: str,
+    number: int,
+    job_id: str,
+    finding_id: str,
+    url: str,
+    branch: str,
+    head_sha: str,
+    patch_sha256: str,
+    check_run_id: int,
+) -> None:
+    conn.execute(
+        "INSERT INTO pull_requests (tenant_id, repo, number, job_id, finding_id, url, branch, "
+        "head_sha, patch_sha256, check_run_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (
+            str(tenant_id),
+            repo,
+            number,
+            job_id,
+            finding_id,
+            url,
+            branch,
+            head_sha,
+            patch_sha256,
+            check_run_id,
+        ),
+    )
+    append_audit(
+        conn,
+        tenant_id,
+        "pr.recorded",
+        {"job_id": job_id, "finding_id": finding_id, "repo": repo, "number": number},
+    )
+
+
+def load_pull_request(conn: psycopg.Connection, repo: str, number: int) -> dict[str, Any] | None:
+    cur = conn.execute(
+        "SELECT repo, number, job_id, finding_id, url, branch, head_sha, patch_sha256, "
+        "check_run_id FROM pull_requests WHERE repo = %s AND number = %s",
+        (repo, number),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return None
+    return dict(zip([c.name for c in cur.description or []], row, strict=True))
+
+
+def tenant_for_installation(conn: psycopg.Connection, installation_id: int) -> uuid.UUID | None:
+    row = conn.execute(
+        "SELECT tenant_id FROM github_installations WHERE installation_id = %s",
+        (installation_id,),
+    ).fetchone()
+    return uuid.UUID(str(row[0])) if row else None
+
+
+def record_delivery(conn: psycopg.Connection, delivery_id: str, event: str) -> bool:
+    """True if this delivery id is new; False if it was seen before (replay)."""
+    cur = conn.execute(
+        "INSERT INTO webhook_deliveries (delivery_id, event) VALUES (%s, %s) "
+        "ON CONFLICT (delivery_id) DO NOTHING",
+        (delivery_id, event),
+    )
+    return cur.rowcount == 1
