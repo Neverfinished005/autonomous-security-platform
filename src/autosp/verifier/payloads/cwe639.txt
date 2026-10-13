@@ -1,0 +1,10 @@
+# CWE-639 mutation corpus v1 (Gate 2): record ids substituted into RED's PAYLOAD constant.
+# RED's test logs in as one user and requests another user's record; every variant below must be
+# refused on the patch. Plain, padded, signed and neighbouring ids of other users' records.
+2
+3
+02
+0003
++2
+ 3
+2

@@ -1,6 +1,6 @@
 # Task 020: IDOR (CWE-639) - stretch
 
-Status: NOT STARTED, awaiting user approval. Stretch: only if 015-019 are done.
+Status: DONE (2026-10-13) as stretch.
 Window: Days 61-90 (else post-launch). Depends on: 016.
 
 ## Goal

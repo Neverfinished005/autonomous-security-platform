@@ -1,0 +1,37 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep OSS",
+          "rules": [
+            {
+              "id": "python.lang.security.audit.missing-ownership-check.missing-ownership-check",
+              "defaultConfiguration": {"level": "warning"},
+              "properties": {
+                "security-severity": "6.5",
+                "tags": ["CWE-639: Authorization Bypass Through User-Controlled Key", "security"]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "python.lang.security.audit.missing-ownership-check.missing-ownership-check",
+          "message": {"text": "Record is fetched by a user-controlled id without an ownership check."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "app/records.py"},
+                "region": {"startLine": 11}
+              }
+            }
+          ],
+          "fingerprints": {"matchBasedId/v1": "1d0r639aa11bb22"}
+        }
+      ]
+    }
+  ]
+}

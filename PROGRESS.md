@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 020 (stretch): IDOR (CWE-639). testapps/idor_app (3 users), cwe639.txt id corpus, two-user
+  RED test via PAYLOAD constant. Real Docker: ownership check VERIFIED_FIXED; deny-all REGRESSION
+  (owner regression test fails); single-id special case passes Gate 1, fails Gate 2. No CWE-639
+  verifier code needed (generic PAYLOAD mutation + regression). verify.sh: 517 passed, exit 0.
 - Task 019 (code): webhook service (src/autosp/github/service.py), migration 0002 (github_installations,
   webhook_deliveries, pull_requests), PR record saved by the pipeline, finalize-from-DB on COMPLETED,
   docs/design-partner-setup.md. Tested with mocked signed webhooks + real Postgres: approval + merge
@@ -106,8 +110,7 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Tasks 015-019 approved 2026-10-13 (020 stretch after 015-019). 017 option (b) approved with
-  conditions; 019 against mocked webhooks first.
+- Nothing. Window 3 tasks 015-020 code complete; open items under Blockers and follow-ups.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
