@@ -12,7 +12,7 @@
 - Tests only:        `uv run pytest -q`
 - Lint / format:     `uv run ruff check .` / `uv run ruff format .`
 - Typecheck:         `uv run mypy`
-- Push (only way):  `bash scripts/push.sh` (verify then push). One-time per clone:
+- Push (only way):  `bash scripts/push.sh` (verify, push, wait for CI; red CI = fix first). Per clone:
                      `git config core.hooksPath .githooks` (pre-push hook runs verify too)
 
 ## Directory map

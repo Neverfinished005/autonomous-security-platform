@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- CI (2026-10-13): gh authenticated by user (fine-grained, repo-only). Runs 307631b, 5cc3a0d, 6cfb642
+  green; cb46d61 the only red, fixed by 6cfb642. scripts/push.sh now waits for the pushed commit's CI
+  run and exits non-zero if it is red.
 - Task 021: dependency upgrades wired end to end. run_pipeline_osv + _process_dependency (no model calls,
   asserted), shared _record_assessment/_finish with the code path, CLI `run --osv` (mutually exclusive
   with --sarif; SCA opt-in via --cwes). E2E: osv -> sca_app -> D-012a VERIFIED_FIXED -> PR (body says
@@ -122,7 +125,6 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- CI result on GitHub not yet observed (private repo; no gh CLI).
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
