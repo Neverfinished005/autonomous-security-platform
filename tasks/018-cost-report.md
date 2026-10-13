@@ -1,6 +1,6 @@
 # Task 018: cost report across runs
 
-Status: NOT STARTED, awaiting user approval.
+Status: DONE (2026-10-13).
 Window: Days 61-90. Depends on: 007, 011, 013.
 
 ## Goal

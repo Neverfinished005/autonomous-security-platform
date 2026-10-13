@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 018: cost report (src/autosp/cost_report.py, `python -m autosp costs`): per-finding count/total/
+  mean/median/p90/max, split by outcome and stage, cost per verified fix; unpriced findings listed
+  and excluded (CSV shows blank total, never 0). scripts/benchmark.sh refuses without model factory,
+  spend ceiling, tenant and runs. Added CLI --cwes (needed by the benchmark to enable XSS).
+  verify.sh: 505 passed, exit 0.
 - Task 017: dependency upgrades with D-012a profile. osv-scanner JSON ingest (src/autosp/ingest/sca.py),
   deterministic exact-pin upgrade to smallest fixed version (src/autosp/remediate_deps.py; refuses
   downgrades, ranges, mismatched pins, non-numeric versions), verifier profile

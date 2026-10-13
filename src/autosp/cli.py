@@ -14,10 +14,13 @@ import os
 import sys
 import uuid
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
+from autosp.cost_report import build_report as build_cost_report
+from autosp.cost_report import write_report as write_cost_report
 from autosp.export import export_assessment
 from autosp.github.client import GitHubClient
 from autosp.pipeline import PipelineConfig, PipelineDeps, ScopeError, run_pipeline
@@ -44,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--assessment", required=True)
     r.add_argument("--authorization", required=True, help="scope/authorization record id")
     r.add_argument("--paths", default="*", help="comma-separated authorized path globs")
+    r.add_argument("--cwes", default="CWE-89", help="comma-separated classes to remediate")
     r.add_argument("--model-factory", required=True)
     r.add_argument("--artifacts", type=Path, default=Path("artifacts"))
     r.add_argument("--max-cost-usd", type=float, default=25.0)
@@ -53,7 +57,18 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--tenant", type=uuid.UUID, required=True)
     e.add_argument("--assessment", required=True)
     e.add_argument("--out", type=Path, required=True)
+    c = sub.add_parser("costs", help="cost report across runs")
+    c.add_argument("--tenant", type=uuid.UUID, required=True)
+    c.add_argument("--since", type=datetime.fromisoformat)
+    c.add_argument("--out", type=Path, required=True)
     return p
+
+
+def _costs(args: argparse.Namespace, dsn: str) -> int:
+    report = build_cost_report(dsn, args.tenant, args.since)
+    csv_path, md_path = write_cost_report(report, args.out)
+    print(f"wrote {csv_path} and {md_path}")
+    return 0
 
 
 def _export(args: argparse.Namespace, dsn: str) -> int:
@@ -76,6 +91,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     if args.command == "export":
         return _export(args, dsn)
+    if args.command == "costs":
+        return _costs(args, dsn)
     github = None
     if args.github_repo:
         token = os.environ.get("AUTOSP_GITHUB_TOKEN")
@@ -92,6 +109,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         artifact_dir=args.artifacts,
         prices=load_prices(),
         authorized_paths=tuple(p.strip() for p in args.paths.split(",") if p.strip()),
+        enabled_cwes=tuple(c.strip() for c in args.cwes.split(",") if c.strip()),
         max_cost_usd=args.max_cost_usd,
         github_repo=args.github_repo,
         base_branch=args.base_branch,
