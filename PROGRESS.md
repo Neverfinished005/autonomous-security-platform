@@ -75,7 +75,8 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Nothing. Window 2 code complete except the items under Blockers.
+- tasks/015-020 (Days 61-90) written 2026-10-13, awaiting approval. 017 has a decision to make
+  (SCA verification profile).
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
