@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import shutil
 import tomllib
 from collections import Counter
@@ -138,6 +139,18 @@ def parse_output(result: SandboxResult, src_root: Path) -> Scan:
     return Scan(True, hits)
 
 
+def _readable_by_sandbox(root: Path) -> None:
+    """The scanner runs as the sandbox's non-root user, and Linux enforces ownership on bind mounts
+    (Docker Desktop does not): mkdtemp's 0700 would hide /workspace from it. The mount stays
+    read-only; this only grants read and traverse."""
+    root.chmod(0o755)
+    for dirpath, dirnames, filenames in os.walk(root):
+        for d in dirnames:
+            (Path(dirpath) / d).chmod(0o755)
+        for f in filenames:
+            (Path(dirpath) / f).chmod(0o644)
+
+
 def scan_tree(
     tree_builder: Callable[[Path], None],
     *,
@@ -152,6 +165,7 @@ def scan_tree(
         src.mkdir()
         tree_builder(src)
         shutil.copytree(RULES_DIR, ws / "rules", ignore=shutil.ignore_patterns("*.md"))
+        _readable_by_sandbox(ws)
         spec = SandboxSpec(
             image=scanner.image,
             command=(

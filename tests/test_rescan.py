@@ -1,6 +1,7 @@
 """Task 025 / D-039: Gate 3 scanner re-scan (pinned Semgrep CE in the sandbox)."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -129,6 +130,9 @@ def test_scan_runs_in_the_locked_down_sandbox() -> None:
         specs.append(spec)
         assert (spec.workspace / "rules" / "cwe89.yml").is_file()
         assert not (spec.workspace / "rules" / "README.md").exists()
+        if os.name == "posix":  # readable by the sandbox user, not writable by it
+            assert spec.workspace.stat().st_mode & 0o777 == 0o755
+            assert (spec.workspace / "rules" / "cwe89.yml").stat().st_mode & 0o777 == 0o644
         return sandbox_result(json.dumps({"results": [], "errors": []}))
 
     rescan(sqli_finding(), APP, patch_with({"app/db.py": PATCHED_DB}), runner=runner,
