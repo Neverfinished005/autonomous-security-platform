@@ -25,7 +25,7 @@ from autosp.db import (
 )
 from autosp.github.client import GitHubClient
 from autosp.models import Finding, VerificationOutcome
-from autosp.report import rescan_lines
+from autosp.report import rescan_lines, upgrade_warning
 from autosp.state_machine import Job, State
 
 CHECK_NAME = "autosp verification"
@@ -67,8 +67,10 @@ def pr_body(
             "Independent Tri-Gate verification (exploit retest, mutation re-probe, regression "
             "and diff audit)."
         ]
+    warning = upgrade_warning(record.get("upgrade"))
     return "\n".join(
         [
+            *([warning, ""] if warning else []),
             f"## autosp verified fix for `{finding.finding_id}`",
             "",
             f"- Finding: {finding.category} at `{finding.location}` (from {finding.source_tool})",

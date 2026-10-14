@@ -24,11 +24,25 @@ LIMITATIONS = (
 )
 
 
+def upgrade_warning(upgrade: dict[str, Any] | None) -> str | None:
+    """The prominent major-version warning for dependency upgrades (Task 030)."""
+    if not upgrade or not upgrade.get("major_jump"):
+        return None
+    n = int(upgrade["major_jump"])
+    return (
+        f"> **Major version jump: {upgrade['package']} {upgrade['from']} -> {upgrade['to']} "
+        f"({n} major{'s' if n != 1 else ''}).** Breaking changes are possible; your CI on this "
+        "pull request is what validates the new version."
+    )
+
+
 def render_markdown(data: dict[str, Any]) -> str:
     cost = data.get("cost") or {}
+    warning = upgrade_warning(data.get("upgrade"))
     lines = [
         f"# autosp report: {data['finding_id']}",
         "",
+        *([warning, ""] if warning else []),
         f"- Finding: {data['category']} at `{data['location']}` (source: {data['source_tool']})",
         f"- Final job state: **{data['final_state']}**; finding status: {data['finding_status']}",
         f"- Evidence tier: {data.get('evidence_tier') or 'none'}",

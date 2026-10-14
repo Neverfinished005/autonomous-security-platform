@@ -1,0 +1,9 @@
+# Per-tenant policies (Task 030). No database migration: a file read at run time.
+# major_version_jumps: "allow" (default) opens the PR with a prominent "major version jump" warning;
+# "review" sends any major-version jump to NEEDS_HUMAN_REVIEW with no PR. D-012a still applies either
+# way: if no test exercises the package, the job escalates.
+[default]
+major_version_jumps = "allow"
+
+# [tenant."<tenant uuid>"]
+# major_version_jumps = "review"

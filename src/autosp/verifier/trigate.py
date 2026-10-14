@@ -76,6 +76,7 @@ class VerificationResult:
     at: str
     profile: str = "tri-gate"  # or "dependency-upgrade" (D-012a)
     rescan: dict[str, Any] | None = None  # Gate 3 scanner re-scan record (D-039)
+    upgrade: dict[str, Any] | None = None  # dependency upgrades: from/to/major_jump (Task 030)
 
 
 def load_corpus(cwe: str) -> tuple[list[str], str]:

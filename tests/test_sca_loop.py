@@ -91,7 +91,7 @@ def test_upgrade_to_smallest_fixed_version_keeps_comment() -> None:
 
 def test_downgrade_refused() -> None:
     _, sca = finding_and_sca()
-    with pytest.raises(UpgradeRefused, match="no advisory-listed fixed version"):
+    with pytest.raises(UpgradeRefused, match="no listed fixed version above the current pin"):
         plan_upgrade(replace(sca, fixed_versions=("60.0.0",)), SCA_APP)
 
 

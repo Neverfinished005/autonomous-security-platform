@@ -1,8 +1,11 @@
 """Deterministic dependency upgrade (Task 017). No LLM involved.
 
-Upgrades an exact pin (`name==X`) in a requirements file to the smallest advisory-listed fixed
-version above X. Never downgrades, never writes a range, and refuses anything it cannot compare
-safely (ranges, markers it does not understand, non-numeric versions).
+Upgrades an exact pin (`name==X`) in a requirements file to the smallest listed fixed version
+above X that clears EVERY advisory reported for the package (Task 030: one PR per package). Never
+downgrades, never writes a range, and refuses anything it cannot compare safely (ranges, markers it
+does not understand, non-numeric versions). When no single version clears every advisory, or a
+major-version jump needs review under the tenant's policy, it raises NeedsHumanChoice: the pipeline
+escalates with NEEDS_HUMAN_REVIEW and opens no PR.
 """
 
 from __future__ import annotations
@@ -12,13 +15,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from autosp.agents.blue import BluePatch
-from autosp.ingest.sca import ScaFinding
+from autosp.ingest.sca import Advisory, ScaFinding
 
 _PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*==\s*([0-9][0-9.]*)\s*(#.*)?$")
 
 
 class UpgradeRefused(Exception):
     pass
+
+
+class NeedsHumanChoice(UpgradeRefused):
+    """No automatic upgrade is acceptable; a human must choose (NEEDS_HUMAN_REVIEW, no PR)."""
 
 
 def _norm(name: str) -> str:
@@ -41,20 +48,63 @@ class UpgradePlan:
     to_version: str
     manifest: str
     patch: BluePatch
+    major_jump: int = 0  # how many major versions the upgrade crosses (0 = same major)
 
 
-def plan_upgrade(sca: ScaFinding, repo: Path) -> UpgradePlan:
-    manifest = repo / sca.manifest
-    if not sca.manifest or not manifest.is_file():
-        raise UpgradeRefused(f"manifest {sca.manifest!r} not found")
-    lines = manifest.read_text("utf-8").splitlines(keepends=True)
+def is_affected(version: str, advisory: Advisory) -> bool:
+    """True if `version` falls in any of the advisory's affected ranges."""
+    v = version_key(version)
+    for r in advisory.ranges:
+        if r.introduced not in (None, "0") and v < version_key(r.introduced):
+            continue
+        if r.fixed is not None and v >= version_key(r.fixed):
+            continue
+        if r.last_affected is not None and v > version_key(r.last_affected):
+            continue
+        return True
+    return False
+
+
+def major_jump(from_version: str, to_version: str) -> int:
+    return max(0, version_key(to_version)[0] - version_key(from_version)[0])
+
+
+def choose_version(sca: ScaFinding) -> str:
+    """The smallest listed fixed version above the pin that no advisory's ranges include."""
     current = version_key(sca.current_version)
     candidates = sorted(
         (v for v in sca.fixed_versions if version_key(v) > current), key=version_key
     )
     if not candidates:
+        if sca.advisories:
+            raise NeedsHumanChoice(
+                "no listed fixed version above the current pin for: "
+                + ", ".join(a.label for a in sca.advisories)
+            )
         raise UpgradeRefused("no advisory-listed fixed version above the current pin")
-    target = candidates[0]
+    for candidate in candidates:
+        if not any(is_affected(candidate, a) for a in sca.advisories):
+            return candidate
+    reasons = []
+    for a in sca.advisories:
+        if is_affected(candidates[-1], a):
+            reasons.append(f"{a.label} still affects {candidates[-1]}")
+    raise NeedsHumanChoice("no single version clears every advisory (" + "; ".join(reasons) + ")")
+
+
+def plan_upgrade(sca: ScaFinding, repo: Path, *, major_jumps: str = "allow") -> UpgradePlan:
+    manifest = repo / sca.manifest
+    if not sca.manifest or not manifest.is_file():
+        raise UpgradeRefused(f"manifest {sca.manifest!r} not found")
+    lines = manifest.read_text("utf-8").splitlines(keepends=True)
+    current = version_key(sca.current_version)
+    target = choose_version(sca)
+    jump = major_jump(sca.current_version, target)
+    if jump and major_jumps == "review":
+        raise NeedsHumanChoice(
+            f"major version jump {sca.current_version} -> {target} ({jump} majors) needs review "
+            "under this tenant's policy"
+        )
 
     hits = 0
     new_lines: list[str] = []
@@ -83,7 +133,8 @@ def plan_upgrade(sca: ScaFinding, repo: Path) -> UpgradePlan:
     patch = BluePatch(
         diff="",
         root_cause_analysis=f"{sca.package}=={sca.current_version} is affected by "
-        f"{', '.join(sca.advisory_ids)}; {target} is the smallest listed fixed version.",
+        f"{', '.join(a.label for a in sca.advisories) or ', '.join(sca.advisory_ids)}; {target} "
+        "is the smallest listed fixed version that clears every one of them.",
         affected_files=[sca.manifest],
         test_additions=[],
         patched_files={sca.manifest: new_text},
@@ -93,4 +144,4 @@ def plan_upgrade(sca: ScaFinding, repo: Path) -> UpgradePlan:
         "pull request; the autosp sandbox is offline.",
         rollback_instructions=f"Restore {sca.package}=={sca.current_version} in {sca.manifest}.",
     )
-    return UpgradePlan(sca.package, sca.current_version, target, sca.manifest, patch)
+    return UpgradePlan(sca.package, sca.current_version, target, sca.manifest, patch, jump)

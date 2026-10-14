@@ -7,7 +7,9 @@ Rule order (fixed; first match wins):
   1. out_of_scope         path not matched by policy.allow_globs, or matched by policy.deny_globs
                           (authorization first: out-of-scope code is never examined further)
   2. duplicate            same finding_id, or same (category, location) as an earlier finding;
-                          the earliest one in input order is kept
+                          the earliest one in input order is kept. Dependency (SCA) findings use
+                          the finding_id only: their location is the manifest, shared by every
+                          package in it, and each finding is already one per package (Task 030)
   3. unsupported_class    category not in policy.enabled_cwes
   4. below_severity_floor severity ranks below policy.severity_floor
 """
@@ -18,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 
+from autosp.ingest.sca import SCA_CATEGORY
 from autosp.models import Finding
 
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -64,7 +67,7 @@ def _check(
             return "out_of_scope", f"path {path!r} matches deny glob {g!r}"
 
     keys: list[tuple[str, ...]] = [("id", f.finding_id)]
-    if f.location != "<none>":
+    if f.location != "<none>" and f.category != SCA_CATEGORY:
         keys.append(("loc", f.category, f.location))
     for key in keys:
         if key in seen:

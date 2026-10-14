@@ -1,6 +1,8 @@
-"""Dependency (SCA) findings from osv-scanner JSON output (Task 017).
+"""Dependency (SCA) findings from osv-scanner JSON output (Task 017, Task 030).
 
-Only the fields needed for a deterministic upgrade are read. Untrusted text is kept as data.
+One finding per (manifest, package, pinned version), carrying every advisory reported for it with
+its affected version ranges, so no advisory can be hidden behind a "duplicate" of another one and
+the planner can pick one version that clears them all. Untrusted text is kept as data.
 """
 
 from __future__ import annotations
@@ -20,14 +22,42 @@ VERSION_RANGES = frozenset({"ECOSYSTEM", "SEMVER"})  # GIT ranges carry commit h
 
 
 @dataclass(frozen=True)
+class VersionRange:
+    """One affected span: introduced <= v < fixed (or <= last_affected); None = unbounded."""
+
+    introduced: str | None
+    fixed: str | None = None
+    last_affected: str | None = None
+
+
+@dataclass(frozen=True)
+class Advisory:
+    ids: tuple[str, ...]  # the id and its aliases (one issue)
+    ranges: tuple[VersionRange, ...]  # ECOSYSTEM/SEMVER ranges only
+
+    @property
+    def label(self) -> str:
+        for prefix in ("CVE-", "GHSA-"):
+            hits = sorted(i for i in self.ids if i.startswith(prefix))
+            if hits:
+                return hits[0]
+        return self.ids[0]
+
+    @property
+    def fixed_versions(self) -> tuple[str, ...]:
+        return tuple(sorted({r.fixed for r in self.ranges if r.fixed}))
+
+
+@dataclass(frozen=True)
 class ScaFinding:
     finding_id: str
     package: str  # distribution name as pinned
     current_version: str
-    fixed_versions: tuple[str, ...]  # versions the advisory lists as fixed
-    advisory_ids: tuple[str, ...]
+    fixed_versions: tuple[str, ...]  # every fixed version listed by any of the advisories
+    advisory_ids: tuple[str, ...]  # every id and alias of every advisory
     manifest: str  # e.g. "requirements.txt"
     import_names: tuple[str, ...]  # module names tests would import
+    advisories: tuple[Advisory, ...] = ()  # grouped per issue, with ranges (Task 030)
 
 
 def default_import_name(package: str) -> str:
@@ -71,6 +101,44 @@ def _alias_groups(pkg_entry: dict[str, Any]) -> list[list[dict[str, Any]]]:
     return [members for _, members in groups]
 
 
+def _ranges(events: list[Any]) -> list[VersionRange]:
+    """OSV range events, in order: "introduced" opens a span; "fixed"/"last_affected" closes it."""
+    spans: list[VersionRange] = []
+    start: str | None = None
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        if "introduced" in ev:
+            if start is not None:
+                spans.append(VersionRange(start))
+            start = str(ev["introduced"])
+        elif "fixed" in ev and start is not None:
+            spans.append(VersionRange(start, fixed=str(ev["fixed"])))
+            start = None
+        elif "last_affected" in ev and start is not None:
+            spans.append(VersionRange(start, last_affected=str(ev["last_affected"])))
+            start = None
+    if start is not None:
+        spans.append(VersionRange(start))  # affected from `start` with no known fix
+    return spans
+
+
+def _advisory(members: list[dict[str, Any]]) -> Advisory:
+    ids: list[str] = []
+    ranges: list[VersionRange] = []
+    for vuln in members:
+        for i in (str(vuln.get("id", "")), *map(str, vuln.get("aliases") or [])):
+            if i and i not in ids:
+                ids.append(i)
+        for aff in vuln.get("affected") or []:
+            for rng in aff.get("ranges") or []:
+                if rng.get("type", "ECOSYSTEM") in VERSION_RANGES:
+                    for span in _ranges(rng.get("events") or []):
+                        if span not in ranges:
+                            ranges.append(span)
+    return Advisory(tuple(ids), tuple(ranges))
+
+
 def parse_osv(
     raw: bytes, assessment_id: str, repo: Path | None = None
 ) -> list[tuple[Finding, ScaFinding]]:
@@ -92,44 +160,34 @@ def parse_osv(
             name, version = str(pkg.get("name", "")), str(pkg.get("version", ""))
             if not name or not version:
                 raise IngestError("package without name or version")
-            for members in _alias_groups(pkg_entry):
-                fixed = sorted(
-                    {
-                        str(ev["fixed"])
-                        for vuln in members
-                        for aff in vuln.get("affected") or []
-                        for rng in aff.get("ranges") or []
-                        if rng.get("type", "ECOSYSTEM") in VERSION_RANGES
-                        for ev in rng.get("events") or []
-                        if isinstance(ev, dict) and "fixed" in ev
-                    }
-                )
-                ids: list[str] = []
-                for vuln in members:
-                    for i in (str(vuln.get("id", "")), *map(str, vuln.get("aliases") or [])):
-                        if i and i not in ids:
-                            ids.append(i)
-                key = f"osv\0{manifest}\0{name}\0{version}\0{ids[0]}"
-                fid = "f-" + hashlib.sha256(key.encode()).hexdigest()[:20]
-                sca = ScaFinding(
-                    finding_id=fid,
-                    package=name,
-                    current_version=version,
-                    fixed_versions=tuple(fixed),
-                    advisory_ids=tuple(ids),
-                    manifest=manifest,
-                    import_names=(default_import_name(name),),
-                )
-                finding = Finding(
-                    finding_id=fid,
-                    source_tool="osv-scanner",
-                    assessment_id=assessment_id,
-                    title=f"{name}=={version} affected by {', '.join(sca.advisory_ids)}",
-                    category=SCA_CATEGORY,
-                    location=manifest,
-                    severity="high",
-                    confidence=0.5,
-                    reproduction=f"static: {name}=={version} pinned in {manifest}",
-                )
-                out.append((finding, sca))
+            advisories = tuple(_advisory(members) for members in _alias_groups(pkg_entry))
+            if not advisories:
+                continue
+            all_ids = tuple(i for a in advisories for i in a.ids)
+            key = "\x00".join(("osv", manifest, name, version))
+            fid = "f-" + hashlib.sha256(key.encode()).hexdigest()[:20]
+            sca = ScaFinding(
+                finding_id=fid,
+                package=name,
+                current_version=version,
+                fixed_versions=tuple(sorted({v for a in advisories for v in a.fixed_versions})),
+                advisory_ids=all_ids,
+                manifest=manifest,
+                import_names=(default_import_name(name),),
+                advisories=advisories,
+            )
+            labels = ", ".join(a.label for a in advisories)
+            plural = "advisory" if len(advisories) == 1 else "advisories"
+            finding = Finding(
+                finding_id=fid,
+                source_tool="osv-scanner",
+                assessment_id=assessment_id,
+                title=f"{name}=={version} affected by {len(advisories)} {plural}: {labels}",
+                category=SCA_CATEGORY,
+                location=manifest,
+                severity="high",
+                confidence=0.5,
+                reproduction=f"static: {name}=={version} pinned in {manifest}",
+            )
+            out.append((finding, sca))
     return out

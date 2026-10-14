@@ -38,12 +38,13 @@ from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import PullRequestRecord, open_fix_pr
 from autosp.ingest import parse_sarif
 from autosp.ingest.sca import ScaFinding, parse_osv
-from autosp.models import Finding, FindingStatus, ModelProvenance
-from autosp.remediate_deps import UpgradeRefused, plan_upgrade
+from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
+from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused, plan_upgrade
 from autosp.report import audit_status, cost_block, write_report
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
+from autosp.tenant_policy import TenantPolicy, load_tenant_policy
 from autosp.testing import DEFAULT_TEST_COMMAND, Baseline, run_regression
 from autosp.triage import TriagePolicy, TriageResult, triage
 from autosp.usage import LlmUsage, UsageLog
@@ -90,6 +91,7 @@ class PipelineConfig:
     test_command: tuple[str, ...] = DEFAULT_TEST_COMMAND
     false_closure: SamplingPolicy = field(default_factory=load_policy)
     osv: OsvConfig | None = None  # None: config/scanners.toml (tests pass the fixture database)
+    tenant_policy: TenantPolicy | None = None  # None: config/tenant_policies.toml for this tenant
 
     def __post_init__(self) -> None:
         if not ASSESSMENT_ID.fullmatch(self.assessment_id):
@@ -224,6 +226,7 @@ def report_data(
             for g in (v.gates if v else [])
         ],
         "profile": v.profile if v else None,
+        "upgrade": v.upgrade if v else None,
         "rescan": v.rescan if v else None,
         "pr_url": run.pr.url if run.pr else None,
         "approver": approver,
@@ -426,8 +429,18 @@ def _process_dependency(
         transition(job, state)
     _persist(cfg, deps, run, "finding.investigation_started")
 
+    policy = cfg.tenant_policy or load_tenant_policy(cfg.tenant_id)
     try:
-        plan = plan_upgrade(sca, cfg.repo)
+        plan = plan_upgrade(sca, cfg.repo, major_jumps=policy.major_version_jumps)
+    except NeedsHumanChoice as exc:
+        # Task 030: no single acceptable version; a human picks. Existing D-028 path, no PR.
+        transition(job, State.REMEDIATION)
+        transition(job, State.ESCALATED)
+        job.verification = VerificationOutcome.NEEDS_HUMAN_REVIEW
+        finding.status = FindingStatus.UNRESOLVED
+        run.notes.append(f"Needs a human to choose the version: {exc}")
+        _close(cfg, deps, run)
+        return run
     except UpgradeRefused as exc:
         transition(job, State.CLOSED_INCONCLUSIVE)
         finding.status = FindingStatus.INCONCLUSIVE
@@ -439,7 +452,13 @@ def _process_dependency(
     finding.patch_ref = "diff:sha256:" + plan.patch.digest()
     transition(job, State.REMEDIATION)
     transition(job, State.TESTING)
-    _persist(cfg, deps, run, "upgrade.planned", {"from": plan.from_version, "to": plan.to_version})
+    _persist(
+        cfg,
+        deps,
+        run,
+        "upgrade.planned",
+        {"from": plan.from_version, "to": plan.to_version, "major_jump": plan.major_jump},
+    )
     regression = run_regression(
         cfg.repo,
         plan.patch,

@@ -179,13 +179,13 @@ def test_scan_runs_offline_in_the_locked_down_sandbox() -> None:
 # ---------- real osv-scanner output (adapter) ----------
 
 
-def test_real_output_parses_into_one_finding_per_advisory() -> None:
-    pairs = parse_osv(REAL.read_bytes(), "a1", SCA_APP)
-    assert len(pairs) == 4  # 8 vulnerability entries, aliased in pairs
-    for finding, s in pairs:
-        assert s.manifest == "requirements.txt" == finding.location  # absolute path mapped to repo
-        assert all(v[0].isdigit() and "." in v for v in s.fixed_versions)  # no GIT commit hashes
-    by_cve = {next(i for i in s.advisory_ids if i.startswith("CVE-")): s for _, s in pairs}
+def test_real_output_parses_into_one_finding_per_package() -> None:
+    ((finding, s),) = parse_osv(REAL.read_bytes(), "a1", SCA_APP)  # Task 030: one per package
+    assert s.manifest == "requirements.txt" == finding.location  # absolute path mapped to repo
+    assert len(s.advisories) == 4  # 8 vulnerability entries, aliased in pairs
+    for a in s.advisories:
+        assert all(v[0].isdigit() and "." in v for v in a.fixed_versions)  # no GIT commit hashes
+    by_cve = {a.label: a for a in s.advisories}
     assert by_cve["CVE-2022-40897"].fixed_versions == ("65.5.1",)
     assert set(by_cve) == {"CVE-2022-40897", "CVE-2024-6345", "CVE-2025-47273", "CVE-2026-59890"}
 

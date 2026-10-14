@@ -23,7 +23,7 @@ from autosp.agents.blue import BluePatch
 from autosp.ingest.sca import ScaFinding
 from autosp.models import Finding, VerificationOutcome
 from autosp.policy import is_protected
-from autosp.remediate_deps import UpgradeRefused, version_key
+from autosp.remediate_deps import UpgradeRefused, is_affected, major_jump, version_key
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
@@ -92,14 +92,29 @@ def verify_dependency_upgrade(
 
     new_text = patch.patched_files.get(sca.manifest)
     pinned = _pinned_version(new_text, sca.package) if new_text is not None else None
+    still_affected: list[str] = []
     try:
-        ok_fixed = pinned is not None and any(
-            version_key(pinned) == version_key(f) for f in sca.fixed_versions
-        )
         ok_gone = pinned is not None and version_key(pinned) != version_key(sca.current_version)
+        if sca.advisories:  # Task 030: the pin must clear every advisory reported for the package
+            still_affected = [a.label for a in sca.advisories if pinned and is_affected(pinned, a)]
+            ok_fixed = pinned is not None and not still_affected
+        else:
+            ok_fixed = pinned is not None and any(
+                version_key(pinned) == version_key(f) for f in sca.fixed_versions
+            )
     except UpgradeRefused:
         ok_fixed = ok_gone = False
+    jump = major_jump(sca.current_version, pinned) if pinned and ok_gone else 0
+    upgrade = {
+        "package": sca.package,
+        "from": sca.current_version,
+        "to": pinned,
+        "major_jump": jump,
+        "advisories": [a.label for a in sca.advisories],
+    }
     g1_detail = [f"{sca.package}: {sca.current_version} -> {pinned or 'not pinned'}"]
+    if still_affected:
+        g1_detail.append("pinned version is still affected by: " + ", ".join(still_affected))
     scan = osv_rescan(
         sca,
         original,
@@ -151,6 +166,7 @@ def verify_dependency_upgrade(
         at=datetime.now(UTC).isoformat(),
         profile=PROFILE,
         rescan=scan.record,
+        upgrade=upgrade,
     )
     job.verification = outcome
     finding.verification_record = json.dumps(asdict(result), sort_keys=True)

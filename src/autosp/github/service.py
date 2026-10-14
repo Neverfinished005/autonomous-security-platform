@@ -177,6 +177,7 @@ class WebhookService:
                 "verification_outcome": record.get("outcome"),
                 "gates": record.get("gates", []),
                 "profile": record.get("profile"),
+                "upgrade": record.get("upgrade"),
                 "rescan": record.get("rescan"),
                 "pr_url": pr_url,
                 "approver": row[0] if row else None,

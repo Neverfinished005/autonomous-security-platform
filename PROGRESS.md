@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 030 (2026-10-14): one dependency finding per package with every advisory and its ranges;
+  planner picks one version clearing all (sca_app: 65.5.0 -> 83.0.0, 18 majors, warned at the top of
+  PR and report); no single version -> NEEDS_HUMAN_REVIEW, no PR; Gate 1 checks every grouped
+  advisory; triage no longer dedupes dependency findings by manifest location (would have hidden a
+  second package too). D-040a. Per-tenant major-jump switch in config/tenant_policies.toml.
 - Task 028 (2026-10-14): finding_assessments link table (migration 0004, additive; backfill from
   first assessments and exact post-023 job ids; refuses non-RLS-bypassing roles; per-tenant audit
   entry). Exports list every finding an assessment reported. Dev DB migrated after a pg_dump (17

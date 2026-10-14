@@ -93,3 +93,10 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   PR; a retry cannot fix it, a human picks the version); scanner or database problem ->
   NEEDS_HUMAN_REVIEW; advisory not reported by osv-scanner at all -> "n/a: not re-checked", stated in
   report and PR body, with the manifest check deciding. Gate 2 stays n/a, Gate 3 unchanged.
+- **D-040a One upgrade per package (2026-10-14, amends D-040).** osv input becomes one dependency
+  finding per (manifest, package, pinned version) carrying every advisory with its affected ranges;
+  triage no longer collapses dependency findings by location. The planner picks the smallest listed
+  fixed version that no advisory's ranges include; if none exists, or a major-version jump needs
+  review under the tenant's policy (config/tenant_policies.toml, default "allow"), the job escalates
+  with NEEDS_HUMAN_REVIEW and no PR. Gate 1 and the osv re-scan require every grouped advisory to be
+  cleared. Major-version jumps are allowed by default and stated at the top of the PR and report.
