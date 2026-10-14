@@ -67,7 +67,15 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
     decisions = _rows(
         conn,
         "SELECT finding_id, rule, reason, proceed, decided_at FROM triage_decisions "
-        "WHERE finding_id = ANY(%s) ORDER BY id",
+        "WHERE assessment_id = %s ORDER BY id",
+        (assessment_id,),
+    )
+    # Decisions recorded before Task 029 whose assessment the audit log could not prove: shown
+    # separately and labelled, never dropped and never attributed to this assessment.
+    legacy_decisions = _rows(
+        conn,
+        "SELECT finding_id, rule, reason, proceed, decided_at FROM triage_decisions "
+        "WHERE assessment_id IS NULL AND finding_id = ANY(%s) ORDER BY id",
         (fids,),
     )
     approvals = _rows(
@@ -112,6 +120,7 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
         "raw_report_sha256": raw_hashes,
         "findings": findings,
         "triage_decisions": decisions,
+        "triage_decisions_unknown_assessment": legacy_decisions,
         "jobs": jobs,
         "transitions": transitions,
         "pull_requests": prs,
@@ -166,6 +175,10 @@ def render_markdown(data: dict[str, Any]) -> str:
     suppressed = [f for f in data["findings"] if f["status"] == "suppressed"]
     lines += ["", "## Suppressed findings"]
     lines += [f"- {f['finding_id']}: {f['suppression_reason']}" for f in suppressed] or ["- none"]
+    legacy = data.get("triage_decisions_unknown_assessment") or []
+    if legacy:
+        lines += ["", "## Triage decisions recorded before Task 029 (assessment unknown)"]
+        lines += [f"- {d['finding_id']}: {d['rule']} ({d['reason']})" for d in legacy]
     lines += ["", "## Approvals"]
     lines += [
         f"- {a['job_id']}: approved by {a['approver']} ({a['source']}), patch {a['patch_sha256']}"

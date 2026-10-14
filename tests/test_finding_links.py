@@ -157,7 +157,7 @@ def test_0004_backfills_exact_links_only(pre_0004_db: str) -> None:
                  finding_id=f.finding_id)  # legacy pre-023 job  # fmt: skip
     before = counts(pre_0004_db)
 
-    assert migrate(pre_0004_db) == ["0004_finding_assessments"]
+    assert migrate(pre_0004_db)[0] == "0004_finding_assessments"  # later migrations follow
 
     assert counts(pre_0004_db) == before  # no existing row added, changed or removed
     with tenant_session(pre_0004_db, tenant) as conn:

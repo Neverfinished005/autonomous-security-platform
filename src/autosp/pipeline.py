@@ -327,7 +327,7 @@ def _record_assessment(
                 "warnings": warnings,
             },
         )
-        record_triage(conn, cfg.tenant_id, result.decisions)
+        record_triage(conn, cfg.tenant_id, result.decisions, cfg.assessment_id)
         for f in findings:
             save_finding(conn, cfg.tenant_id, f)
         link_findings(conn, cfg.tenant_id, cfg.assessment_id, [f.finding_id for f in findings])

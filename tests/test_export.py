@@ -59,7 +59,7 @@ def seeded(postgres_dsn: str) -> tuple[uuid.UUID, str, str]:
             "assessment.ingested",
             {"assessment_id": assessment, "raw_sha256": ingest.raw_sha256},
         )
-        record_triage(conn, tenant, result.decisions)
+        record_triage(conn, tenant, result.decisions, assessment)
         kept.cost_to_close = 0.75
         for f in ingest.findings:
             save_finding(conn, tenant, f)

@@ -101,6 +101,9 @@ when Docker is down).
   reported it; exports list findings through it. findings.assessment_id means the FIRST assessment
   that reported the finding. Migrations that read across tenants must run as a role that bypasses
   RLS (0004 refuses otherwise).
+- triage_decisions.assessment_id (Task 029, migration 0005): set for every new decision; legacy rows
+  were backfilled only where the audit log proves the assessment, and any left NULL appear in
+  exports as "assessment unknown", never attributed to an assessment.
 
 ## Intended stack (not yet built)
 FastAPI, PostgreSQL, Redis queue, Temporal-style durable workflow, Tree-sitter, S3-compatible storage,

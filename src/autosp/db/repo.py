@@ -180,19 +180,36 @@ def persist_history(
 
 
 def record_triage(
-    conn: psycopg.Connection, tenant_id: uuid.UUID, decisions: list[TriageDecision]
+    conn: psycopg.Connection,
+    tenant_id: uuid.UUID,
+    decisions: list[TriageDecision],
+    assessment_id: str | None = None,
 ) -> None:
     for d in decisions:
         conn.execute(
             "INSERT INTO triage_decisions (tenant_id, finding_id, rule, reason, proceed, "
-            "decided_at) VALUES (%s, %s, %s, %s, %s, %s)",
-            (str(tenant_id), d.finding_id, d.rule, d.reason, d.proceed, d.decided_at),
+            "decided_at, assessment_id) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                str(tenant_id),
+                d.finding_id,
+                d.rule,
+                d.reason,
+                d.proceed,
+                d.decided_at,
+                assessment_id,
+            ),
         )
         append_audit(
             conn,
             tenant_id,
             "triage.decision",
-            {"finding_id": d.finding_id, "rule": d.rule, "reason": d.reason, "proceed": d.proceed},
+            {
+                "finding_id": d.finding_id,
+                "rule": d.rule,
+                "reason": d.reason,
+                "proceed": d.proceed,
+                "assessment_id": assessment_id,
+            },
         )
 
 

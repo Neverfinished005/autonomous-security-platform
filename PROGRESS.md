@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 029 (2026-10-14): triage_decisions.assessment_id (migration 0005: one nullable column,
+  backfilled only where the audit log proves it, idempotent, audited, refuses non-RLS-bypassing
+  roles). Exports show only that assessment's decisions plus a labelled "assessment unknown" list.
+  Dev DB: pg_dump first; 17/17 backfilled, counts unchanged.
+- Overstated 027 dependency job closed as REJECTED (founder-approved, append-only transition +
+  audit entry `job.rejected_overstated` pointing to Task 030).
 - Task 030 (2026-10-14): one dependency finding per package with every advisory and its ranges;
   planner picks one version clearing all (sca_app: 65.5.0 -> 83.0.0, 18 majors, warned at the top of
   PR and report); no single version -> NEEDS_HUMAN_REVIEW, no PR; Gate 1 checks every grouped
@@ -11,7 +17,7 @@ Resume from: AGENTS.md, then this file.
 - Task 028 (2026-10-14): finding_assessments link table (migration 0004, additive; backfill from
   first assessments and exact post-023 job ids; refuses non-RLS-bypassing roles; per-tenant audit
   entry). Exports list every finding an assessment reported. Dev DB migrated after a pg_dump (17
-  links, 0 unlinked, row counts unchanged). Next: brief 029 (triage decisions per assessment).
+  links, 0 unlinked, row counts unchanged). 
 - Task 027 (2026-10-14): free-tier live runs on testapps (dev model, not for pricing). XSS 1/5
   verified, IDOR 4/5, dependency 1/1, no crashes. Findings: Gate 2 judges XSS variants with RED's
   payload-specific assertions, so correct fixes fail (recommend a code-owned oracle); triage

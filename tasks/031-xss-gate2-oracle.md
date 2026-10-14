@@ -1,6 +1,6 @@
 # Task 031: XSS Gate 2 judged by a code-owned, context-aware rule
 
-Status: NOT STARTED (brief, awaiting approval). Order: after 030 and 029.
+Status: APPROVED (2026-10-14), including D-041; the check runs in the sandbox; the comparison also reports any case the new rule passes that the old one rejected for a reason other than payload-specific text.
 Window: hardening. Depends on: 010, 016, 025, 027.
 
 ## Problem (found in 027)

@@ -1,6 +1,6 @@
 # Task 029: record which assessment each triage decision belongs to
 
-Status: NOT STARTED (brief, awaiting approval). **Contains a migration on existing data: STOP.**
+Status: DONE (2026-10-14). Approved with the nullable column and migration 0005; pg_dump first.
 Window: hardening, after 028. Depends on: 003, 011, 015, 028.
 
 ## Problem
@@ -80,3 +80,13 @@ I'll build whichever you choose.
 ## Out of scope
 Making `assessment_id` NOT NULL, which would need every legacy row resolved, and changes to the
 triage rules themselves.
+
+## Build notes (2026-10-14)
+- Dev database: pg_dump + row counts saved to artifacts/evidence/before-0005/ (taken after the
+  overstated 027 dependency job was closed as REJECTED, so the dump includes that). After 0005:
+  17 of 17 decisions backfilled, 0 left NULL, every row count unchanged (audit_log +1 for the
+  `migration.0005` entry), audit chain verified.
+- The backfill pairs the k-th `triage.decision` audit entry with the k-th triage_decisions row and
+  checks finding_id, rule, reason and proceed; tested with a deliberate mismatch (rows from the
+  mismatch on stay NULL and appear in the export's labelled "assessment unknown" list).
+- New `triage.decision` audit entries also carry `assessment_id`.
