@@ -17,8 +17,8 @@ from autosp.usage import LlmUsage, UsageEvent
 LIMITATIONS = (
     "Verification covers the tested scope and the evidence listed here only; it is not a "
     "guarantee that the application is secure.",
-    "A verified outcome can still be a false closure. autosp tracks the false-closure rate by "
-    "auditing a sample of verified fixes by hand.",
+    "A verified outcome can still be a false closure. Tracking the false-closure rate (a hand "
+    "audit of a sample of verified fixes) is planned and not yet active.",
     "This report is evidence that can support a security review. It does not by itself "
     "establish compliance with any framework.",
 )
