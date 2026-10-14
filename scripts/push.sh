@@ -6,7 +6,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 bash scripts/verify.sh
 if [ $# -eq 0 ]; then set -- origin main; fi
-git push "$@"   # the pre-push hook runs verify again if core.hooksPath is set; that is intentional
+# The pre-push hook refuses any push without this marker, so a plain `git push` fails. It also runs
+# verify again; that is intentional.
+AUTOSP_PUSH_VIA_SCRIPT=1 git push "$@"
 
 gh_bin="${GH:-$(command -v gh || true)}"
 if [ -z "$gh_bin" ] && [ -x "/c/Program Files/GitHub CLI/gh.exe" ]; then

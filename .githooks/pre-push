@@ -3,6 +3,11 @@
 # Enabled per clone with: git config core.hooksPath .githooks
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+if [ "${AUTOSP_PUSH_VIA_SCRIPT:-}" != "1" ]; then
+  echo "pre-push: REFUSED - push only with: bash scripts/push.sh (unpiped). A plain git push skips" >&2
+  echo "pre-push: the CI watch. Bypassing this (e.g. --no-verify) is a failure to report." >&2
+  exit 1
+fi
 echo "pre-push: running scripts/verify.sh (push aborts on any failure)" >&2
 if ! bash scripts/verify.sh; then
   echo "pre-push: verify FAILED - push aborted" >&2

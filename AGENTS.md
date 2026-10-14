@@ -48,7 +48,13 @@
 - Never claim SOC 2 / PCI "satisfaction". Say "supports evidence for".
 - Never hard-code model names or prices into plans or logic; model routing must be swappable.
 - Never mark UNVERIFIED figures (competitors, unit economics) as fact.
-- Never claim "done" without pasting real `scripts/verify.sh` output; never push except via scripts/push.sh.
+- Never claim "done" without pasting real `scripts/verify.sh` output.
+- **HARD RULE: every push goes through `bash scripts/push.sh`, run unpiped** (no `| tail`, `| head`
+  or anything else that hides its exit code), and its final CI line is read before moving on. A push
+  that skips push.sh (plain `git push`, `--no-verify`, a piped run whose exit code was lost) is a
+  failure: report it to the user in the same turn, with the commit and its CI result. Enforced by
+  .githooks/pre-push (refuses pushes not made by push.sh) and .claude/settings.json (denies
+  `git push` to agents).
 - No new dependencies without stating why. No destructive actions without user approval.
 - Don't guess APIs; check docs or installed source.
 
