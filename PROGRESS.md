@@ -171,8 +171,16 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Dev DB reset (after 023 CI green, user approved; will confirm before dropping), then one live
-  run on autosp-test to confirm 023 in practice, stopping at the open PR.
+- Dev DB reset done (2026-10-14): evidence of the first live run saved first under
+  artifacts/evidence/first-live-run/ (not committed: export bundles, pre-023 export of the
+  finding-owning assessment, completion report, full pg_dump; see its README). Fresh container,
+  migrations 0001-0002, tenant ja7m1n-dev (same UUID), installation 171107036 mapped; doctor 12 PASS,
+  1 SKIP. Webhook service restarted on post-023 code.
+- Live rerun on autosp-test: blocked until the SQLi is back on autosp-test main (the fix was merged).
+- Task 024 (false-closure tracking): brief written, awaiting approval (includes migration 0003).
+- Queue (approved order): 024, 025 scanner re-run in Gate 3 (Semgrep CE install approved), 026
+  osv-scanner re-scan, free-tier live runs for XSS/IDOR/SCA on testapps, 027 findings-to-assessments
+  link table (own STOP), 028 doc refresh, 029 retention loop.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
