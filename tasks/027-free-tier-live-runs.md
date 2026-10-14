@@ -1,6 +1,6 @@
 # Task 027: free-tier live runs for XSS, IDOR and dependency upgrades
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: DONE (2026-10-14). Approved; no GitHub. Results: docs/reliability/2026-10-14-free-tier.md.
 Window: after 026. Depends on: 016, 020, 021, 024-026. Runs under D-038 (no paid key).
 
 ## Goal
@@ -67,3 +67,12 @@ or small commit. No fixes get folded into the run.
 
 ## Out of scope
 SQLi (already done), more repetitions, pricing data, and opening PRs.
+
+## Build notes (2026-10-14)
+- 11 runs, no exceptions. XSS 1/5 verified, IDOR 4/5, dependency 1/1.
+- One extra **diagnostic** XSS run (labelled `diag-xss-*`, testapps, free tier) saved BLUE's patch
+  and RED's test. It showed the XSS failures are a Gate 2 oracle problem (correct `html.escape`
+  fix rejected), not a patch problem.
+- The dependency run processed 1 of 4 findings: triage suppressed the other 3 as same-package
+  duplicates, including CVE-2026-59890, which the chosen version (78.1.1) does not fix. Reported,
+  with the one-version-per-package recommendation; not changed here.

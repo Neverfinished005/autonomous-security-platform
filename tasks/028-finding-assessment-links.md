@@ -1,6 +1,6 @@
 # Task 028: link findings to every assessment that reported them
 
-Status: NOT STARTED (brief, awaiting approval). **Contains a migration on existing data: STOP.**
+Status: APPROVED (2026-10-14), including migration 0004 (additive) and a pg_dump of the dev database first. Triage decisions go to a separate brief (029).
 Window: hardening (gap item 4). Depends on: 011, 015, 023.
 
 ## Problem

@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 027 (2026-10-14): free-tier live runs on testapps (dev model, not for pricing). XSS 1/5
+  verified, IDOR 4/5, dependency 1/1, no crashes. Findings: Gate 2 judges XSS variants with RED's
+  payload-specific assertions, so correct fixes fail (recommend a code-owned oracle); triage
+  suppresses same-package advisories as duplicates even when the chosen version doesn't fix them
+  (recommend one version per package). docs/reliability/2026-10-14-free-tier.md.
+- Task 026 pushed and CI green (c3afc77) after two local-verify catches (mypy on a test wrapper; a
+  test asserting the old report heading).
 - Task 026 (2026-10-14): osv-scanner re-scan in Gate 1 for dependency upgrades (D-040), pinned
   image, offline in the sandbox, per-scan DB copy (35 MB, ~0.1 s); scripts/update-osv-db.sh (dev DB
   at ~/.cache/autosp/osv-db); osv adapter fixed on real output (alias groups, version ranges only,
