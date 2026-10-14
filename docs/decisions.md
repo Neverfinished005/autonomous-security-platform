@@ -3,13 +3,22 @@
 Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in code or docs.
 
 ## OPEN
-- **D-001 ICP phase (OPEN).** Start with Phase 1 (20-150 engineers, $10-30K budget, deadline-driven)
-  or Phase 2 (75-500 employees, VP Eng + CISO, enterprise ACV)? Blueprint recommends Phase 1; depends on
-  capital and whether an enterprise sales function exists.
-- **D-003 Model pricing basis (OPEN).** Blueprint cites Claude Sonnet 4.6 / GPT-5.2-era pricing, which is
-  dated. Re-check current models and prices before any cost-per-fix modeling. Do not hard-code model names.
+- None.
 
 ## DECIDED
+- **D-001 ICP phase (DECIDED 2026-10-14).** Phase 1: 20-150 engineer Series A-C companies with no
+  AppSec headcount and a near-term compliance trigger. Revisit Phase 2 (75-500 employees, VP Eng +
+  CISO) after 100+ measured assessments and SOC 2 readiness.
+- **D-003 Model pricing basis (DECIDED 2026-10-14).** (A) now: Anthropic direct list price in
+  config/model_prices.toml, recording cache tokens. (C) once paid runs exist: measured effective price
+  (after cache/batch discounts). (B) when hosting starts: compare AWS Bedrock price and model
+  availability. (D) per-stage model tiering only after false-closure tracking (Task 024) exists, so
+  quality loss is visible. Prices re-checked before any customer price (D-014).
+- **D-038 No paid model key for now (DECIDED 2026-10-14).** Until the founder says otherwise: all
+  real model runs use the Gemini free tier on testapps/ and JA7M1N/autosp-test only; the Anthropic
+  transport stays mocked-test only; no benchmark output is used for pricing. Free-tier runs may
+  measure pipeline reliability (verification rate, false closures, failure modes) and are labelled
+  dev model. Paid-model work is "deferred: no paid key", not blocked.
 - **D-002 Hosting (DECIDED 2026-10-12).** Fully hosted on AWS; encryption in transit/at rest and audit
   logs from day one; SOC 2 readiness after launch. Never send whole repos to a model provider when
   targeted context suffices.

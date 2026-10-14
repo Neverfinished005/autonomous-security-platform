@@ -183,21 +183,20 @@ Resume from: AGENTS.md, then this file.
   link table (own STOP), 028 doc refresh, 029 retention loop.
 
 ## Next
-- Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
-  actions (GitHub App registration, test repo branch protection, commercial API key).
-- Confirm CI passes on GitHub (Docker tests must pass there, not skip).
-- Replace hand-written Semgrep fixture with a real Semgrep CE run on testapps/sqli_app.
-- Real model provider adapter once a commercial API key exists (D-003 prices in config).
+- Approved order: 024 false-closure tracking, 025 scanner re-run in Gate 3 (Semgrep CE), 026
+  osv-scanner re-scan, free-tier live runs for XSS/IDOR/SCA on testapps, 027 findings-to-assessments
+  link table (own STOP for its migration), 028 doc refresh, 029 retention loop.
 
-## Blockers
-- Task 012 live demo: user must register a private GitHub App (config/github_app.json permissions),
-  install it on a test repo with branch protection (1 approving review), and provide App id, private
-  key and webhook secret via env vars (never committed).
-- Task 013: a real model provider adapter implementing ModelClient is still to be written, plus a
-  commercial API key for the recorded real-model run (not the Claude Code subscription).
+## Deferred: no paid key (D-038)
+- Live Anthropic (production-model) run; the transport stays mocked-test only.
+- Measured cost-per-fix and pricing (D-003 option C, D-014); benchmark output is not used for pricing.
+- 20-30 measured benchmark assessments for pricing. Free-tier runs may measure reliability only.
+
+## Blocked on the founder
+- Design partners and a counsel-reviewed scope template before any real customer code.
 
 ## Open decisions (see docs/decisions.md)
-- D-001 ICP phase, D-003 model pricing basis. (D-002 decided: hosted on AWS.)
+- None. D-001 (Phase 1), D-003 (A now, C/B/D later) and D-038 (no paid key) decided 2026-10-14.
 
 ## Notes
 - Added .gitattributes (LF for *.sh) so verify.sh runs on Windows checkouts and Ubuntu CI.
