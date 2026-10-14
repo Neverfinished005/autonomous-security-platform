@@ -8,6 +8,22 @@ if [ "${AUTOSP_PUSH_VIA_SCRIPT:-}" != "1" ]; then
   echo "pre-push: the CI watch. Bypassing this (e.g. --no-verify) is a failure to report." >&2
   exit 1
 fi
+# push.sh leaves a marker with the commit it just verified on a clean tree. Skip a second verify only
+# if every commit being pushed is exactly that commit; otherwise verify here.
+marker="$(git rev-parse --git-dir)/autosp-verified"
+verified="$(cat "$marker" 2>/dev/null || true)"
+all_verified=1
+pushing=0
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  [ -z "${local_sha:-}" ] && continue
+  case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac  # a delete
+  pushing=1
+  [ "$local_sha" = "$verified" ] || all_verified=0
+done
+if [ "$pushing" = 1 ] && [ "$all_verified" = 1 ] && [ -n "$verified" ]; then
+  echo "pre-push: push.sh already verified ${verified:0:7} on a clean tree; not running verify twice" >&2
+  exit 0
+fi
 echo "pre-push: running scripts/verify.sh (push aborts on any failure)" >&2
 if ! bash scripts/verify.sh; then
   echo "pre-push: verify FAILED - push aborted" >&2

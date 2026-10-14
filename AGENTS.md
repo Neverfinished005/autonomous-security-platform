@@ -54,7 +54,9 @@
   that skips push.sh (plain `git push`, `--no-verify`, a piped run whose exit code was lost) is a
   failure: report it to the user in the same turn, with the commit and its CI result. Enforced by
   .githooks/pre-push (refuses pushes not made by push.sh) and .claude/settings.json (denies
-  `git push` to agents).
+  `git push` to agents). push.sh refuses uncommitted changes, verifies once, and leaves a marker
+  with the verified commit hash so the hook does not run verify a second time for that commit.
+  Never edit scripts/push.sh while a push is running (bash reads it as it executes).
 - No new dependencies without stating why. No destructive actions without user approval.
 - Don't guess APIs; check docs or installed source.
 

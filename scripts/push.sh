@@ -4,11 +4,27 @@
 # Usage: bash scripts/push.sh [git push args, default: origin main]
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# Verify must test exactly what is pushed: refuse uncommitted or untracked (non-ignored) changes.
+if [ -n "$(git status --porcelain)" ]; then
+  echo "push: REFUSED - uncommitted or untracked changes; commit (or stash) them first:" >&2
+  git status --short >&2
+  exit 1
+fi
+sha="$(git rev-parse HEAD)"
+marker="$(git rev-parse --git-dir)/autosp-verified"
+rm -f "$marker"
 bash scripts/verify.sh
+# Verify passed on a clean tree at $sha: the pre-push hook trusts this marker for that exact commit
+# and skips a second run. A plain `git push` is still refused (no AUTOSP_PUSH_VIA_SCRIPT).
+echo "$sha" > "$marker"
 if [ $# -eq 0 ]; then set -- origin main; fi
-# The pre-push hook refuses any push without this marker, so a plain `git push` fails. It also runs
-# verify again; that is intentional.
-AUTOSP_PUSH_VIA_SCRIPT=1 git push "$@"
+push_status=0
+AUTOSP_PUSH_VIA_SCRIPT=1 git push "$@" || push_status=$?
+rm -f "$marker"
+if [ "$push_status" -ne 0 ]; then
+  exit "$push_status"
+fi
 
 gh_bin="${GH:-$(command -v gh || true)}"
 if [ -z "$gh_bin" ] && [ -x "/c/Program Files/GitHub CLI/gh.exe" ]; then
@@ -19,7 +35,6 @@ if [ -z "$gh_bin" ]; then
   exit 1
 fi
 
-sha="$(git rev-parse HEAD)"
 run_id=""
 for _ in $(seq 1 30); do   # the run can take a few seconds to appear
   run_id="$("$gh_bin" run list --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
