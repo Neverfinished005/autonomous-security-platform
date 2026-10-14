@@ -15,6 +15,7 @@ from autosp.cost import ModelPrice, PriceTable
 from autosp.db import (
     append_audit,
     create_tenant,
+    link_findings,
     record_usage,
     save_finding,
     save_job,
@@ -318,6 +319,7 @@ def test_export_contains_only_this_assessments_jobs(
             )
             finding.assessment_id = a
             save_finding(conn, tenant, finding)
+            link_findings(conn, tenant, a, [finding.finding_id])
             seed_job(conn, tenant, a, llm_calls=1)
     for a in ("exp-a", "exp-b"):
         out = export_assessment(postgres_dsn, tenant, a, tmp_path / a).json_path

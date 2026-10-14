@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 028 (2026-10-14): finding_assessments link table (migration 0004, additive; backfill from
+  first assessments and exact post-023 job ids; refuses non-RLS-bypassing roles; per-tenant audit
+  entry). Exports list every finding an assessment reported. Dev DB migrated after a pg_dump (17
+  links, 0 unlinked, row counts unchanged). Next: brief 029 (triage decisions per assessment).
 - Task 027 (2026-10-14): free-tier live runs on testapps (dev model, not for pricing). XSS 1/5
   verified, IDOR 4/5, dependency 1/1, no crashes. Findings: Gate 2 judges XSS variants with RED's
   payload-specific assertions, so correct fixes fail (recommend a code-owned oracle); triage

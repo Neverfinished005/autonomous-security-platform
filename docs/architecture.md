@@ -97,6 +97,10 @@ when Docker is down).
 - merge_approvals is append-only; COMPLETED requires an approval for the exact patch hash.
 - State changes and their audit entries commit in one transaction (transition_and_persist).
 - Raw scanner bytes are referenced by sha256 (raw_reports.s3_key reserved); not stored in Postgres.
+- finding_assessments (Task 028, migration 0004) links each finding to every assessment that
+  reported it; exports list findings through it. findings.assessment_id means the FIRST assessment
+  that reported the finding. Migrations that read across tenants must run as a role that bypasses
+  RLS (0004 refuses otherwise).
 
 ## Intended stack (not yet built)
 FastAPI, PostgreSQL, Redis queue, Temporal-style durable workflow, Tree-sitter, S3-compatible storage,

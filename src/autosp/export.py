@@ -45,7 +45,8 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
         conn,
         "SELECT finding_id, source_tool, category, location, severity, status, "
         "suppression_reason, cost_to_close, data->>'verification_record' AS verification_record "
-        "FROM findings WHERE assessment_id = %s ORDER BY finding_id",
+        "FROM findings f WHERE EXISTS (SELECT 1 FROM finding_assessments l "
+        "WHERE l.finding_id = f.finding_id AND l.assessment_id = %s) ORDER BY finding_id",
         (assessment_id,),
     )
     fids = [f["finding_id"] for f in findings]

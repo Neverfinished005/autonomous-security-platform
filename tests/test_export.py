@@ -13,6 +13,7 @@ from autosp.cost import CostEntry
 from autosp.db import (
     append_audit,
     create_tenant,
+    link_findings,
     record_cost_entries,
     record_merge_approval,
     record_triage,
@@ -62,6 +63,7 @@ def seeded(postgres_dsn: str) -> tuple[uuid.UUID, str, str]:
         kept.cost_to_close = 0.75
         for f in ingest.findings:
             save_finding(conn, tenant, f)
+        link_findings(conn, tenant, assessment, [f.finding_id for f in ingest.findings])
         job = Job(job_id_for(assessment, kept.finding_id), state=State.CREATED)
         save_job(conn, tenant, job, finding_id=kept.finding_id)
         for s in (State.SCOPE_VALIDATION, State.INGESTION, State.TRIAGE, State.INVESTIGATION,

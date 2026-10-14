@@ -83,6 +83,18 @@ def save_finding(conn: psycopg.Connection, tenant_id: uuid.UUID, f: Finding) -> 
     )
 
 
+def link_findings(
+    conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str, finding_ids: list[str]
+) -> None:
+    """Record that this assessment reported these findings (Task 028). Re-linking is a no-op."""
+    for fid in finding_ids:
+        conn.execute(
+            "INSERT INTO finding_assessments (tenant_id, finding_id, assessment_id) "
+            "VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+            (str(tenant_id), fid, assessment_id),
+        )
+
+
 def load_finding(conn: psycopg.Connection, finding_id: str) -> Finding | None:
     row = conn.execute("SELECT data FROM findings WHERE finding_id = %s", (finding_id,)).fetchone()
     return finding_from_json(row[0]) if row else None

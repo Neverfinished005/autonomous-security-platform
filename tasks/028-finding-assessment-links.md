@@ -1,6 +1,6 @@
 # Task 028: link findings to every assessment that reported them
 
-Status: APPROVED (2026-10-14), including migration 0004 (additive) and a pg_dump of the dev database first. Triage decisions go to a separate brief (029).
+Status: DONE (2026-10-14). Approved with migration 0004; triage decisions go to brief 029.
 Window: hardening (gap item 4). Depends on: 011, 015, 023.
 
 ## Problem
@@ -76,3 +76,16 @@ artifacts/evidence/, as before the reset.
   is another migration on existing data. I'd suggest it as a follow-up if you want it. Say so and
   I'll fold it into 0004 instead.
 - Dropping or renaming `findings.assessment_id`.
+
+## Build notes (2026-10-14)
+- 0004 creates the table, then backfills (a) first assessments and (b) exact post-023 job links.
+  It refuses to run under a role that cannot bypass RLS: every tenant table is FORCE RLS, so such a
+  role would see no rows and silently link nothing.
+- The per-tenant audit entry (`migration.0004`: links backfilled, jobs without assessment) is
+  written by a Python post-step in migrate.py inside the migration's transaction, because the audit
+  hash chain is computed in Python.
+- Dev database: pg_dump and row counts saved to artifacts/evidence/before-0004/ first. After 0004:
+  17 links, 0 unlinked jobs, every existing table's row count unchanged (audit_log +1 for the
+  migration entry), audit chain verified.
+- Exported finding rows show the finding's current state (one shared row per finding); which
+  assessment reported it is what the link adds.

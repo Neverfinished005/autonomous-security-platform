@@ -24,6 +24,7 @@ from autosp.agents.red import EvidenceTier, RedRun, reproduce
 from autosp.cost import DEV_MODEL_LABEL, CostLedger, CostSummary, PriceTable
 from autosp.db import (
     append_audit,
+    link_findings,
     persist_history,
     record_cost_entries,
     record_triage,
@@ -326,6 +327,7 @@ def _record_assessment(
         record_triage(conn, cfg.tenant_id, result.decisions)
         for f in findings:
             save_finding(conn, cfg.tenant_id, f)
+        link_findings(conn, cfg.tenant_id, cfg.assessment_id, [f.finding_id for f in findings])
     return result
 
 
