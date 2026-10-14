@@ -100,3 +100,11 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   review under the tenant's policy (config/tenant_policies.toml, default "allow"), the job escalates
   with NEEDS_HUMAN_REVIEW and no PR. Gate 1 and the osv re-scan require every grouped advisory to be
   cleared. Major-version jumps are allowed by default and stated at the top of the PR and report.
+- **D-041 XSS Gate 2 rule (2026-10-15, amends D-012 for CWE-79).** Gate 1 is unchanged (RED's test,
+  RED's assertions, RED's payload). Gate 2 for CWE-79 no longer uses RED's assertions: a code-owned
+  rule (verifier/xss_oracle.py, version recorded per verification) takes the calls in RED's test
+  that receive PAYLOAD, renders each with a marker and with every corpus payload inside the sandbox,
+  and requires the payload to leave the parsed HTML structure unchanged: no new markup in the body,
+  the same attributes (no breaking out of a value), no javascript:/data:/vbscript: in a
+  payload-controlled URL attribute, and no payload inside an on* handler or <script>/<style> text.
+  No usable entry point -> n/a, NEEDS_HUMAN_REVIEW. SQLi and IDOR keep RED-assertion variants.

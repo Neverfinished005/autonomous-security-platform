@@ -34,6 +34,8 @@ BLUE patch -> tests -> retest -> Tri-Gate verifier -> MERGE_REVIEW -> human appr
 A verified result only lets the merge gate present the patch to a human.
 
 ### Implemented today (src/autosp/verifier/trigate.py, Task 010, SQLi)
+- XSS (CWE-79) Gate 2 since Task 031 / D-041: a code-owned, context-aware rule
+  (verifier/xss_oracle.py) instead of RED's assertions; see D-041.
 - Gate 1: RED's test (loaded by artifact hash, integrity-checked) must still fail on the original
   and pass on the rebuilt patched tree; otherwise NOT_FIXED, or INCONCLUSIVE if it no longer reproduces.
 - Gate 2: each payload in verifier/payloads/cwe89.txt is substituted (via `ast`) into RED's SQL-ish

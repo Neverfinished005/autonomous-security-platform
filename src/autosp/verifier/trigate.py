@@ -36,6 +36,7 @@ from autosp.unittest_output import UnitTestRun, parse_unittest
 from autosp.usage import SandboxUsage, UsageLog
 from autosp.verifier.rescan import ScannerConfig
 from autosp.verifier.rescan import rescan as scanner_rescan
+from autosp.verifier.xss_oracle import ORACLE_VERSION, build_oracle_test
 from autosp.workspace import EXCLUDED
 
 STAGE = "verifier"
@@ -77,6 +78,7 @@ class VerificationResult:
     profile: str = "tri-gate"  # or "dependency-upgrade" (D-012a)
     rescan: dict[str, Any] | None = None  # Gate 3 scanner re-scan record (D-039)
     upgrade: dict[str, Any] | None = None  # dependency upgrades: from/to/major_jump (Task 030)
+    gate2_rule: str | None = None  # "red-assertions" or a code-owned rule version (D-041)
 
 
 def load_corpus(cwe: str) -> tuple[list[str], str]:
@@ -371,11 +373,20 @@ def verify(
     # Gate 2
     corpus, corpus_version = load_corpus(finding.category)
     variants: dict[str, str] = {}
-    if red_src is not None:
+    expected = 0  # how many variant tests must run
+    gate2_rule = "red-assertions"
+    if red_src is not None and finding.category == "CWE-79" and corpus:
+        # D-041: XSS variants are judged by the code-owned, context-aware rule, not RED's asserts.
+        gate2_rule = ORACLE_VERSION
+        built = build_oracle_test(red_src, corpus)
+        if built is not None:
+            variants["test_gate2_oracle.py"], expected = built
+    elif red_src is not None:
         for i, payload in enumerate(corpus):
             mutated = mutate_test(red_src, payload, CLASS_HINTS.get(finding.category, ()))
             if mutated is not None:
                 variants[f"test_mut_{i:03d}.py"] = mutated
+        expected = len(variants)
     if red_src is None:
         gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, ["RED artifact missing"]))
     elif not corpus or not variants:
@@ -384,7 +395,11 @@ def verify(
                 "gate2",
                 "n/a",
                 VO.NEEDS_HUMAN_REVIEW,
-                ["no corpus or no substitutable payload literal"],
+                [
+                    "no corpus or no substitutable payload literal"
+                    if gate2_rule == "red-assertions"
+                    else f"rule={gate2_rule}: RED's test has no call that takes PAYLOAD"
+                ],
             )
         )
     else:
@@ -392,9 +407,10 @@ def verify(
             build_patched_tree(original, patch, ws)
             run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id)
         detail = [
-            f"variants={len(variants)} ran={run.ran} failures={run.failures} errors={run.errors}"
+            f"variants={expected} ran={run.ran} failures={run.failures} errors={run.errors}",
+            f"rule={gate2_rule}",
         ]
-        if run.timed_out or run.ran < len(variants):
+        if run.timed_out or run.ran < expected or (gate2_rule != "red-assertions" and run.errors):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
         elif run.failures or run.errors:
             gates.append(GateResult("gate2", "fail", VO.NOT_FIXED, detail))
@@ -435,6 +451,7 @@ def verify(
         patch_sha256=patch_sha,
         at=datetime.now(UTC).isoformat(),
         rescan=scan.record,
+        gate2_rule=gate2_rule,
     )
     job.verification = outcome
     finding.verification_record = json.dumps(asdict(result), sort_keys=True)
