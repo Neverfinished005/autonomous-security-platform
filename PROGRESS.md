@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Reliability baseline (2026-10-15, free tier, dev model): 14/16 verified (SQLi 4/5, XSS 4/5, IDOR
+  5/5, dependency 1/1 with all 4 advisories at 83.0.0); both misses RED E1 (closed inconclusive, no
+  patch). docs/reliability/2026-10-15-baseline.md. Push speed-up: verify once per push (~28 -> ~16
+  min).
 - Task 031 (2026-10-15): XSS Gate 2 uses a code-owned, context-aware rule (D-041) instead of RED's
   assertions; Gate 1 unchanged. Free-tier XSS 1/5 -> 5/5 verified, model calls 114 -> 52; every
   old-rule rejection of a now-passing patch traced to RED's payload-specific assertion (48/48), none
