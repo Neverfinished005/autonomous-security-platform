@@ -26,3 +26,8 @@ build/
 
 # Logs
 *.log
+
+# Local run output and research (never committed; may contain model-written code)
+artifacts/
+reports/
+research_notes/
