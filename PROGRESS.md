@@ -6,7 +6,11 @@ Resume from: AGENTS.md, then this file.
 - Task 025 (2026-10-14): Gate 3 Semgrep CE re-scan (D-039), pinned image + rules, in the sandbox
   offline; NOT_FIXED / REGRESSION / NEEDS_HUMAN_REVIEW / explicit "n/a: not re-checked"; shown in
   reports and PR bodies. Real Semgrep SARIF fixture for the SQLi app; no CE registry pack detects the
-  XSS/IDOR test apps. scripts/setup-scanners.sh.
+  XSS/IDOR test apps. scripts/setup-scanners.sh. CI first went red (08b57e0, 09f23ee): Linux
+  enforces bind-mount ownership, so mkdtemp's 0700 hid /workspace from Semgrep's non-root user
+  (Docker Desktop does not enforce it). Fixed in 919f7bc (scan workspace 0755/0644, mount still
+  read-only); CI green, 669 passed, none skipped. 09f23ee was pushed without push.sh (slip).
+- Task 026 (osv-scanner re-scan): brief written, awaiting approval (includes D-040).
 - Live run 2 (2026-10-14, post-023/024): Gemini flash-lite on autosp-test -> PR #3 (job
   job-live-20261014-135039-f-62396319b6c0ca29792b, branch autosp/fix/live-20261014-135039/f-6239...,
   RED E2, VERIFIED_FIXED, 8 model calls). Awaiting the user's review; sampling decision at merge.
