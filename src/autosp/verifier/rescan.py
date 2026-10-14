@@ -105,7 +105,10 @@ def parse_output(result: SandboxResult, src_root: Path) -> Scan:
     if result.timed_out:
         return Scan(False, error="scanner timed out")
     if result.exit_code != 0:
-        return Scan(False, error=f"scanner exited with code {result.exit_code}")
+        tail = " ".join(result.stderr.split())[-300:]  # bounded, for diagnosis
+        return Scan(
+            False, error=f"scanner exited with code {result.exit_code}: {tail}".rstrip(": ")
+        )
     try:
         data = json.loads(result.stdout)
     except json.JSONDecodeError:
