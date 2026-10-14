@@ -1,6 +1,6 @@
 # Task 031: XSS Gate 2 judged by a code-owned, context-aware rule
 
-Status: APPROVED (2026-10-14), including D-041; the check runs in the sandbox; the comparison also reports any case the new rule passes that the old one rejected for a reason other than payload-specific text.
+Status: DONE (2026-10-15). Approved with D-041; rule runs in the sandbox; before/after in docs/reliability/2026-10-14-free-tier.md.
 Window: hardening. Depends on: 010, 016, 025, 027.
 
 ## Problem (found in 027)
@@ -92,3 +92,15 @@ explained 027's IDOR E1 run.
 ## Out of scope
 DOM-based XSS and JavaScript execution (we don't run a browser), template-engine-specific contexts
 beyond what `html.parser` sees, and SQLi/IDOR Gate 2 changes.
+
+## Build notes (2026-10-15)
+- Rule version `xss-structure-v1` (src/autosp/verifier/xss_oracle.py), recorded per verification as
+  `gate2_rule` and in the Gate 2 details. Generated test runs in the sandbox like other variants.
+- Before/after: 1/5 -> 5/5 verified; BLUE attempts 13 -> 5; model calls 114 -> 52. Re-judging every
+  final patch with the old rule: the only old failures (48, runs 1 and 4) were RED's
+  payload-specific `assertIn("&lt;script&gt;")`; zero cases where the new rule passed something the
+  old one rejected for another reason.
+- IDOR follow-up folded in: RED's rejected tool-call reasons are in the `red.completed` audit entry
+  and the report notes (tests/test_red_rejections.py).
+- Found while sanity-checking: reusing a test file name in quick succession can let Python load a
+  stale .pyc; irrelevant in the sandbox (PYTHONDONTWRITEBYTECODE=1, fresh workspace per run).

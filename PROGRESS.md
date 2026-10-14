@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 031 (2026-10-15): XSS Gate 2 uses a code-owned, context-aware rule (D-041) instead of RED's
+  assertions; Gate 1 unchanged. Free-tier XSS 1/5 -> 5/5 verified, model calls 114 -> 52; every
+  old-rule rejection of a now-passing patch traced to RED's payload-specific assertion (48/48), none
+  for another reason. RED rejected-call reasons now kept (IDOR follow-up).
 - Task 029 (2026-10-14): triage_decisions.assessment_id (migration 0005: one nullable column,
   backfilled only where the audit log proves it, idempotent, audited, refuses non-RLS-bypassing
   roles). Exports show only that assessment's decisions plus a labelled "assessment unknown" list.
