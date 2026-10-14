@@ -2,31 +2,43 @@
 
 import json
 import shutil
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from autosp.agents.blue import BluePatch
 from autosp.github.pr_flow import pr_body
 from autosp.ingest.sarif import IngestError
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, VerificationOutcome
 from autosp.remediate_deps import UpgradeRefused, plan_upgrade
+from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.state_machine import Job, State
 from autosp.testing import Baseline, RegressionOutcome, RegressionReport, run_regression
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import UsageLog
 from autosp.verifier.dependency import NOT_APPLICABLE, exercising_tests
 from autosp.verifier.dependency import verify_dependency_upgrade as _verify
+from autosp.verifier.trigate import VerificationResult
 from tests.osv_support import TEST_OSV, no_advisories
 from tests.test_testing import patch_with
 
 SCA_APP = Path(__file__).resolve().parents[1] / "testapps" / "sca_app"
 
 
-def verify_dependency_upgrade(*args, runner=no_advisories, **kwargs):  # type: ignore[no-untyped-def]
+def verify_dependency_upgrade(
+    finding: Finding,
+    sca: ScaFinding,
+    job: Job,
+    repo: Path,
+    patch: BluePatch,
+    report: RegressionReport,
+    runner: Callable[[SandboxSpec], SandboxResult] = no_advisories,
+) -> VerificationResult:
     """The unit tests here run without Docker: osv-scanner is faked as finding nothing."""
-    return _verify(*args, runner=runner, osv=TEST_OSV, **kwargs)
+    return _verify(finding, sca, job, repo, patch, report, runner=runner, osv=TEST_OSV)
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "osv" / "osv_sca.json"
