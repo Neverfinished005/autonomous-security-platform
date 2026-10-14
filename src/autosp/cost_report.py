@@ -18,6 +18,7 @@ from pathlib import Path
 
 from autosp.cost import DEV_MODEL_LABEL
 from autosp.db import tenant_session
+from autosp.false_closure import load_policy, summary
 
 OUTCOME_BY_STATE = {
     "COMPLETED": "verified",
@@ -59,6 +60,7 @@ class CostReport:
     dev_model_findings: list[str]
     verified_fixes: int
     cost_per_verified_fix: float | None
+    false_closure: list[str] = field(default_factory=list)  # Summary.lines(), Task 024
 
 
 def _stats(values: list[float]) -> Stats:
@@ -80,10 +82,11 @@ def build_report(dsn: str, tenant_id: uuid.UUID, since: datetime | None = None) 
     with tenant_session(dsn, tenant_id) as conn:
         rows = conn.execute(
             "SELECT c.finding_id, c.stage, c.usd, j.state, c.detail FROM cost_entries c "
-            "LEFT JOIN jobs j ON j.finding_id = c.finding_id "
+            "LEFT JOIN jobs j ON j.job_id = c.job_id "
             "WHERE (%s::timestamptz IS NULL OR c.at >= %s::timestamptz)",
             (since, since),
         ).fetchall()
+        false_closure = summary(conn, load_policy()).lines()
     per: dict[str, FindingCost] = {}
     for finding_id, stage, usd, state, detail in rows:
         fc = per.setdefault(
@@ -114,6 +117,7 @@ def build_report(dsn: str, tenant_id: uuid.UUID, since: datetime | None = None) 
         dev_model_findings=sorted(f.finding_id for f in per.values() if f.dev_model),
         verified_fixes=verified,
         cost_per_verified_fix=(total / verified) if verified else None,
+        false_closure=false_closure,
     )
 
 
@@ -143,6 +147,9 @@ def render_markdown(r: CostReport) -> str:
         "",
         "## Spend by stage",
         *(f"- {stage}: ${usd:.4f}" for stage, usd in r.by_stage.items()),
+        "",
+        "## False-closure audit",
+        *r.false_closure,
     ]
     return "\n".join(lines) + "\n"
 

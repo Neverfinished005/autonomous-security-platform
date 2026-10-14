@@ -12,7 +12,7 @@ import json
 import logging
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,10 +34,12 @@ from autosp.db import (
     tenant_for_installation,
     tenant_session,
 )
+from autosp.false_closure import SamplingPolicy, decide, load_policy
+from autosp.false_closure import summary as audit_summary
 from autosp.github.pr_flow import PullRequestRecord, WebhookOutcome, handle_event
 from autosp.github.webhooks import WebhookRejected, verify_signature
 from autosp.models import FindingStatus
-from autosp.report import cost_block, write_report
+from autosp.report import audit_status, cost_block, write_report
 
 log = logging.getLogger("autosp.github.service")
 MAX_BODY_BYTES = 5 * 1024 * 1024
@@ -51,6 +53,7 @@ class ServiceConfig:
     bot_login: str
     prices: PriceTable
     artifact_dir: Path
+    false_closure: SamplingPolicy = field(default_factory=load_policy)
 
 
 class WebhookService:
@@ -156,6 +159,8 @@ class WebhookService:
             append_audit(
                 conn, tenant, "finding.closed", {"finding_id": finding_id, "status": "verified"}
             )
+            sampled = decide(conn, tenant, job_id, finding_id, self.cfg.false_closure)
+            audited = audit_summary(conn, self.cfg.false_closure).audited
         record = json.loads(finding.verification_record or "{}")
         write_report(
             {
@@ -174,6 +179,7 @@ class WebhookService:
                 "pr_url": pr_url,
                 "approver": row[0] if row else None,
                 "cost": cost_block(summary, usage, self.cfg.prices.dev_providers),
+                "false_closure_audit": audit_status(sampled, audited),
                 "notes": [],
                 "generated_at": datetime.now(UTC).isoformat(),
             },

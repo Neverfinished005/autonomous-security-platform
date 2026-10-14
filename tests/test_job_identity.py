@@ -324,3 +324,26 @@ def test_export_contains_only_this_assessments_jobs(
         data = json.loads(out.read_text("utf-8"))
         assert [j["job_id"] for j in data["jobs"]] == [job_id_for(a, finding.finding_id)]
         assert {t["job_id"] for t in data["transitions"]} == {job_id_for(a, finding.finding_id)}
+
+
+def test_cost_report_counts_each_cost_entry_once(
+    postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    from datetime import UTC, datetime
+
+    from autosp.cost import CostEntry
+    from autosp.cost_report import build_report
+    from autosp.db import record_cost_entries
+
+    finding = sqli_finding()
+    now = datetime.now(UTC)
+    with tenant_session(postgres_dsn, tenant) as conn:
+        save_finding(conn, tenant, finding)
+        jobs = [seed_job(conn, tenant, a, llm_calls=0) for a in ("c-1", "c-2")]
+        record_cost_entries(
+            conn,
+            tenant,
+            [CostEntry("sandbox", finding.finding_id, jobs[0].job_id, "t", 0.25, "x", now)],
+        )
+    (row,) = build_report(postgres_dsn, tenant).findings
+    assert row.total_usd == pytest.approx(0.25)  # joined per job, not doubled per finding

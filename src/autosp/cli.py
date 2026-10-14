@@ -19,13 +19,15 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
-from autosp import doctor, envfile
+from autosp import doctor, envfile, false_closure
 from autosp.agents import providers
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
 from autosp.cost_report import build_report as build_cost_report
 from autosp.cost_report import write_report as write_cost_report
+from autosp.db import tenant_session
 from autosp.export import export_assessment
+from autosp.false_closure import VERDICTS
 from autosp.github.client import GitHubClient
 from autosp.github.service import (
     WEBHOOK_PATH,
@@ -89,6 +91,20 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--artifacts", type=Path, default=Path("artifacts"))
     sub.add_parser("doctor", help="check configuration, database, GitHub App and model")
+    a = sub.add_parser("audit", help="false-closure audit: pending, record, summary")
+    asub = a.add_subparsers(dest="audit_command", required=True)
+    ap = asub.add_parser("pending", help="sampled verified fixes without a verdict")
+    ap.add_argument("--tenant", type=uuid.UUID, required=True)
+    ar = asub.add_parser("record", help="record a human auditor's verdict")
+    ar.add_argument("--tenant", type=uuid.UUID, required=True)
+    ar.add_argument("--job", required=True)
+    ar.add_argument("--verdict", choices=VERDICTS, required=True)
+    ar.add_argument("--auditor", required=True)
+    ar.add_argument("--notes", default="")
+    ar.add_argument("--evidence")
+    ar.add_argument("--corrects", type=int, help="id of the verdict this one corrects")
+    asm = asub.add_parser("summary", help="false-closure rate with its sample size")
+    asm.add_argument("--tenant", type=uuid.UUID, required=True)
     c = sub.add_parser("costs", help="cost report across runs")
     c.add_argument("--tenant", type=uuid.UUID, required=True)
     c.add_argument("--since", type=datetime.fromisoformat)
@@ -127,6 +143,34 @@ def _costs(args: argparse.Namespace, dsn: str) -> int:
     return 0
 
 
+def _audit(args: argparse.Namespace, dsn: str) -> int:
+    policy = false_closure.load_policy()
+    with tenant_session(dsn, args.tenant) as conn:
+        if args.audit_command == "pending":
+            jobs = false_closure.pending(conn)
+            print("\n".join(jobs) if jobs else "no sampled fixes awaiting a verdict")
+            return 0
+        if args.audit_command == "summary":
+            print("\n".join(false_closure.summary(conn, policy).lines()))
+            return 0
+        try:
+            row_id = false_closure.record_verdict(
+                conn,
+                args.tenant,
+                args.job,
+                args.verdict,
+                args.auditor,
+                args.notes,
+                args.evidence,
+                args.corrects,
+            )
+        except false_closure.AuditRefused as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 3
+    print(f"recorded verdict {row_id} ({args.verdict}) for {args.job}")
+    return 0
+
+
 def _export(args: argparse.Namespace, dsn: str) -> int:
     result = export_assessment(dsn, args.tenant, args.assessment, args.out)
     if not result.found:
@@ -156,6 +200,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
+    if args.command == "audit":
+        return _audit(args, dsn)
     if args.command == "serve":
         return _serve(args, dsn)
     github = None

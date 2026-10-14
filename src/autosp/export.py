@@ -16,6 +16,7 @@ from typing import Any
 import psycopg
 
 from autosp.db import tenant_session, verify_chain
+from autosp.false_closure import load_policy, summary
 from autosp.report import LIMITATIONS
 
 
@@ -85,6 +86,7 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
         "OR entry->>'finding_id' = ANY(%s) OR entry->>'job_id' = ANY(%s) ORDER BY seq",
         (assessment_id, fids, jids),
     )
+    false_closure = summary(conn, load_policy()).as_dict()  # tenant-wide, with its sample size
     head = conn.execute("SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
     chain = verify_chain(conn, tenant_id)
 
@@ -120,6 +122,7 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
                 k for k, v in per_finding.items() if v["unpriced_entries"]
             ),
         },
+        "false_closure": false_closure,
         "audit_entries": audit,
         "integrity": {
             "chain_ok": chain.ok,
@@ -174,6 +177,17 @@ def render_markdown(data: dict[str, Any]) -> str:
             "- Findings with unpriced usage (excluded from the total, not counted as $0): "
             + ", ".join(cost["findings_with_unpriced_entries"])
         )
+    fc = data["false_closure"]
+    lines += ["", "## False-closure audit (tenant-wide)"]
+    lines.append(
+        f"- Verified fixes: {fc['verified']}; sampled: {fc['sampled']}; audited: {fc['audited']}; "
+        f"pending: {fc['pending']}; false closures: {fc['false_closures']}"
+    )
+    if fc["rate"] is None:
+        lines.append(f"- Rate: {fc['note']}")
+    else:
+        lo, hi = fc["interval_95"]
+        lines.append(f"- Rate: {fc['rate']:.1%} (95% interval {lo:.1%}-{hi:.1%})")
     lines += ["", "## Limitations"] + [f"- {item}" for item in LIMITATIONS]
     lines += ["", f"Exported {data['exported_at']}."]
     return "\n".join(lines) + "\n"

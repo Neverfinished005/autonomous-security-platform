@@ -17,8 +17,8 @@ from autosp.usage import LlmUsage, UsageEvent
 LIMITATIONS = (
     "Verification covers the tested scope and the evidence listed here only; it is not a "
     "guarantee that the application is secure.",
-    "A verified outcome can still be a false closure. Tracking the false-closure rate (a hand "
-    "audit of a sample of verified fixes) is planned and not yet active.",
+    "A verified outcome can still be a false closure. autosp audits a sample of verified fixes "
+    "by hand (Task 024).",
     "This report is evidence that can support a security review. It does not by itself "
     "establish compliance with any framework.",
 )
@@ -61,9 +61,27 @@ def render_markdown(data: dict[str, Any]) -> str:
     notes = data.get("notes") or []
     if notes:
         lines += ["", "## Notes"] + [f"- {n}" for n in notes]
-    lines += ["", "## Limitations"] + [f"- {item}" for item in LIMITATIONS]
+    audit = data.get("false_closure_audit")
+    limitations = list(LIMITATIONS)
+    if audit:
+        lines += ["", "## False-closure audit"]
+        if audit["sampled"]:
+            lines.append(f"- This fix was sampled for a hand audit; verdict: {audit['verdict']}")
+        else:
+            lines.append("- This fix was not sampled for a hand audit.")
+        limitations[1] += f" Current audited sample for this tenant: {audit['tenant_audited']}."
+    lines += ["", "## Limitations"] + [f"- {item}" for item in limitations]
     lines += ["", f"Generated {data['generated_at']}."]
     return "\n".join(lines) + "\n"
+
+
+def audit_status(sampled: bool, tenant_audited: int, verdict: str | None = None) -> dict[str, Any]:
+    """The report's false-closure section (Task 024). A new fix has no verdict yet."""
+    return {
+        "sampled": sampled,
+        "verdict": (verdict or "pending") if sampled else None,
+        "tenant_audited": tenant_audited,
+    }
 
 
 def cost_block(

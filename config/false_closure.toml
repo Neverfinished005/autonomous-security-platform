@@ -1,0 +1,7 @@
+# False-closure sampling (Task 024). Changing these needs no code change.
+# Every verified fix is sampled while the tenant has fewer than `full_sample_until` verified fixes;
+# after that, a deterministic `rate` share is sampled: sha256(job_id) mod 10000 < rate * 10000.
+full_sample_until = 20
+rate = 0.2
+# Below this many audited fixes, autosp shows counts only, not a rate.
+min_audited_for_rate = 10

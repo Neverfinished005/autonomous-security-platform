@@ -1,6 +1,6 @@
 # Task 024: false-closure sampling and tracking
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: DONE (2026-10-14). Approved as written, including migration 0003.
 Window: hardening after the first live run. Depends on: 011, 015, 019, 023.
 
 ## Goal

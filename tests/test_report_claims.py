@@ -1,9 +1,12 @@
 """Reports must not claim anything the code does not do."""
 
+from autosp import false_closure
 from autosp.report import LIMITATIONS
 
 
-def test_false_closure_tracking_is_described_as_planned_until_built() -> None:
+def test_false_closure_claim_is_backed_by_code() -> None:
     text = " ".join(LIMITATIONS).lower()
-    assert "false-closure rate" in text and "planned and not yet active" in text
-    assert "autosp tracks" not in text
+    assert "audits a sample of verified fixes by hand" in text
+    # the claim holds only because sampling and human verdicts exist (Task 024)
+    assert callable(false_closure.decide) and callable(false_closure.record_verdict)
+    assert "planned" not in text

@@ -32,13 +32,14 @@ from autosp.db import (
     save_pull_request,
     tenant_session,
 )
+from autosp.false_closure import SamplingPolicy, decide, load_policy, summary
 from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import PullRequestRecord, open_fix_pr
 from autosp.ingest import parse_sarif
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance
 from autosp.remediate_deps import UpgradeRefused, plan_upgrade
-from autosp.report import cost_block, write_report
+from autosp.report import audit_status, cost_block, write_report
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
@@ -85,6 +86,7 @@ class PipelineConfig:
     github_repo: str | None = None
     base_branch: str = "main"
     test_command: tuple[str, ...] = DEFAULT_TEST_COMMAND
+    false_closure: SamplingPolicy = field(default_factory=load_policy)
 
     def __post_init__(self) -> None:
         if not ASSESSMENT_ID.fullmatch(self.assessment_id):
@@ -113,6 +115,7 @@ class FindingRun:
     pr: PullRequestRecord | None = None
     notes: list[str] = field(default_factory=list)
     report_paths: tuple[Path, Path] | None = None
+    false_closure_audit: dict[str, Any] | None = None
     persisted_history: int = 0
     persisted_usage: int = 0
 
@@ -220,6 +223,7 @@ def report_data(
         "pr_url": run.pr.url if run.pr else None,
         "approver": approver,
         "cost": cost_block(cost, run.usage.events, run_dev_providers),
+        "false_closure_audit": run.false_closure_audit,
         "notes": run.notes,
         "generated_at": datetime.now(UTC).isoformat(),
     }
@@ -504,8 +508,13 @@ def finalize_completed(
         raise ValueError(f"job is {run.job.state}, not COMPLETED")
     run.persisted_history = len(run.job.history)  # webhook path already persisted the transition
     run.finding.status = FindingStatus.VERIFIED
-    summary = _close(cfg, deps, run)
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        sampled = decide(
+            conn, cfg.tenant_id, run.job.job_id, run.finding.finding_id, cfg.false_closure
+        )
+        run.false_closure_audit = audit_status(sampled, summary(conn, cfg.false_closure).audited)
+    cost = _close(cfg, deps, run)
     run.report_paths = write_report(
-        report_data(run, summary, approver, cfg.prices.dev_providers), cfg.artifact_dir / "reports"
+        report_data(run, cost, approver, cfg.prices.dev_providers), cfg.artifact_dir / "reports"
     )
-    return summary
+    return cost

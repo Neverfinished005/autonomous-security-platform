@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 024 (2026-10-14): false-closure sampling and tracking. Migration 0003 (false_closure_audits,
+  append-only, RLS). Deterministic sampling at completion (all fixes until 20 per tenant, then 20%),
+  decision + inputs in the audit log; `autosp audit pending|record|summary` (human verdicts only,
+  corrections as new rows); rate with 95% Wilson interval, hidden below 10 audited; block in reports,
+  exports and the cost report; docs/false-closure-audit.md. Report limitation now states the audit
+  is active with the tenant's audited sample size.
 - Task 023 (2026-10-14): job id = `job-{assessment}-{finding}` (assessment id validated
   `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, CLI exit 3 on a bad id); branch
   `autosp/fix/{assessment}/{finding}`; reports named by job id; finalize loads usage by job, reads
@@ -177,7 +183,6 @@ Resume from: AGENTS.md, then this file.
   migrations 0001-0002, tenant ja7m1n-dev (same UUID), installation 171107036 mapped; doctor 12 PASS,
   1 SKIP. Webhook service restarted on post-023 code.
 - Live rerun on autosp-test: blocked until the SQLi is back on autosp-test main (the fix was merged).
-- Task 024 (false-closure tracking): brief written, awaiting approval (includes migration 0003).
 - Queue (approved order): 024, 025 scanner re-run in Gate 3 (Semgrep CE install approved), 026
   osv-scanner re-scan, free-tier live runs for XSS/IDOR/SCA on testapps, 027 findings-to-assessments
   link table (own STOP), 028 doc refresh, 029 retention loop.
