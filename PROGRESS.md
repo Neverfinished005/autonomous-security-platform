@@ -225,19 +225,21 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Dev DB reset done (2026-10-14): evidence of the first live run saved first under
-  artifacts/evidence/first-live-run/ (not committed: export bundles, pre-023 export of the
-  finding-owning assessment, completion report, full pg_dump; see its README). Fresh container,
-  migrations 0001-0002, tenant ja7m1n-dev (same UUID), installation 171107036 mapped; doctor 12 PASS,
-  1 SKIP. Webhook service restarted on post-023 code.
-- Queue (approved order): 024, 025 scanner re-run in Gate 3 (Semgrep CE install approved), 026
-  osv-scanner re-scan, free-tier live runs for XSS/IDOR/SCA on testapps, 027 findings-to-assessments
-  link table (own STOP), 028 doc refresh, 029 retention loop.
+- Doc refresh (this commit), then a new free-tier baseline across all four classes (SQLi, XSS, IDOR
+  x5; dependency x1 with the 030 planner), then the retention-loop brief.
 
 ## Next
-- Approved order: 024 false-closure tracking, 025 scanner re-run in Gate 3 (Semgrep CE), 026
-  osv-scanner re-scan, free-tier live runs for XSS/IDOR/SCA on testapps, 027 findings-to-assessments
-  link table (own STOP for its migration), 028 doc refresh, 029 retention loop.
+- Retention loop (commit RED's reproduction test as a lasting regression test): brief pending
+  approval.
+- Open recommendations from the reliability runs: a code-owned Gate 2 rule for SQLi too (only XSS
+  has one); keep watching IDOR's RED E1 cases now that rejected-call reasons are recorded.
+
+## Dev environment
+- Dev Postgres: container autosp-dev-postgres (127.0.0.1:5434, volume autosp-dev-pgdata), migrations
+  0001-0005, tenant ja7m1n-dev (19914b7f-...), GitHub App installation 171107036 mapped.
+- Webhook service + smee: scripts/dev-webhook.ps1. OSV database: scripts/update-osv-db.sh
+  (~/.cache/autosp/osv-db, refresh within 7 days of a run). Semgrep: scripts/setup-scanners.sh.
+- Docker Desktop has stopped on its own several times; check it before runs.
 
 ## Deferred: no paid key (D-038)
 - Live Anthropic (production-model) run; the transport stays mocked-test only.

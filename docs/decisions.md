@@ -2,6 +2,10 @@
 
 Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in code or docs.
 
+Recent (2026-10-14/15): D-038 no paid model key for now; D-039 Gate 3 Semgrep re-scan; D-040 osv
+re-scan for dependency upgrades; D-040a one upgrade per package; D-041 XSS Gate 2 rule. Amendment
+chain for verification: D-012 -> D-012a (dependencies) -> D-039, D-040, D-040a, D-041.
+
 ## OPEN
 - None.
 
@@ -60,8 +64,9 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   and check run but never merges. COMPLETED requires: verified webhook, non-bot approval on the exact
   commit autosp created, merge reported by GitHub with that same head sha.
 - **D-034 Model provider wiring (2026-10-12).** The pipeline and CLI take any `ModelClient` factory
-  (`--model-factory module:function`); no provider is hard-coded. A real provider adapter is not in the
-  repo yet and is tracked as an open item; CI runs the full pipeline with scripted fake models.
+  (`--model-factory module:function`); no provider is hard-coded. CI runs the full pipeline with
+  scripted fake models. *Update 2026-10-14:* real transports exist (D-036); Gemini free tier is used
+  for development, Anthropic stays mocked until a paid key (D-038).
 - **D-012a Dependency-upgrade verification profile (2026-10-13, amends D-012).** For dependency
   upgrades only, Gate 2 (mutation re-probe) is recorded "n/a" (never "pass"), and VERIFIED_FIXED
   requires Gate 1 (vulnerable version no longer pinned, an advisory-listed fixed version pinned) and

@@ -1,6 +1,35 @@
 # Architecture
 
-Source: blueprint Part C.5-C.11. Implemented so far: `src/autosp/models.py`, `src/autosp/state_machine.py`.
+Source: blueprint Part C.5-C.11.
+
+## Implemented so far (2026-10-15, Tasks 001-031)
+- **Ingest and triage:** SARIF (Semgrep, CodeQL, Snyk Code) and osv-scanner adapters (`ingest/`),
+  deterministic triage with logged suppressions (`triage.py`). Dependency findings come one per
+  package with every advisory (030).
+- **Agents:** RED reproduction and BLUE patching (`agents/`), using a swappable provider layer
+  (Gemini free tier for development, Anthropic mocked until a paid key; D-036, D-038) and per-tool
+  argument schemas.
+- **Sandbox:** Docker runner with non-negotiable controls (`sandbox/`).
+- **Verification:**
+  - Regression runner (`testing.py`).
+  - Tri-Gate verifier for SQLi, XSS and IDOR (`verifier/trigate.py`). XSS Gate 2 uses a
+    code-owned, context-aware rule (`verifier/xss_oracle.py`, D-041). Gate 3 adds a pinned
+    Semgrep re-scan (`verifier/rescan.py`, D-039).
+  - Dependency-upgrade profile (`verifier/dependency.py`, D-012a) with an offline osv-scanner
+    re-scan (`verifier/osv_rescan.py`, D-040/D-040a) and a one-version-per-package planner
+    (`remediate_deps.py`).
+- **Orchestration and policy:** the deterministic orchestrator (`pipeline.py`), the state machine
+  with the human merge gate (`state_machine.py`), and per-tenant policies
+  (`tenant_policy.py`, `config/tenant_policies.toml`).
+- **Storage and audit:** PostgreSQL with RLS and a hash-chained audit log (`db/`, migrations
+  0001-0005).
+- **Delivery:** GitHub App PR flow and webhook service (`github/`).
+- **Evidence and reporting:**
+  - Per-job reports and assessment export (`report.py`, `export.py`).
+  - Cost ledger and cost report (`cost.py`, `cost_report.py`; dev-model usage unpriced).
+  - False-closure sampling and human verdicts (`false_closure.py`, D-024 brief).
+- **Not built yet:** the retention loop, a dashboard, DAST/Snyk OSS adapters, durable workflows,
+  hosted deployment (see ROADMAP "Post-launch").
 
 ## Three planes (logical from day one; first release = modular monolith + worker processes)
 | Plane | Responsibility |
