@@ -256,4 +256,4 @@ def test_pr_body_and_report_state_the_rescan(status: str, text: str) -> None:
          "source_tool": "t", "final_state": "MERGE_REVIEW", "finding_status": "x",
          "generated_at": "now", "gates": [], "rescan": record["rescan"]}
     )  # fmt: skip
-    assert "## Gate 3 scanner re-scan" in report and text in report
+    assert "## Scanner re-scan" in report and "Gate 3 scanner re-scan" in report and text in report
