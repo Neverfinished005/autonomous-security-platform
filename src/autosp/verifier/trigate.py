@@ -7,7 +7,8 @@ hash, never from BLUE), BLUE's patched files, and the Task 009 regression report
   Gate 2  mutation re-probe: every payload in the code-owned corpus is substituted into RED's test;
           all variants must pass on the patch. No substitutable payload -> N/A (human review).
   Gate 3  regression + diff audit: regression PASS, no deleted public functions, no unconditional
-          early return/raise in changed functions, no string-built SQL reaching execute().
+          early return/raise in changed functions, no string-built SQL reaching execute(); plus
+          the Semgrep re-scan of original vs patched tree (rescan.py, D-039).
 
 Outcome precedence: NOT_FIXED > REGRESSION > INCONCLUSIVE > NEEDS_HUMAN_REVIEW > VERIFIED_FIXED.
 A gate that cannot run is INCONCLUSIVE, never a pass.
@@ -23,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from autosp.agents.blue import BluePatch
 from autosp.models import Finding, VerificationOutcome
@@ -32,6 +34,8 @@ from autosp.state_machine import Job, State, TransitionError, transition
 from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tree
 from autosp.unittest_output import UnitTestRun, parse_unittest
 from autosp.usage import SandboxUsage, UsageLog
+from autosp.verifier.rescan import ScannerConfig
+from autosp.verifier.rescan import rescan as scanner_rescan
 from autosp.workspace import EXCLUDED
 
 STAGE = "verifier"
@@ -71,6 +75,7 @@ class VerificationResult:
     patch_sha256: str
     at: str
     profile: str = "tri-gate"  # or "dependency-upgrade" (D-012a)
+    rescan: dict[str, Any] | None = None  # Gate 3 scanner re-scan record (D-039)
 
 
 def load_corpus(cwe: str) -> tuple[list[str], str]:
@@ -319,6 +324,7 @@ def verify(
     artifact_dir: Path,
     usage: UsageLog,
     runner: Runner = sandbox_run,
+    scanner: ScannerConfig | None = None,
 ) -> VerificationResult:
     if job.state is not State.RETEST:
         raise ValueError(f"job must be in RETEST, not {job.state}")
@@ -397,15 +403,25 @@ def verify(
     # Gate 3
     problems = audit_diff(original, patch, finding.category)
     reg = regression.outcome
-    g3_details = [f"regression={reg.value}", *regression.reasons, *(p for _, p in problems)]
-    g3_outcomes = [o for o, _ in problems]
+    scan = scanner_rescan(
+        finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner
+    )
+    g3_details = [
+        f"regression={reg.value}",
+        *regression.reasons,
+        *(p for _, p in problems),
+        *scan.details,
+    ]
+    g3_outcomes = [o for o, _ in problems] + [scan.outcome]
     if reg is RegressionOutcome.FAIL:
         g3_outcomes.append(VO.REGRESSION)
     elif reg is RegressionOutcome.INCONCLUSIVE:
         g3_outcomes.append(VO.INCONCLUSIVE)
     g3 = _worst(g3_outcomes)
     status = (
-        "pass" if g3 is VO.VERIFIED_FIXED else ("inconclusive" if g3 is VO.INCONCLUSIVE else "fail")
+        "pass"
+        if g3 is VO.VERIFIED_FIXED
+        else ("inconclusive" if g3 in (VO.INCONCLUSIVE, VO.NEEDS_HUMAN_REVIEW) else "fail")
     )
     gates.append(GateResult("gate3", status, g3, g3_details))
 
@@ -417,6 +433,7 @@ def verify(
         red_test_sha256=red_sha,
         patch_sha256=patch_sha,
         at=datetime.now(UTC).isoformat(),
+        rescan=scan.record,
     )
     job.verification = outcome
     finding.verification_record = json.dumps(asdict(result), sort_keys=True)

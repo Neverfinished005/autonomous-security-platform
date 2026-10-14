@@ -1,0 +1,17 @@
+# Pinned Semgrep CE rules for the Gate 3 re-scan (Task 025, D-039). Offline only; never fetched.
+rules:
+  - id: autosp.cwe79.html-built-from-unescaped-input
+    message: HTML markup concatenated with an unescaped value (CWE-79)
+    severity: ERROR
+    languages: [python]
+    metadata: {cwe: CWE-79}
+    patterns:
+      - pattern-either:
+          - pattern: '"$HTML" + $X'
+          - pattern: '$X + "$HTML"'
+      - metavariable-regex:
+          metavariable: $HTML
+          regex: <[a-zA-Z/!]
+      - metavariable-regex:  # a plain variable or attribute, not an escaping call or literal
+          metavariable: $X
+          regex: ^[A-Za-z_][A-Za-z0-9_.]*$

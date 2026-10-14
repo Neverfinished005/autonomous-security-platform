@@ -77,3 +77,11 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   AUTOSP_DEV_REPO_ALLOWLIST. Transports are thin and swappable; CI uses mocks only.
 - **D-037 Installable package (2026-10-13).** `[tool.uv] package = true` with hatchling as build
   backend so `python -m autosp` works outside pytest; no runtime dependency added.
+- **D-039 Gate 3 scanner re-scan (2026-10-14, amends D-012 for code classes).** Gate 3 also runs a
+  Semgrep CE re-scan of the original and patched trees: pinned image (by digest) and pinned,
+  committed rules, inside the sandbox with no network. Original finding still reported -> NOT_FIXED;
+  new ERROR-severity finding introduced -> REGRESSION; scanner cannot run -> NEEDS_HUMAN_REVIEW,
+  never a pass. If autosp's rules do not detect the finding on the original tree, the re-scan is
+  recorded "n/a: not re-checked" (the new-issue check still applies), and reports and PR bodies say
+  explicitly that the scanner did not re-check that finding. Dependency upgrades are unchanged
+  (D-012a; see Task 026). No CWE-639 rule: a missing ownership check is not a syntactic pattern.

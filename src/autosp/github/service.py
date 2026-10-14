@@ -176,6 +176,8 @@ class WebhookService:
                 "patch_sha256": record.get("patch_sha256"),
                 "verification_outcome": record.get("outcome"),
                 "gates": record.get("gates", []),
+                "profile": record.get("profile"),
+                "rescan": record.get("rescan"),
                 "pr_url": pr_url,
                 "approver": row[0] if row else None,
                 "cost": cost_block(summary, usage, self.cfg.prices.dev_providers),

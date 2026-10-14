@@ -1,0 +1,7 @@
+# Scanner used by the Gate 3 re-scan (Task 025, D-039). Pinned by digest; pulled by
+# scripts/setup-scanners.sh (or implicitly by `docker run`). Semgrep CE 1.179.0.
+[semgrep]
+image = "semgrep/semgrep@sha256:93963d9295a366f59e4850127b1550400ee7b388f04fe144e4a1f6325d96e01b"
+version = "1.179.0"
+timeout_s = 180
+memory = "1g"

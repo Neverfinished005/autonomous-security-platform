@@ -1,0 +1,285 @@
+"""Gate 3 scanner re-scan (Task 025, D-039).
+
+Semgrep CE (pinned image, pinned rules, offline) scans the original and the patched tree inside the
+sandbox. The comparison is location-tolerant: a hit is keyed by (rule, file, enclosing function), so
+a line the patch merely moved is not "new". No model is involved.
+
+  original finding still reported on the patched tree   -> NOT_FIXED
+  a new ERROR-severity hit introduced by the patch       -> REGRESSION
+  the scanner could not run or parse                     -> NEEDS_HUMAN_REVIEW (never a pass)
+  our rules do not detect the finding on the original    -> "n/a" for the finding (the scanner did
+                                                            not re-check it); new hits still count
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import shutil
+import tomllib
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from autosp.agents.blue import BluePatch
+from autosp.models import Finding, VerificationOutcome
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.testing import build_patched_tree
+from autosp.usage import SandboxUsage, UsageLog
+from autosp.workspace import EXCLUDED
+
+RULES_DIR = Path(__file__).parent / "rules"
+SCANNERS = Path(__file__).resolve().parents[3] / "config" / "scanners.toml"
+STAGE = "verifier"
+LINE_TOLERANCE = 3
+VO = VerificationOutcome
+Runner = Callable[[SandboxSpec], SandboxResult]
+NOT_RECHECKED = (
+    "n/a: the finding's rule is not in autosp's pinned set, so the scanner did not re-check "
+    "this finding"
+)
+
+
+@dataclass(frozen=True)
+class ScannerConfig:
+    image: str
+    version: str
+    timeout_s: float
+    memory: str
+
+
+def load_scanner(path: Path = SCANNERS) -> ScannerConfig:
+    s = tomllib.loads(path.read_text("utf-8"))["semgrep"]
+    if "@sha256:" not in s["image"]:
+        raise ValueError("scanners.toml: the Semgrep image must be pinned by digest")
+    return ScannerConfig(s["image"], s["version"], float(s["timeout_s"]), s["memory"])
+
+
+def rules_hash(directory: Path = RULES_DIR) -> str:
+    h = hashlib.sha256()
+    for path in sorted(directory.glob("*.yml")):
+        h.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+@dataclass(frozen=True)
+class Hit:
+    rule: str
+    path: str
+    line: int
+    severity: str
+    cwe: str
+    function: str | None
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return (self.rule, self.path, self.function or "<module>")
+
+
+@dataclass
+class Scan:
+    ok: bool
+    hits: list[Hit] = field(default_factory=list)
+    error: str = ""
+
+
+def _enclosing_function(source: str, line: int) -> str | None:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    best: tuple[int, str] | None = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            end = node.end_lineno or node.lineno
+            if node.lineno <= line <= end and (best is None or node.lineno > best[0]):
+                best = (node.lineno, node.name)
+    return best[1] if best else None
+
+
+def parse_output(result: SandboxResult, src_root: Path) -> Scan:
+    """Turn Semgrep's JSON into hits; any doubt is an error, never an empty (passing) scan."""
+    if result.timed_out:
+        return Scan(False, error="scanner timed out")
+    if result.exit_code != 0:
+        return Scan(False, error=f"scanner exited with code {result.exit_code}")
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return Scan(False, error="scanner output was not JSON")
+    if data.get("errors"):
+        first = data["errors"][0]
+        return Scan(False, error=f"scanner reported errors: {first.get('type', 'unknown')}")
+    hits = []
+    for r in data.get("results", []):
+        check = str(r["check_id"])
+        rule = check[check.find("autosp.") :] if "autosp." in check else check
+        rel = str(r["path"]).removeprefix("/workspace/src/")
+        line = int(r["start"]["line"])
+        source_file = src_root / rel
+        source = source_file.read_text("utf-8") if source_file.is_file() else ""
+        extra = r.get("extra", {})
+        hits.append(
+            Hit(
+                rule,
+                rel,
+                line,
+                str(extra.get("severity", "")),
+                str((extra.get("metadata") or {}).get("cwe", "")),
+                _enclosing_function(source, line) if rel.endswith(".py") else None,
+            )
+        )
+    return Scan(True, hits)
+
+
+def scan_tree(
+    tree_builder: Callable[[Path], None],
+    *,
+    runner: Runner,
+    usage: UsageLog,
+    job_id: str,
+    finding_id: str,
+    scanner: ScannerConfig,
+) -> Scan:
+    with job_workspace(prefix="autosp-scan-") as ws:
+        src = ws / "src"
+        src.mkdir()
+        tree_builder(src)
+        shutil.copytree(RULES_DIR, ws / "rules", ignore=shutil.ignore_patterns("*.md"))
+        spec = SandboxSpec(
+            image=scanner.image,
+            command=(
+                "semgrep",
+                "scan",
+                "--config",
+                "/workspace/rules",
+                "--json",
+                "--metrics=off",
+                "--disable-version-check",
+                "--no-git-ignore",
+                "--quiet",
+                "/workspace/src",
+            ),
+            workspace=ws,
+            env=(("HOME", "/tmp"),),
+            memory=scanner.memory,
+            tmpfs_size="256m",
+            timeout_s=scanner.timeout_s,
+        )
+        try:
+            result = runner(spec)
+        except OSError:
+            return Scan(False, error="scanner could not be started (is Docker running?)")
+        usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
+        return parse_output(result, src)
+
+
+@dataclass
+class Rescan:
+    status: str  # "pass" | "fail" | "n/a" | "error": the explicit Gate 3 re-scan result
+    outcome: VerificationOutcome
+    details: list[str]
+    record: dict[str, Any]
+
+
+def _location(finding: Finding) -> tuple[str, int]:
+    path, _, line = finding.location.rpartition(":")
+    return (path, int(line)) if line.isdigit() else (finding.location, 0)
+
+
+def compare(finding: Finding, original: Scan, patched: Scan, scanner: ScannerConfig) -> Rescan:
+    record: dict[str, Any] = {
+        "scanner": f"semgrep {scanner.version}",
+        "image": scanner.image,
+        "rules_sha256": rules_hash(),
+    }
+    if not original.ok or not patched.ok:
+        error = original.error or patched.error
+        record.update(status="error", error=error)
+        return Rescan(
+            "error",
+            VO.NEEDS_HUMAN_REVIEW,
+            [f"re-scan: error ({error}); not a pass, a human must review"],
+            record,
+        )
+
+    path, line = _location(finding)
+    anchors = [
+        h
+        for h in original.hits
+        if h.path == path
+        and (not h.cwe or h.cwe == finding.category)
+        and (abs(h.line - line) <= LINE_TOLERANCE)
+    ]
+    anchor_keys = {h.key for h in anchors}
+    before = Counter(h.key for h in original.hits if h.severity == "ERROR")
+    after = Counter(h.key for h in patched.hits if h.severity == "ERROR")
+    new = [
+        f"{rule} at {p} in {fn}" for (rule, p, fn), n in (after - before).items() for _ in range(n)
+    ]
+    still = sorted(f"{rule} at {p} in {fn}" for rule, p, fn in anchor_keys if after[(rule, p, fn)])
+    record.update(
+        original_hits=len(original.hits),
+        patched_hits=len(patched.hits),
+        finding_rechecked=bool(anchors),
+        finding_still_reported=still,
+        new_error_hits=new,
+    )
+    details: list[str] = []
+    outcomes: list[VerificationOutcome] = []
+    if not anchors:
+        details.append(f"re-scan: {NOT_RECHECKED}")
+    elif still:
+        details.append("re-scan: original finding still reported: " + "; ".join(still))
+        outcomes.append(VO.NOT_FIXED)
+    else:
+        details.append("re-scan: original finding no longer reported")
+    if new:
+        details.append("re-scan: new ERROR finding introduced: " + "; ".join(new))
+        outcomes.append(VO.REGRESSION)
+    else:
+        details.append("re-scan: no new ERROR findings")
+
+    if VO.NOT_FIXED in outcomes:
+        status, outcome = "fail", VO.NOT_FIXED
+    elif VO.REGRESSION in outcomes:
+        status, outcome = "fail", VO.REGRESSION
+    elif not anchors:
+        status, outcome = "n/a", VO.VERIFIED_FIXED  # new-issue check passed; finding not re-checked
+    else:
+        status, outcome = "pass", VO.VERIFIED_FIXED
+    record["status"] = status
+    return Rescan(status, outcome, details, record)
+
+
+def rescan(
+    finding: Finding,
+    original: Path,
+    patch: BluePatch,
+    *,
+    runner: Runner,
+    usage: UsageLog,
+    job_id: str,
+    scanner: ScannerConfig | None = None,
+) -> Rescan:
+    cfg = scanner or load_scanner()
+
+    def copy_original(dst: Path) -> None:
+        shutil.copytree(original, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDED))
+
+    def build_patched(dst: Path) -> None:
+        build_patched_tree(original, patch, dst)
+
+    common: dict[str, Any] = {
+        "runner": runner,
+        "usage": usage,
+        "job_id": job_id,
+        "finding_id": finding.finding_id,
+        "scanner": cfg,
+    }
+    before = scan_tree(copy_original, **common)
+    after = scan_tree(build_patched, **common) if before.ok else Scan(False, error=before.error)
+    return compare(finding, before, after, cfg)

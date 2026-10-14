@@ -46,6 +46,9 @@ def render_markdown(data: dict[str, Any]) -> str:
     for g in gates:
         lines.append(f"- {g['gate']}: {g['status']} ({g['outcome']})")
         lines.extend(f"  - {d}" for d in g.get("details", []))
+    if gates or data.get("rescan"):
+        lines += ["", "## Gate 3 scanner re-scan"]
+        lines += rescan_lines(data.get("rescan"), str(data.get("profile") or "tri-gate"))
     lines += ["", "## Cost to close"]
     if cost.get("dev_model"):
         lines.append("- **dev model, not for pricing**: model usage is recorded but not priced.")
@@ -73,6 +76,37 @@ def render_markdown(data: dict[str, Any]) -> str:
     lines += ["", "## Limitations"] + [f"- {item}" for item in limitations]
     lines += ["", f"Generated {data['generated_at']}."]
     return "\n".join(lines) + "\n"
+
+
+RESCAN_MEANING = {
+    "pass": "pass: the scanner re-checked this finding; it is no longer reported, and the patch "
+    "introduced no new ERROR findings.",
+    "n/a": "**n/a: the finding's rule is not in autosp's pinned set, so the scanner did NOT "
+    "re-check this finding.** It only checked that the patch introduced no new ERROR findings.",
+    "fail": "fail: see the details below.",
+    "error": "**error: the scanner could not run, so nothing was re-checked; this is not a pass.**",
+}
+
+
+def rescan_lines(record: dict[str, Any] | None, profile: str = "tri-gate") -> list[str]:
+    """Gate 3's scanner re-scan, stated explicitly for reports and PR bodies (Task 025, D-039)."""
+    if profile == "dependency-upgrade":
+        return ["- Gate 3 scanner re-scan: not run (dependency upgrade; see Task 026)."]
+    if not record:
+        return ["- Gate 3 scanner re-scan: not run (no re-scan record)."]
+    status = str(record.get("status", "error"))
+    lines = [f"- Gate 3 scanner re-scan: {RESCAN_MEANING.get(status, status)}"]
+    if record.get("finding_still_reported"):
+        lines.append("  - still reported: " + "; ".join(record["finding_still_reported"]))
+    if record.get("new_error_hits"):
+        lines.append("  - new ERROR findings: " + "; ".join(record["new_error_hits"]))
+    if record.get("error"):
+        lines.append(f"  - error: {record['error']}")
+    lines.append(
+        f"  - scanner: {record.get('scanner')}, rules sha256 "
+        f"{str(record.get('rules_sha256', ''))[:16]}"
+    )
+    return lines
 
 
 def audit_status(sampled: bool, tenant_audited: int, verdict: str | None = None) -> dict[str, Any]:

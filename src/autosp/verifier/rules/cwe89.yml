@@ -1,0 +1,27 @@
+# Pinned Semgrep CE rules for the Gate 3 re-scan (Task 025, D-039). Offline only; never fetched.
+rules:
+  - id: autosp.cwe89.sql-built-from-strings
+    message: SQL text built from strings reaches a database execute call (CWE-89)
+    severity: ERROR
+    languages: [python]
+    metadata: {cwe: CWE-89}
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$EXEC("..." + $X, ...)
+          - pattern: $DB.$EXEC($X + "...", ...)
+          - pattern: $DB.$EXEC("..." % $X, ...)
+          - pattern: $DB.$EXEC("...".format(...), ...)
+          - pattern: $DB.$EXEC(f"...", ...)
+          - patterns:
+              - pattern-inside: |
+                  $Q = <... "..." + $X ...>
+                  ...
+              - pattern: $DB.$EXEC($Q, ...)
+          - patterns:
+              - pattern-inside: |
+                  $Q = f"..."
+                  ...
+              - pattern: $DB.$EXEC($Q, ...)
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(execute|executemany|executescript|raw)$

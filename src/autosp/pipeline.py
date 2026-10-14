@@ -220,6 +220,8 @@ def report_data(
             {"gate": g.gate, "status": g.status, "outcome": g.outcome.value, "details": g.details}
             for g in (v.gates if v else [])
         ],
+        "profile": v.profile if v else None,
+        "rescan": v.rescan if v else None,
         "pr_url": run.pr.url if run.pr else None,
         "approver": approver,
         "cost": cost_block(cost, run.usage.events, run_dev_providers),

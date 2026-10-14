@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 025 (2026-10-14): Gate 3 Semgrep CE re-scan (D-039), pinned image + rules, in the sandbox
+  offline; NOT_FIXED / REGRESSION / NEEDS_HUMAN_REVIEW / explicit "n/a: not re-checked"; shown in
+  reports and PR bodies. Real Semgrep SARIF fixture for the SQLi app; no CE registry pack detects the
+  XSS/IDOR test apps. scripts/setup-scanners.sh.
+- Live run 2 (2026-10-14, post-023/024): Gemini flash-lite on autosp-test -> PR #3 (job
+  job-live-20261014-135039-f-62396319b6c0ca29792b, branch autosp/fix/live-20261014-135039/f-6239...,
+  RED E2, VERIFIED_FIXED, 8 model calls). Awaiting the user's review; sampling decision at merge.
+  (Ran before 025, so its gate 3 has no re-scan.)
 - Task 024 (2026-10-14): false-closure sampling and tracking. Migration 0003 (false_closure_audits,
   append-only, RLS). Deterministic sampling at completion (all fixes until 20 per tenant, then 20%),
   decision + inputs in the audit log; `autosp audit pending|record|summary` (human verdicts only,
@@ -182,7 +190,6 @@ Resume from: AGENTS.md, then this file.
   finding-owning assessment, completion report, full pg_dump; see its README). Fresh container,
   migrations 0001-0002, tenant ja7m1n-dev (same UUID), installation 171107036 mapped; doctor 12 PASS,
   1 SKIP. Webhook service restarted on post-023 code.
-- Live rerun on autosp-test: blocked until the SQLi is back on autosp-test main (the fix was merged).
 - Queue (approved order): 024, 025 scanner re-run in Gate 3 (Semgrep CE install approved), 026
   osv-scanner re-scan, free-tier live runs for XSS/IDOR/SCA on testapps, 027 findings-to-assessments
   link table (own STOP), 028 doc refresh, 029 retention loop.

@@ -1,6 +1,6 @@
 # Task 025: re-run the scanner on the patched code in Gate 3
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: DONE (2026-10-14). Approved with D-039 and the explicit gate 3 display addition.
 Window: hardening (gap item 2). Depends on: 010, 016, 020, 024. Semgrep CE install approved
 2026-10-14.
 
@@ -91,3 +91,17 @@ needs stays within this task.
 ## Out of scope
 Running CodeQL (D-031 forbids it on customer code), Semgrep Pro rules, and dependency upgrades
 (Task 026).
+
+## Build notes (2026-10-14)
+- Pinned: semgrep/semgrep@sha256:93963d92...e01b (Semgrep CE 1.179.0), config/scanners.toml.
+- Added per approval: the report and PR body state gate 3's re-scan explicitly ("pass", "fail",
+  "error: not a pass", or "n/a: the scanner did NOT re-check this finding"), via one shared helper.
+- **No CWE-639 rule** (the brief listed one): a missing ownership check is not a syntactic pattern,
+  so a rule would be noise. IDOR fixes show the re-scan as "n/a: not re-checked" instead.
+- **Real fixtures:** only the SQLi app has real Semgrep output. No CE registry pack (p/default,
+  p/python, p/security-audit, p/owasp-top-ten, p/xss, p/sql-injection) reports the XSS or IDOR in
+  our test apps, so those hand-written fixtures stay as stand-ins. The real SARIF's rules list is
+  trimmed to the referenced rule (2.1 MB -> 5 KB); the result is untouched.
+- No workflow change: `docker run` pulls the pinned digest in CI; scripts/setup-scanners.sh pulls and
+  checks it locally.
+- Gate 3 status for NEEDS_HUMAN_REVIEW is now shown as "inconclusive" (was "fail").

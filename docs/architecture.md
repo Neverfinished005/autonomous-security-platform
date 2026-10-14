@@ -43,6 +43,11 @@ A verified result only lets the merge gate present the patch to a human.
 - Precedence NOT_FIXED > REGRESSION > INCONCLUSIVE > NEEDS_HUMAN_REVIEW > VERIFIED_FIXED. Only
   VERIFIED_FIXED moves to MERGE_REVIEW; NOT_FIXED/REGRESSION retry (or escalate when the budget is
   spent); the rest escalate. Result stored as JSON in Finding.verification_record.
+- Gate 3 re-scan (src/autosp/verifier/rescan.py, Task 025, D-039): pinned Semgrep CE image and
+  rules (verifier/rules/) scan the original and patched trees in the sandbox (network none,
+  read-only, non-root). Hits are keyed by (rule, file, enclosing function). Still reported ->
+  NOT_FIXED; new ERROR hit -> REGRESSION; scanner error -> NEEDS_HUMAN_REVIEW; finding not detected by
+  our rules -> "n/a" (stated in report and PR body). Record: image digest, rules sha256, hit counts.
 
 ## State machine (implemented in state_machine.py)
 CREATED -> SCOPE_VALIDATION (-> INGESTION | REJECTED) -> INGESTION -> TRIAGE (-> INVESTIGATION | COMPLETED)
