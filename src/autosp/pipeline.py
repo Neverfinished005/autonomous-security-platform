@@ -48,6 +48,7 @@ from autosp.triage import TriagePolicy, TriageResult, triage
 from autosp.usage import LlmUsage, UsageLog
 from autosp.verifier import VerificationResult, verify
 from autosp.verifier.dependency import verify_dependency_upgrade
+from autosp.verifier.osv_rescan import OsvConfig
 
 PROMPT_VERSIONS = {"red": "red-v1", "blue": "blue-v1"}
 
@@ -87,6 +88,7 @@ class PipelineConfig:
     base_branch: str = "main"
     test_command: tuple[str, ...] = DEFAULT_TEST_COMMAND
     false_closure: SamplingPolicy = field(default_factory=load_policy)
+    osv: OsvConfig | None = None  # None: config/scanners.toml (tests pass the fixture database)
 
     def __post_init__(self) -> None:
         if not ASSESSMENT_ID.fullmatch(self.assessment_id):
@@ -263,7 +265,7 @@ def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pip
     if not cfg.repo.is_dir():
         raise ScopeError(f"repository {cfg.repo} is not available")
 
-    pairs = parse_osv(osv, cfg.assessment_id)
+    pairs = parse_osv(osv, cfg.assessment_id, cfg.repo)
     raw_sha = hashlib.sha256(osv).hexdigest()
     findings = [f for f, _ in pairs]
     for f in findings:
@@ -453,7 +455,15 @@ def _process_dependency(
         run.notes.append("Regression: " + "; ".join(regression.reasons))
         return _finish(cfg, deps, run)
     run.verification = verify_dependency_upgrade(
-        finding, sca, job, cfg.repo, plan.patch, regression
+        finding,
+        sca,
+        job,
+        cfg.repo,
+        plan.patch,
+        regression,
+        runner=deps.runner,
+        usage=run.usage,
+        osv=cfg.osv,
     )
     _persist(cfg, deps, run, "verification.completed", {"outcome": run.verification.outcome.value})
     return _finish(cfg, deps, run)

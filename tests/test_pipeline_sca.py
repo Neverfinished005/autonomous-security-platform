@@ -20,6 +20,7 @@ from autosp.models import FindingStatus, VerificationOutcome
 from autosp.pipeline import PipelineConfig, PipelineDeps, run_pipeline_osv
 from autosp.state_machine import State
 from tests.fake_github import fake_github
+from tests.osv_support import TEST_OSV
 
 ROOT = Path(__file__).resolve().parents[1]
 SCA_APP = ROOT / "testapps" / "sca_app"
@@ -52,6 +53,7 @@ def config(tenant: uuid.UUID, tmp_path: Path, repo: Path = SCA_APP, **kw: object
         authorized_paths=("requirements.txt", "app/*"),
         enabled_cwes=("SCA",),
         github_repo="o/r",
+        osv=TEST_OSV,
     )
     base.update(kw)
     return PipelineConfig(**base)  # type: ignore[arg-type]

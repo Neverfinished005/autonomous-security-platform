@@ -16,10 +16,19 @@ from autosp.state_machine import Job, State
 from autosp.testing import Baseline, RegressionOutcome, RegressionReport, run_regression
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import UsageLog
-from autosp.verifier.dependency import NOT_APPLICABLE, exercising_tests, verify_dependency_upgrade
+from autosp.verifier.dependency import NOT_APPLICABLE, exercising_tests
+from autosp.verifier.dependency import verify_dependency_upgrade as _verify
+from tests.osv_support import TEST_OSV, no_advisories
 from tests.test_testing import patch_with
 
 SCA_APP = Path(__file__).resolve().parents[1] / "testapps" / "sca_app"
+
+
+def verify_dependency_upgrade(*args, runner=no_advisories, **kwargs):  # type: ignore[no-untyped-def]
+    """The unit tests here run without Docker: osv-scanner is faked as finding nothing."""
+    return _verify(*args, runner=runner, osv=TEST_OSV, **kwargs)
+
+
 FIXTURE = Path(__file__).parent / "fixtures" / "osv" / "osv_sca.json"
 VO = VerificationOutcome
 
@@ -178,6 +187,8 @@ def test_real_regression_then_verified() -> None:
         SCA_APP, plan.patch, job, finding_id=finding.finding_id, usage=UsageLog()
     )
     assert report.outcome is RegressionOutcome.PASS, report.reasons
-    result = verify_dependency_upgrade(finding, sca, job, SCA_APP, plan.patch, report)
+    from autosp.sandbox import run
+
+    result = verify_dependency_upgrade(finding, sca, job, SCA_APP, plan.patch, report, runner=run)
     assert result.outcome is VO.VERIFIED_FIXED
     assert job.state is State.MERGE_REVIEW

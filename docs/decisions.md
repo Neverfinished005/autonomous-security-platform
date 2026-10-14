@@ -85,3 +85,11 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
   recorded "n/a: not re-checked" (the new-issue check still applies), and reports and PR bodies say
   explicitly that the scanner did not re-check that finding. Dependency upgrades are unchanged
   (D-012a; see Task 026). No CWE-639 rule: a missing ownership check is not a syntactic pattern.
+- **D-040 Dependency-upgrade osv re-scan (2026-10-14, amends D-012a).** Gate 1 for dependency
+  upgrades also runs osv-scanner (pinned image) on the original and upgraded manifest, offline in the
+  sandbox against a local OSV database copy (refreshed by scripts/update-osv-db.sh; older than 7 days
+  is an error, never a pass). Advisories compare as alias groups. Finding's advisory still reported
+  -> NOT_FIXED; the upgraded version has an advisory the original did not -> NEEDS_HUMAN_REVIEW (no
+  PR; a retry cannot fix it, a human picks the version); scanner or database problem ->
+  NEEDS_HUMAN_REVIEW; advisory not reported by osv-scanner at all -> "n/a: not re-checked", stated in
+  report and PR body, with the manifest check deciding. Gate 2 stays n/a, Gate 3 unchanged.

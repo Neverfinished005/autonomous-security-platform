@@ -2,7 +2,8 @@
 
 Gate 2 (mutation re-probe) does not apply to version upgrades and is recorded as "n/a", never as a
 pass. VERIFIED_FIXED requires ALL of:
-  Gate 1  the manifest no longer pins the vulnerable version and pins an advisory-listed fixed one;
+  Gate 1  the manifest no longer pins the vulnerable version and pins an advisory-listed fixed one,
+          and the osv-scanner re-scan passes or is explicitly "n/a" (osv_rescan.py, D-040);
   Gate 3  the regression suite passed (Task 009) AND at least one test imports the package.
 If no test exercises the package, the outcome falls back to NEEDS_HUMAN_REVIEW (report and
 escalation, no pull request). The sandbox is offline, so regression runs against the installed
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import json
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,8 +24,12 @@ from autosp.ingest.sca import ScaFinding
 from autosp.models import Finding, VerificationOutcome
 from autosp.policy import is_protected
 from autosp.remediate_deps import UpgradeRefused, version_key
+from autosp.sandbox import SandboxResult, SandboxSpec
+from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
 from autosp.testing import RegressionOutcome, RegressionReport
+from autosp.usage import UsageLog
+from autosp.verifier.osv_rescan import OsvConfig, osv_rescan
 from autosp.verifier.trigate import GateResult, VerificationResult
 from autosp.workspace import EXCLUDED
 
@@ -73,6 +79,11 @@ def verify_dependency_upgrade(
     original: Path,
     patch: BluePatch,
     regression: RegressionReport,
+    *,
+    runner: Callable[[SandboxSpec], SandboxResult] = sandbox_run,
+    usage: UsageLog | None = None,
+    osv: OsvConfig | None = None,
+    now: datetime | None = None,
 ) -> VerificationResult:
     if job.state is not State.RETEST:
         raise ValueError(f"job must be in RETEST, not {job.state}")
@@ -89,10 +100,25 @@ def verify_dependency_upgrade(
     except UpgradeRefused:
         ok_fixed = ok_gone = False
     g1_detail = [f"{sca.package}: {sca.current_version} -> {pinned or 'not pinned'}"]
-    if ok_fixed and ok_gone:
-        gates.append(GateResult("gate1", "pass", VO.VERIFIED_FIXED, g1_detail))
-    else:
+    scan = osv_rescan(
+        sca,
+        original,
+        patch,
+        runner=runner,
+        usage=usage or UsageLog(),
+        job_id=job.job_id,
+        finding_id=finding.finding_id,
+        cfg=osv,
+        now=now,
+    )
+    g1_detail += scan.details
+    if not (ok_fixed and ok_gone):
         gates.append(GateResult("gate1", "fail", VO.NOT_FIXED, g1_detail))
+    elif scan.outcome is not VO.VERIFIED_FIXED:
+        status = "fail" if scan.outcome is VO.NOT_FIXED else "inconclusive"
+        gates.append(GateResult("gate1", status, scan.outcome, g1_detail))
+    else:
+        gates.append(GateResult("gate1", "pass", VO.VERIFIED_FIXED, g1_detail))
 
     gates.append(GateResult("gate2", "n/a", VO.VERIFIED_FIXED, [NOT_APPLICABLE]))
 
@@ -124,6 +150,7 @@ def verify_dependency_upgrade(
         patch_sha256=patch.digest(),
         at=datetime.now(UTC).isoformat(),
         profile=PROFILE,
+        rescan=scan.record,
     )
     job.verification = outcome
     finding.verification_record = json.dumps(asdict(result), sort_keys=True)

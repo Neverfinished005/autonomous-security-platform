@@ -47,7 +47,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         lines.append(f"- {g['gate']}: {g['status']} ({g['outcome']})")
         lines.extend(f"  - {d}" for d in g.get("details", []))
     if gates or data.get("rescan"):
-        lines += ["", "## Gate 3 scanner re-scan"]
+        lines += ["", "## Scanner re-scan"]
         lines += rescan_lines(data.get("rescan"), str(data.get("profile") or "tri-gate"))
     lines += ["", "## Cost to close"]
     if cost.get("dev_model"):
@@ -88,10 +88,42 @@ RESCAN_MEANING = {
 }
 
 
+OSV_MEANING = {
+    "pass": "pass: osv-scanner re-checked this finding's advisory; it is gone, and the upgrade "
+    "brought no new advisory.",
+    "n/a": "**n/a: osv-scanner did not report this finding's advisory, so it was NOT re-checked.** "
+    "The manifest check decided Gate 1.",
+    "fail": "fail: see the details below.",
+    "error": "**error: osv-scanner could not run or its database was missing or stale; nothing was "
+    "re-checked and this is not a pass.**",
+}
+
+
+def _osv_lines(record: dict[str, Any]) -> list[str]:
+    status = str(record.get("status", "error"))
+    lines = [f"- Gate 1 osv-scanner re-scan: {OSV_MEANING.get(status, status)}"]
+    for key, label in (
+        ("finding_still_reported", "still reported"),
+        ("new_advisories", "new advisories (a human picks the version)"),
+        ("preexisting_remaining", "already present before the upgrade, still present"),
+    ):
+        if record.get(key):
+            lines.append(f"  - {label}: " + ", ".join(record[key]))
+    if record.get("error"):
+        lines.append(f"  - error: {record['error']}")
+    lines.append(
+        f"  - scanner: {record.get('scanner')}, database downloaded "
+        f"{record.get('db_downloaded_at') or 'unknown'}"
+    )
+    return lines
+
+
 def rescan_lines(record: dict[str, Any] | None, profile: str = "tri-gate") -> list[str]:
-    """Gate 3's scanner re-scan, stated explicitly for reports and PR bodies (Task 025, D-039)."""
-    if profile == "dependency-upgrade":
-        return ["- Gate 3 scanner re-scan: not run (dependency upgrade; see Task 026)."]
+    """The scanner re-scan, stated explicitly for reports and PR bodies (Tasks 025/026)."""
+    if profile == "dependency-upgrade" or (record or {}).get("kind") == "osv":
+        if not record:
+            return ["- Gate 1 osv-scanner re-scan: not run (no re-scan record)."]
+        return _osv_lines(record)
     if not record:
         return ["- Gate 3 scanner re-scan: not run (no re-scan record)."]
     status = str(record.get("status", "error"))

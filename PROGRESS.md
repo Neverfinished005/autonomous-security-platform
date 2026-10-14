@@ -3,6 +3,17 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 026 (2026-10-14): osv-scanner re-scan in Gate 1 for dependency upgrades (D-040), pinned
+  image, offline in the sandbox, per-scan DB copy (35 MB, ~0.1 s); scripts/update-osv-db.sh (dev DB
+  at ~/.cache/autosp/osv-db); osv adapter fixed on real output (alias groups, version ranges only,
+  repo-relative paths); real osv fixture + 23 KB test database.
+- Push guard (2026-10-14): .githooks/pre-push refuses pushes not made by push.sh; AGENTS.md/CLAUDE.md
+  hard rule; .claude/settings.json denies plain git push (applies to sessions opened in this repo).
+- Live run 2 completed (2026-10-14): user approved and merged PR #3 (merge 87314eb, head e6828a0);
+  approval recorded for patch af1bbcf1..., job COMPLETED, finding verified, report
+  job-live-20261014-135039-*.md: evidence tier E2, cost = this job only (8 unpriced model calls,
+  sandbox $0.000107), "dev model, not for pricing"; false_closure.sampled (verified_before 0, rate
+  1.0, bucket 9210), verdict pending; audit chain ok (35 rows).
 - Task 025 (2026-10-14): Gate 3 Semgrep CE re-scan (D-039), pinned image + rules, in the sandbox
   offline; NOT_FIXED / REGRESSION / NEEDS_HUMAN_REVIEW / explicit "n/a: not re-checked"; shown in
   reports and PR bodies. Real Semgrep SARIF fixture for the SQLi app; no CE registry pack detects the
@@ -10,7 +21,6 @@ Resume from: AGENTS.md, then this file.
   enforces bind-mount ownership, so mkdtemp's 0700 hid /workspace from Semgrep's non-root user
   (Docker Desktop does not enforce it). Fixed in 919f7bc (scan workspace 0755/0644, mount still
   read-only); CI green, 669 passed, none skipped. 09f23ee was pushed without push.sh (slip).
-- Task 026 (osv-scanner re-scan): brief written, awaiting approval (includes D-040).
 - Live run 2 (2026-10-14, post-023/024): Gemini flash-lite on autosp-test -> PR #3 (job
   job-live-20261014-135039-f-62396319b6c0ca29792b, branch autosp/fix/live-20261014-135039/f-6239...,
   RED E2, VERIFIED_FIXED, 8 model calls). Awaiting the user's review; sampling decision at merge.

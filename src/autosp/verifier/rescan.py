@@ -139,7 +139,7 @@ def parse_output(result: SandboxResult, src_root: Path) -> Scan:
     return Scan(True, hits)
 
 
-def _readable_by_sandbox(root: Path) -> None:
+def readable_by_sandbox(root: Path) -> None:
     """The scanner runs as the sandbox's non-root user, and Linux enforces ownership on bind mounts
     (Docker Desktop does not): mkdtemp's 0700 would hide /workspace from it. The mount stays
     read-only; this only grants read and traverse."""
@@ -165,7 +165,7 @@ def scan_tree(
         src.mkdir()
         tree_builder(src)
         shutil.copytree(RULES_DIR, ws / "rules", ignore=shutil.ignore_patterns("*.md"))
-        _readable_by_sandbox(ws)
+        readable_by_sandbox(ws)
         spec = SandboxSpec(
             image=scanner.image,
             command=(

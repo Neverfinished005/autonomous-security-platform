@@ -48,6 +48,10 @@ A verified result only lets the merge gate present the patch to a human.
   read-only, non-root). Hits are keyed by (rule, file, enclosing function). Still reported ->
   NOT_FIXED; new ERROR hit -> REGRESSION; scanner error -> NEEDS_HUMAN_REVIEW; finding not detected by
   our rules -> "n/a" (stated in report and PR body). Record: image digest, rules sha256, hit counts.
+- Dependency-upgrade osv re-scan (src/autosp/verifier/osv_rescan.py, Task 026, D-040): pinned
+  osv-scanner, offline in the sandbox, a per-scan copy of the local OSV PyPI database (35 MB, ~0.1 s
+  to copy; no sandbox-policy exception). Alias groups compared; still reported -> NOT_FIXED; new
+  advisory on the upgraded version -> NEEDS_HUMAN_REVIEW; stale/missing database -> NEEDS_HUMAN_REVIEW.
 
 ## State machine (implemented in state_machine.py)
 CREATED -> SCOPE_VALIDATION (-> INGESTION | REJECTED) -> INGESTION -> TRIAGE (-> INVESTIGATION | COMPLETED)

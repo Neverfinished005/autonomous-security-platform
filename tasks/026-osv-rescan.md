@@ -1,6 +1,6 @@
 # Task 026: osv-scanner re-scan for dependency upgrades
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: DONE (2026-10-14). Approved with D-040; new advisory stays NEEDS_HUMAN_REVIEW.
 Window: hardening (gap item 3). Depends on: 017, 021, 025.
 
 ## Goal
@@ -86,3 +86,19 @@ next to the hand-written one. The osv adapter must parse it, with a test.
 ## Out of scope
 Lockfiles other than requirements*.txt, transitive dependencies, reachability analysis, and
 ecosystems other than PyPI.
+
+## Build notes (2026-10-14)
+- Pinned: ghcr.io/google/osv-scanner@sha256:4f3b7e2c...fcd0 (osv-scanner 2.7.0).
+- **Copy measured, no policy exception needed:** the PyPI offline database is 35 MB (one
+  `all.zip`); copying it into a job workspace took 0.06-0.15 s over 5 runs.
+- **Adapter fixes found by the real output** (in scope: "the osv adapter must parse it"): one finding
+  per alias group (real output lists PYSEC and GHSA entries for the same issue, so 8 entries became 4
+  findings); fixed versions only from ECOSYSTEM/SEMVER ranges (GIT ranges gave commit hashes);
+  absolute manifest paths mapped onto the repo (longest existing suffix, else the file name).
+- **Test database:** 10 real setuptools entries + 1 synthetic (`AUTOSP-TEST-0001`), 23 KB,
+  documented in tests/fixtures/osv/README.md. No real setuptools advisory starts above 0, so the
+  "new advisory on upgrade" case needs the synthetic entry.
+- Pre-existing advisories that remain after the upgrade (e.g. older CVEs the target version does
+  not fix) are listed in the record and report but are not "new"; they do not block the finding.
+- The hand-written fixture's made-up advisory takes the explicit "n/a" path; the Task 021 end to end
+  still completes.

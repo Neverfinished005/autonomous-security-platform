@@ -5,3 +5,14 @@ image = "semgrep/semgrep@sha256:93963d9295a366f59e4850127b1550400ee7b388f04fe144
 version = "1.179.0"
 timeout_s = 180
 memory = "1g"
+
+# osv-scanner for the dependency-upgrade re-scan (Task 026, D-040). Runs offline in the sandbox
+# against a local OSV database copy; scripts/update-osv-db.sh refreshes it (network, no customer
+# code). A database older than max_db_age_days is an error, never a pass. osv-scanner 2.7.0.
+[osv]
+image = "ghcr.io/google/osv-scanner@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0"
+version = "2.7.0"
+timeout_s = 120
+memory = "512m"
+db_dir = "~/.cache/autosp/osv-db"   # AUTOSP_OSV_DB_DIR overrides
+max_db_age_days = 7
