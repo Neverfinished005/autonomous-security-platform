@@ -105,6 +105,8 @@ def open_fix_pr(
     verification: VerificationOutcome,
     verification_json: str,
     cost_usd: float | None = None,
+    *,
+    assessment_id: str,
 ) -> PullRequestRecord:
     if verification is not VerificationOutcome.VERIFIED_FIXED:
         raise ValueError("only VERIFIED_FIXED patches are delivered as pull requests")
@@ -132,7 +134,7 @@ def open_fix_pr(
             "parents": [base_sha],
         },
     )
-    branch = BRANCH_PREFIX + finding.finding_id
+    branch = f"{BRANCH_PREFIX}{assessment_id}/{finding.finding_id}"  # one per assessment
     client.request(
         "POST", f"/repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]}
     )

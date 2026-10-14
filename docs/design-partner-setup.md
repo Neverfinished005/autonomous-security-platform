@@ -2,7 +2,7 @@
 
 ## What autosp does in your repository
 - Reads scanner findings you send it (SARIF / osv-scanner JSON).
-- Opens a pull request from a bot branch `autosp/fix/<finding-id>` with a status check.
+- Opens a pull request from a bot branch `autosp/fix/<assessment-id>/<finding-id>` with a status check.
 - **Never merges.** Your branch protection and your reviewers decide. A change is only marked done
   when a human (not a bot) approves the exact commit autosp created and GitHub reports the merge.
 

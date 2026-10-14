@@ -9,6 +9,7 @@ from verified GitHub webhooks (github.pr_flow.handle_event), followed by `finali
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -37,7 +38,7 @@ from autosp.ingest import parse_sarif
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance
 from autosp.remediate_deps import UpgradeRefused, plan_upgrade
-from autosp.report import write_report
+from autosp.report import cost_block, write_report
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
@@ -59,6 +60,15 @@ class ScopeError(Exception):
     """The assessment has no recorded authorization basis; nothing is processed."""
 
 
+# The assessment id ends up in job ids, branch names and report file names (Task 023).
+ASSESSMENT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def job_id_for(assessment_id: str, finding_id: str) -> str:
+    """One job per (assessment, finding): re-running an assessment reuses it, a new one does not."""
+    return f"job-{assessment_id}-{finding_id}"
+
+
 @dataclass(frozen=True)
 class PipelineConfig:
     tenant_id: uuid.UUID
@@ -75,6 +85,13 @@ class PipelineConfig:
     github_repo: str | None = None
     base_branch: str = "main"
     test_command: tuple[str, ...] = DEFAULT_TEST_COMMAND
+
+    def __post_init__(self) -> None:
+        if not ASSESSMENT_ID.fullmatch(self.assessment_id):
+            raise ScopeError(
+                "assessment id must be 1-64 characters: letters, digits, '.', '_' or '-', "
+                "starting with a letter or digit"
+            )
 
 
 @dataclass
@@ -185,6 +202,7 @@ def report_data(
 ) -> dict[str, Any]:
     v = run.verification
     return {
+        "job_id": run.job.job_id,
         "finding_id": run.finding.finding_id,
         "source_tool": run.finding.source_tool,
         "category": run.finding.category,
@@ -201,16 +219,7 @@ def report_data(
         ],
         "pr_url": run.pr.url if run.pr else None,
         "approver": approver,
-        "cost": {
-            "dev_model": any(
-                isinstance(e, LlmUsage) and e.provider in run_dev_providers
-                for e in run.usage.events
-            ),
-            "total_usd": cost.total_usd if cost else 0.0,
-            "by_component": cost.by_component if cost else {},
-            "complete": cost.complete if cost else False,
-            "unpriced_entries": cost.unpriced_entries if cost else 0,
-        },
+        "cost": cost_block(cost, run.usage.events, run_dev_providers),
         "notes": run.notes,
         "generated_at": datetime.now(UTC).isoformat(),
     }
@@ -313,7 +322,8 @@ def _record_assessment(
 
 
 def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> FindingRun:
-    run = FindingRun(finding=finding, job=Job(f"job-{finding.finding_id}"), usage=UsageLog())
+    job_id = job_id_for(cfg.assessment_id, finding.finding_id)
+    run = FindingRun(finding=finding, job=Job(job_id), usage=UsageLog())
     job = run.job
     for state in (State.SCOPE_VALIDATION, State.INGESTION, State.TRIAGE, State.INVESTIGATION):
         transition(job, state)
@@ -399,7 +409,8 @@ def _process_dependency(
     finding: Finding, sca: ScaFinding, cfg: PipelineConfig, deps: PipelineDeps
 ) -> FindingRun:
     """Deterministic upgrade -> regression -> D-012a verification. No model is ever called."""
-    run = FindingRun(finding=finding, job=Job(f"job-{finding.finding_id}"), usage=UsageLog())
+    job_id = job_id_for(cfg.assessment_id, finding.finding_id)
+    run = FindingRun(finding=finding, job=Job(job_id), usage=UsageLog())
     job = run.job
     for state in (State.SCOPE_VALIDATION, State.INGESTION, State.TRIAGE, State.INVESTIGATION):
         transition(job, state)
@@ -458,6 +469,7 @@ def _finish(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> Finding
                 run.verification.outcome,
                 finding.verification_record or "{}",
                 cost.total_usd if cost.complete else None,
+                assessment_id=cfg.assessment_id,
             )
             with tenant_session(deps.dsn, cfg.tenant_id) as conn:
                 save_pull_request(

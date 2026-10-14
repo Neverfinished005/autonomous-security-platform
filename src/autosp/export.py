@@ -48,11 +48,12 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
         (assessment_id,),
     )
     fids = [f["finding_id"] for f in findings]
+    # Only this assessment's jobs (Task 023): exact ids, never a prefix match.
     jobs = _rows(
         conn,
         "SELECT job_id, finding_id, state, verification, remediation_attempts FROM jobs "
-        "WHERE finding_id = ANY(%s) ORDER BY job_id",
-        (fids,),
+        "WHERE job_id = 'job-' || %s || '-' || finding_id ORDER BY job_id",
+        (assessment_id,),
     )
     jids = [j["job_id"] for j in jobs]
     transitions = _rows(
@@ -75,8 +76,8 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
     )
     costs = _rows(
         conn,
-        "SELECT finding_id, kind, stage, usd FROM cost_entries WHERE finding_id = ANY(%s)",
-        (fids,),
+        "SELECT finding_id, kind, stage, usd FROM cost_entries WHERE job_id = ANY(%s)",
+        (jids,),
     )
     audit = _rows(
         conn,

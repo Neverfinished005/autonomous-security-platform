@@ -24,6 +24,8 @@ class FakeGitHub:
     base_url: str = ""
     requests: list[Recorded] = field(default_factory=list)
     installation_token: str = "ghs_FAKE_SECRET_TOKEN"
+    refs: set[str] = field(default_factory=set)  # created branches, like GitHub rejects repeats
+    next_pr: int = 7
 
     def paths(self, method: str | None = None) -> list[str]:
         return [r.path for r in self.requests if method is None or r.method == method]
@@ -60,11 +62,19 @@ def _handler(state: FakeGitHub) -> type[BaseHTTPRequestHandler]:
                 ("POST", "/git/trees"): {"sha": "tree111"},
                 ("POST", "/git/commits"): {"sha": "commit111"},
                 ("POST", "/git/refs"): {"ref": "refs/heads/x", "object": {"sha": "commit111"}},
-                ("POST", "/pulls"): {"number": 7, "html_url": "https://github.test/o/r/pull/7"},
                 ("POST", "/check-runs"): {"id": 99},
                 ("GET", "/app/installations"): [{"id": 4242}],
                 ("GET", "/app"): {"slug": "autosp-dev-test"},
             }
+            if method == "POST" and p.endswith("/git/refs") and isinstance(body, dict):
+                if body.get("ref") in state.refs:
+                    return self._reply(422, {"message": "Reference already exists"})
+                state.refs.add(str(body.get("ref")))
+            if method == "POST" and p.endswith("/pulls"):
+                number, state.next_pr = state.next_pr, state.next_pr + 1
+                return self._reply(
+                    201, {"number": number, "html_url": f"https://github.test/o/r/pull/{number}"}
+                )
             if (
                 method == "POST"
                 and p.startswith("/app/installations/")

@@ -24,6 +24,7 @@ from autosp.db import (
 from autosp.export import export_assessment
 from autosp.ingest import parse_sarif
 from autosp.models import VerificationOutcome
+from autosp.pipeline import job_id_for
 from autosp.state_machine import Job, State
 from autosp.triage import TriagePolicy, triage
 
@@ -61,7 +62,7 @@ def seeded(postgres_dsn: str) -> tuple[uuid.UUID, str, str]:
         kept.cost_to_close = 0.75
         for f in ingest.findings:
             save_finding(conn, tenant, f)
-        job = Job(f"job-{kept.finding_id}", state=State.CREATED)
+        job = Job(job_id_for(assessment, kept.finding_id), state=State.CREATED)
         save_job(conn, tenant, job, finding_id=kept.finding_id)
         for s in (State.SCOPE_VALIDATION, State.INGESTION, State.TRIAGE, State.INVESTIGATION,
                   State.REMEDIATION, State.TESTING, State.RETEST, State.VERIFICATION):  # fmt: skip
@@ -120,7 +121,13 @@ def test_unpriced_costs_are_flagged_not_zero(
     tenant, assessment, fid = seeded
     with tenant_session(postgres_dsn, tenant) as conn:
         record_cost_entries(
-            conn, tenant, [CostEntry("llm", fid, "j", "blue", None, "unpriced", datetime.now(UTC))]
+            conn,
+            tenant,
+            [
+                CostEntry(
+                    "llm", fid, job_id_for(assessment, fid), "blue", None, "x", datetime.now(UTC)
+                )
+            ],
         )
     data = json.loads(
         export_assessment(postgres_dsn, tenant, assessment, tmp_path).json_path.read_text()

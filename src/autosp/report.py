@@ -7,8 +7,12 @@ reports measured cost by component (or says it is incomplete), and never claims 
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+
+from autosp.cost import CostSummary
+from autosp.usage import LlmUsage, UsageEvent
 
 LIMITATIONS = (
     "Verification covers the tested scope and the evidence listed here only; it is not a "
@@ -62,10 +66,24 @@ def render_markdown(data: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def cost_block(
+    cost: CostSummary | None, usage: Iterable[UsageEvent], dev_providers: frozenset[str]
+) -> dict[str, Any]:
+    """The report's cost section; shared by the pipeline and the webhook service (Task 023)."""
+    return {
+        "dev_model": any(isinstance(e, LlmUsage) and e.provider in dev_providers for e in usage),
+        "total_usd": cost.total_usd if cost else 0.0,
+        "by_component": cost.by_component if cost else {},
+        "complete": cost.complete if cost else False,
+        "unpriced_entries": cost.unpriced_entries if cost else 0,
+    }
+
+
 def write_report(data: dict[str, Any], directory: Path) -> tuple[Path, Path]:
+    """Files are named by job id, so each assessment of a finding keeps its own report."""
     directory.mkdir(parents=True, exist_ok=True)
-    md_path = directory / f"{data['finding_id']}.md"
-    json_path = directory / f"{data['finding_id']}.json"
+    md_path = directory / f"{data['job_id']}.md"
+    json_path = directory / f"{data['job_id']}.json"
     md_path.write_text(render_markdown(data), "utf-8")
     json_path.write_text(json.dumps(data, indent=2, sort_keys=True, default=str), "utf-8")
     return md_path, json_path

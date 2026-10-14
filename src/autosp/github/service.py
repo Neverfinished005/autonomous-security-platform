@@ -23,6 +23,7 @@ import psycopg
 from autosp.cost import CostLedger, PriceTable
 from autosp.db import (
     append_audit,
+    load_evidence_tier,
     load_finding,
     load_job,
     load_pull_request,
@@ -36,7 +37,7 @@ from autosp.db import (
 from autosp.github.pr_flow import PullRequestRecord, WebhookOutcome, handle_event
 from autosp.github.webhooks import WebhookRejected, verify_signature
 from autosp.models import FindingStatus
-from autosp.report import write_report
+from autosp.report import cost_block, write_report
 
 log = logging.getLogger("autosp.github.service")
 MAX_BODY_BYTES = 5 * 1024 * 1024
@@ -137,7 +138,8 @@ class WebhookService:
         with tenant_session(self.cfg.dsn, tenant) as conn:
             finding = load_finding(conn, finding_id)
             job = load_job(conn, job_id)
-            usage = load_usage(conn, finding_id)
+            usage = load_usage(conn, job_id)
+            evidence_tier = load_evidence_tier(conn, job_id)
             row = conn.execute(
                 "SELECT approver FROM merge_approvals WHERE job_id = %s ORDER BY id DESC LIMIT 1",
                 (job_id,),
@@ -157,25 +159,21 @@ class WebhookService:
         record = json.loads(finding.verification_record or "{}")
         write_report(
             {
+                "job_id": job_id,
                 "finding_id": finding.finding_id,
                 "source_tool": finding.source_tool,
                 "category": finding.category,
                 "location": finding.location,
                 "final_state": job.state.value,
                 "finding_status": finding.status.value,
-                "evidence_tier": None,
+                "evidence_tier": evidence_tier,
                 "red_test_sha256": record.get("red_test_sha256"),
                 "patch_sha256": record.get("patch_sha256"),
                 "verification_outcome": record.get("outcome"),
                 "gates": record.get("gates", []),
                 "pr_url": pr_url,
                 "approver": row[0] if row else None,
-                "cost": {
-                    "total_usd": summary.total_usd,
-                    "by_component": summary.by_component,
-                    "complete": summary.complete,
-                    "unpriced_entries": summary.unpriced_entries,
-                },
+                "cost": cost_block(summary, usage, self.cfg.prices.dev_providers),
                 "notes": [],
                 "generated_at": datetime.now(UTC).isoformat(),
             },

@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 023 (2026-10-14): job id = `job-{assessment}-{finding}` (assessment id validated
+  `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, CLI exit 3 on a bad id); branch
+  `autosp/fix/{assessment}/{finding}`; reports named by job id; finalize loads usage by job, reads
+  the evidence tier from the job's red.completed audit entry and shares the cost block (incl. the
+  dev-model label) with the pipeline report; export selects jobs and costs by exact job id. No
+  migration; legacy dev row job-f-62396319b6c0ca29792b left as-is. New tests/test_job_identity.py.
 - Live run (2026-10-14): first full real-model run, end to end. Gemini gemini-3.5-flash-lite (dev,
   free tier) on JA7M1N/autosp-test: Semgrep CWE-89 at app/db.py:15 -> RED E2 -> BLUE patch app/db.py
   -> Tri-Gate VERIFIED_FIXED (gate1 fail->pass, gate2 18/18 variants, gate3 regression PASS) -> PR #1
@@ -165,7 +171,8 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Task 023 (job id per assessment): brief written, awaiting approval.
+- Dev DB reset (after 023 CI green, user approved; will confirm before dropping), then one live
+  run on autosp-test to confirm 023 in practice, stopping at the open PR.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user

@@ -165,20 +165,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("--github-repo needs AUTOSP_GITHUB_TOKEN", file=sys.stderr)
             return 2
         github = GitHubClient(os.environ.get("AUTOSP_GITHUB_API", "https://api.github.com"), token)
-    cfg = PipelineConfig(
-        tenant_id=args.tenant,
-        project_id=args.project,
-        assessment_id=args.assessment,
-        repo=args.repo,
-        authorization_basis=args.authorization,
-        artifact_dir=args.artifacts,
-        prices=load_prices(),
-        authorized_paths=tuple(p.strip() for p in args.paths.split(",") if p.strip()),
-        enabled_cwes=tuple(c.strip() for c in args.cwes.split(",") if c.strip()),
-        max_cost_usd=args.max_cost_usd,
-        github_repo=args.github_repo,
-        base_branch=args.base_branch,
-    )
+    try:
+        cfg = PipelineConfig(
+            tenant_id=args.tenant,
+            project_id=args.project,
+            assessment_id=args.assessment,
+            repo=args.repo,
+            authorization_basis=args.authorization,
+            artifact_dir=args.artifacts,
+            prices=load_prices(),
+            authorized_paths=tuple(p.strip() for p in args.paths.split(",") if p.strip()),
+            enabled_cwes=tuple(c.strip() for c in args.cwes.split(",") if c.strip()),
+            max_cost_usd=args.max_cost_usd,
+            github_repo=args.github_repo,
+            base_branch=args.base_branch,
+        )
+    except ScopeError as exc:  # e.g. an assessment id unfit for job ids and branch names
+        print(f"rejected: {exc}", file=sys.stderr)
+        return 3
     try:
         factory = load_factory(args.model_factory)
     except providers.ProviderConfigError as exc:

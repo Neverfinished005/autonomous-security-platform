@@ -184,7 +184,7 @@ def test_end_to_end_upgrade_to_human_approved_merge(
         kinds = {r[0] for r in conn.execute("SELECT DISTINCT kind FROM cost_entries")}
         assert kinds == {"sandbox"}  # no model spend on the dependency path
         assert verify_chain(conn, tenant).ok
-    assert (cfg.artifact_dir / "reports" / f"{fid}.json").is_file()
+    assert (cfg.artifact_dir / "reports" / f"{run.job.job_id}.json").is_file()
 
 
 @pytest.mark.usefixtures("docker")

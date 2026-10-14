@@ -1,6 +1,6 @@
 # Task 023: one job per assessment of a finding
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: DONE (2026-10-14). Approved with all five extras; no cleanup migration.
 Window: hardening after the first live run (2026-10-14). Depends on: 013, 019, 021.
 
 ## Problem
@@ -29,8 +29,9 @@ Things that follow from the same keying, found while checking the live run:
 - Branch: `autosp/fix/{assessment_id}/{finding_id}`.
 - `load_usage` is keyed by job id; `finalize` uses it.
 - Report files: `reports/{job_id}.json|.md`.
-- `export` selects jobs by assessment: job ids starting with `job-{assessment_id}-` (the validated
-  id cannot contain LIKE wildcards other than `_`, which is escaped). No new column, no migration.
+- `export` selects jobs by assessment: `job_id = 'job-' || assessment_id || '-' || finding_id`
+  (exact match; a prefix match would let assessment `a` pick up `a-f-...`). Cost entries by job.
+  No new column, no migration.
 - `finalize` reads the evidence tier from the stored finding/audit record and sets `cost.dev_model`
   the same way `pipeline.report_data` does (shared helper, so the two reports cannot drift).
 
@@ -74,3 +75,13 @@ Things that follow from the same keying, found while checking the live run:
 
 ## Out of scope
 Deleting merged branches, a `jobs.assessment_id` column, cleaning up existing dev rows.
+
+## Build notes (2026-10-14)
+- Export uses an exact job-id match instead of the prefix match first written here (stricter).
+- The fake GitHub now rejects a branch that already exists (422, as GitHub does) and numbers PRs
+  from 7 upward, so the test proves a second assessment opens its own branch and PR.
+- The CLI reports an invalid assessment id as `rejected: ...` (exit 3), like other scope errors.
+- Known limitation, not fixed here: `findings.assessment_id` keeps the first assessment that saw a
+  finding (the upsert does not change it), so exporting a later assessment lists its jobs but not
+  that finding row. A proper fix is a finding-to-assessment link table, which is a migration; I'm
+  proposing it as a separate task.

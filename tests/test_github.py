@@ -149,13 +149,14 @@ def open_pr(gh: FakeGitHub) -> PullRequestRecord:
         VerificationOutcome.VERIFIED_FIXED,
         '{"outcome": "VERIFIED_FIXED"}',
         cost_usd=0.42,
+        assessment_id="a1",
     )
 
 
 def test_open_fix_pr_creates_branch_commit_pr_and_check(gh: FakeGitHub) -> None:
     pr = open_pr(gh)
     finding = sqli_finding()
-    assert pr.branch == f"autosp/fix/{finding.finding_id}"
+    assert pr.branch == f"autosp/fix/a1/{finding.finding_id}"
     assert pr.head_sha == "commit111" and pr.number == 7 and pr.check_run_id == 99
     tree = gh.body_of("POST", "/git/trees")
     assert tree["base_tree"] == "tree000"
@@ -185,6 +186,7 @@ def test_only_verified_patches_become_prs(gh: FakeGitHub) -> None:
             patch_with({"app/db.py": PATCHED_DB}),
             VerificationOutcome.NEEDS_HUMAN_REVIEW,
             "{}",
+            assessment_id="a1",
         )
     assert gh.requests == []
 

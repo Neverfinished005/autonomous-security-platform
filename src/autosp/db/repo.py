@@ -270,15 +270,26 @@ def load_job(conn: psycopg.Connection, job_id: str) -> Job | None:
     return Job(job_id, state=State(row[0]), verification=verification, remediation_attempts=row[2])
 
 
-def load_usage(conn: psycopg.Connection, finding_id: str) -> list[UsageEvent]:
+def load_usage(conn: psycopg.Connection, job_id: str) -> list[UsageEvent]:
+    """Usage of one job only; other assessments of the same finding are separate jobs."""
     events: list[UsageEvent] = []
     for kind, event in conn.execute(
-        "SELECT kind, event FROM usage_events WHERE finding_id = %s ORDER BY id", (finding_id,)
+        "SELECT kind, event FROM usage_events WHERE job_id = %s ORDER BY id", (job_id,)
     ):
         data = dict(event)
         data["at"] = datetime.fromisoformat(data["at"])
         events.append(LlmUsage(**data) if kind == "llm" else SandboxUsage(**data))
     return events
+
+
+def load_evidence_tier(conn: psycopg.Connection, job_id: str) -> str | None:
+    """RED's evidence tier for a job, from its audit entry (None for jobs without RED)."""
+    row = conn.execute(
+        "SELECT entry->>'evidence_tier' FROM audit_log WHERE kind = 'red.completed' "
+        "AND entry->>'job_id' = %s ORDER BY seq DESC LIMIT 1",
+        (job_id,),
+    ).fetchone()
+    return str(row[0]) if row and row[0] else None
 
 
 def save_pull_request(

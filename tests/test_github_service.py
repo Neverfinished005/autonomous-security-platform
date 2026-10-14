@@ -146,7 +146,8 @@ def test_approval_then_merge_completes_and_finalizes(ctx) -> None:  # type: igno
         ).fetchone()
         assert row is not None and row[0] == "verified" and row[1] is not None
         assert verify_chain(conn, tenant).ok
-    report = json.loads((ctx["cfg"].artifact_dir / "reports" / f"{fid}.json").read_text())
+    report_path = ctx["cfg"].artifact_dir / "reports" / f"{ctx['job'].job_id}.json"
+    report = json.loads(report_path.read_text())
     assert report["approver"] == "alice" and report["final_state"] == "COMPLETED"
     assert report["cost"]["complete"] is True
 
