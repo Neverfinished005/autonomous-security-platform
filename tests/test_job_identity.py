@@ -90,8 +90,12 @@ def test_valid_assessment_ids_are_accepted(good: str, tmp_path: Path) -> None:
     assert config(uuid.uuid4(), tmp_path, assessment_id=good).assessment_id == good
 
 
-def test_cli_rejects_invalid_assessment_id(capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_rejects_invalid_assessment_id(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from autosp.cli import main
+
+    monkeypatch.setenv("AUTOSP_DATABASE_URL", "postgresql://unused")  # rejected before connecting
 
     code = main(
         [
