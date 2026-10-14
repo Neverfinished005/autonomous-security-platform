@@ -3,6 +3,18 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Live run (2026-10-14): first full real-model run, end to end. Gemini gemini-3.5-flash-lite (dev,
+  free tier) on JA7M1N/autosp-test: Semgrep CWE-89 at app/db.py:15 -> RED E2 -> BLUE patch app/db.py
+  -> Tri-Gate VERIFIED_FIXED (gate1 fail->pass, gate2 18/18 variants, gate3 regression PASS) -> PR #1
+  (head 13dc948, patch sha256 af1bbcf1...) with passing check run + CI -> human approval (JA7M1N,
+  review on 13dc948) recorded for that exact patch hash -> merged by the user (merge commit 7126959)
+  -> webhook via smee -> job MERGE_REVIEW -> COMPLETED, finding verified, report written
+  (artifacts/reports/f-62396319b6c0ca29792b.*), audit chain verified (85 rows, ok). autosp never
+  approved or merged. Live-run tokens: 8 calls, 6,708 in / 694 out, unpriced (dev model).
+  Defects found, proposed in tasks/023: (1) job id = finding id only, so the two smoke runs and the
+  live run share one job row (27 transitions); (2) the report's cost sums usage from all three runs
+  (28 llm events, live run had 8) because finalize loads usage by finding; (3) finalize writes
+  evidence_tier null (was E2) and omits the 'dev model, not for pricing' label.
 - Live wiring (2026-10-13): project now installable (hatchling; `python -m autosp` works outside
   pytest). Dev Postgres container autosp-dev-postgres on 127.0.0.1:5434 (volume autosp-dev-pgdata);
   tenant ja7m1n-dev = 19914b7f-c4b8-47a0-8f03-186c40eca376; installation 171107036 mapped. doctor:
@@ -153,8 +165,7 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- GeminiTransport / AnthropicTransport stubs to be implemented (outside this session), then the
-  Gemini smoke run on testapps/sqli_app.
+- Task 023 (job id per assessment): brief written, awaiting approval.
 
 ## Next
 - Approve tasks 009-014. 011-013 need new deps (psycopg, PyJWT[crypto], model adapter) and user
