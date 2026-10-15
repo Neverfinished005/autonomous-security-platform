@@ -36,6 +36,7 @@
 | Repeatable task | skills/<name>/SKILL.md (see skills/README.md) |
 | Sequence, windows, which task is next | docs/ROADMAP.md |
 | Current work and resume point | PROGRESS.md, then tasks/<name>.md |
+| Onboarding a design partner (partner + operator steps) | docs/onboarding-runbook.md |
 | Verifying work | scripts/verify.sh |
 
 ## Hard rules (never)

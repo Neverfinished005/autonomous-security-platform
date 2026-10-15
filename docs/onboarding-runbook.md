@@ -1,0 +1,243 @@
+# Design-partner onboarding runbook
+
+Task 035. Two parts:
+- **Part A** is for the partner and can be sent as is. It contains no internal commands or secrets.
+- **Part B** is for the autosp operator.
+
+Every command in Part B was checked against the CLI's `--help` output on 2026-10-15.
+
+Status of pieces this runbook depends on:
+- **Hosting** (Task 036): approved as the plan (one small AWS VM plus RDS), but **not deployed**.
+  It gets deployed when a first partner is close to signing. Until then the webhook URL below is a
+  placeholder.
+- **Data deletion at offboarding**: with counsel. Part A 8 says what is known today.
+- **The autosp GitHub App**: one App owned by autosp, which partners install (founder decision,
+  2026-10-15). Partners never handle its private key.
+
+---
+
+## Part A: for the partner
+
+### A1. What autosp does, and what it never does
+autosp takes the findings your scanners already produce and, for each one it supports, works
+through these steps:
+1. It reproduces the finding with an executable test.
+2. It writes a fix in an isolated copy of your code.
+3. It verifies the fix independently:
+   - the reproduction test now passes;
+   - a set of attack variants is also blocked;
+   - your test suite still passes;
+   - the scanner no longer reports the finding.
+4. It opens a pull request.
+
+**autosp never:**
+- merges anything. Your reviewers and branch protection decide.
+- changes tests in a fix pull request.
+- acts on repositories outside the scope you sign off.
+- treats code, comments or scanner text as instructions.
+
+Supported today:
+- **Languages:** Python repositories with a `unittest`-compatible test suite.
+- **Classes:** SQL injection, cross-site scripting, insecure direct object references, and
+  dependency upgrades.
+
+### A2. Before we start
+- A signed scope and authorization document that names the repositories in scope.
+- The names of the people who will review autosp's pull requests.
+- A test suite that runs offline: no network and no external services during tests.
+
+### A3. Install the autosp GitHub App
+1. Open the installation link we send you and choose **Only select repositories**. Pick the
+   repositories in scope only, not the whole organization.
+2. The App asks for exactly these repository permissions:
+
+   | Permission | Level | Why |
+   |---|---|---|
+   | Contents | Read & write | create the bot branch and commit the verified change |
+   | Pull requests | Read & write | open the pull request and read reviews |
+   | Checks | Read & write | report the verification result as a check run |
+   | Metadata | Read | required by GitHub for every App |
+
+   It never asks for **Administration**: an admin-level App could bypass branch protection.
+3. After installing, the page address ends in `/installations/<number>`. Send us that number. It
+   isn't a secret.
+4. On each repository's default branch, require **at least one approving review** before merging.
+
+### A4. Send findings
+Send the scanner output for each assessment. autosp reads:
+
+| Scanner | What to send |
+|---|---|
+| Semgrep | SARIF: `semgrep scan --sarif --output results.sarif` |
+| CodeQL | the SARIF file from code scanning (or `codeql database analyze ... --format=sarif-latest`) |
+| Snyk Code | SARIF: `snyk code test --sarif-file-output=results.sarif` |
+| osv-scanner (dependencies) | JSON: `osv-scanner --format json -r . > osv.json` |
+
+Other SARIF producers are accepted with a warning. Findings that autosp doesn't support are never
+silently dropped: each one is listed with a reason.
+
+### A5. What you will see
+For each fix:
+- **A pull request** from a branch named `autosp/fix/<assessment>/<finding>`. Its body shows:
+  - the finding;
+  - the patch hash;
+  - each verification check and whether it passed or didn't apply;
+  - which rule judged the attack variants;
+  - the limitations.
+- **A check run** named `autosp verification`.
+- **After you merge a fix, a second small pull request** from `autosp/regression-test/...`. It adds
+  only one file, `tests/autosp/test_<finding>.py`: the reproduction test, which autosp re-ran on
+  your merged code before offering it.
+  - It checks the original attack input only. The variants were checked during verification.
+  - Merging it means a change that brings the vulnerability back fails your CI.
+  - It's optional, like any pull request.
+
+### A6. Reviewing and merging
+- Review the change like any other contribution. Only an approval by a person (not a bot) of the
+  **exact commit autosp created** counts as approval of the fix.
+- If you push your own commits to the branch, autosp can no longer vouch for the result: the merge
+  is recorded, but not as an autosp-verified fix.
+- Closing a pull request without merging is recorded as a rejection. Nothing else happens.
+
+### A7. The pilot review
+At the end of the pilot you get an **evidence pack**: one document across all your assessments
+with:
+- the fixes verified and merged, with how each was checked;
+- every finding that wasn't fixed, and the recorded reason;
+- findings that were suppressed, and why;
+- the status of our **false-closure audit**, where a person re-checks a sample of verified fixes to
+  catch any fix that was marked verified but doesn't actually close the issue. With fewer than 10
+  audited fixes, the pack gives counts only and doesn't state a rate;
+- the cost, and the limitations.
+
+It's evidence that can support a security review. It is not a compliance attestation.
+
+### A8. Data handling
+- **What reaches autosp:**
+  - the scanner reports you send;
+  - a disposable copy of each repository per job, which is deleted after the job. Git history is
+    never copied into the agents' workspaces.
+- **What reaches the AI model provider:** the finding text and the specific files the agents read,
+  not the whole repository.
+- **What goes back to GitHub:** the bot branch, the pull request and the check run.
+- **Offboarding:** uninstall the App, and we stop immediately. What we keep afterwards is being
+  confirmed with counsel. Our proposal is to keep only the tamper-evident audit trail (ids, hashes
+  and outcomes, no code). We'll confirm this before you sign.
+
+### A9. Contacts
+- Operational questions and incidents: *(to be filled in before the first partner)*
+- To report a suspected wrong fix, open an issue or email us with the PR link. It goes straight
+  into the false-closure audit.
+
+---
+
+## Part B: for the operator
+
+### B0. Environment (once per host)
+- Set these in the environment or in `.env`, which is git-ignored. Real environment variables win.
+  Never commit or log their values.
+  - `AUTOSP_DATABASE_URL`: an **operator role that bypasses RLS**, for `autosp tenant ...`. The
+    pipeline and the webhook service drop to the app role themselves.
+  - `AUTOSP_GITHUB_APP_ID`, `AUTOSP_GITHUB_PRIVATE_KEY_PATH`, `AUTOSP_GITHUB_WEBHOOK_SECRET` and
+    `AUTOSP_GITHUB_BOT_LOGIN`, all for autosp's own App.
+  - `MODEL_PROVIDER` and that provider's settings.
+- The App must be installable by other accounts ("Any account"). It can stay unlisted.
+- Run `python -m autosp doctor`: every line must be PASS before onboarding anyone. It reports
+  set/missing only and never prints values.
+- Docker must be running. Docker Desktop has stopped on its own in development, so check it before
+  each run.
+- The OSV database must be refreshed within 7 days: `bash scripts/update-osv-db.sh`.
+- The Semgrep image must be present: `bash scripts/setup-scanners.sh`.
+
+### B1. Tenant setup
+```
+python -m autosp tenant add --name "<partner name>"            # prints the new tenant id
+python -m autosp tenant map-installation --tenant <tenant id> --installation <number from A3>
+python -m autosp tenant list                                    # check: one installation per tenant
+```
+- Duplicates are refused (exit 6) and nothing changes: the same tenant name in any letter case, the
+  same id, or an installation already mapped. A mapping is never re-routed.
+- Both steps are written to the tenant's audit log.
+- Per-tenant policies go in `config/tenant_policies.toml` under `[tenant."<tenant id>"]`:
+  - `major_version_jumps = "allow"` (default) or `"review"`;
+  - `retention = "follow_up_pr"` (default) or `"off"`.
+  Unknown values are refused.
+
+### B2. Running an assessment
+- **Assessment id:** 1-64 characters (letters, digits, `.`, `_`, `-`), unique per run, e.g.
+  `acme-2026-10-20-1`. It names the jobs and branches.
+- **Code scanners** (SARIF):
+  ```
+  python -m autosp run --sarif results.sarif --repo <local checkout> --tenant <tenant id> \
+      --project <project> --assessment <id> --authorization <signed scope doc id> \
+      --cwes CWE-89,CWE-79,CWE-639 --github-repo <owner/repo>
+  ```
+- **Dependencies:** replace `--sarif results.sarif` with `--osv osv.json` and add `SCA` to
+  `--cwes`.
+- **GitHub access:** `run` mints a token scoped to that one repository from the App credentials
+  and the tenant's mapped installation. It refuses unless exactly one installation is mapped.
+  `AUTOSP_GITHUB_TOKEN`, if set, is used instead.
+- **Without `--github-repo`**, verified patches wait for manual review and no PR is opened.
+- **Defaults:** `--paths *` (authorized path globs) and `--max-cost-usd 25.0`.
+
+### B3. The webhook service
+- Run `python -m autosp serve` behind TLS (Task 036). It binds to 127.0.0.1:8080 by default.
+- The App's webhook URL is `https://<autosp host>/github/webhook`, with the events
+  `pull_request`, `pull_request_review` and `check_run`.
+- After a merge, the service completes the job and writes the report. In the background it then
+  runs the retention loop: re-running the test on the merge commit and opening the regression-test
+  PR, or recording why not.
+- It logs delivery id, event and outcome only.
+
+### B4. After merges
+```
+python -m autosp audit pending --tenant <tenant id>
+python -m autosp audit record --tenant <tenant id> --job <job id> --verdict confirmed --auditor <name>
+python -m autosp audit record --tenant <tenant id> --job <job id> --verdict false_closure \
+    --auditor <name> --notes "<what was found>" [--evidence <link or hash>]
+```
+- Verdicts can't be edited. To correct one, record a new verdict with
+  `--corrects <id> --notes "<reason>"`.
+- What the auditor checks is in docs/false-closure-audit.md.
+
+### B5. Pilot review
+```
+python -m autosp evidence-pack --tenant <tenant id> [--since YYYY-MM-DD] [--until YYYY-MM-DD]
+python -m autosp export --tenant <tenant id> --assessment <id> --out <dir>    # one assessment, full trail
+```
+- The pack goes to `artifacts/evidence/<tenant>-<date>.md` and `.json`.
+- Exit 4 means the audit chain is broken: stop, and don't send anything.
+
+### B6. Secret rotation
+- **Webhook secret:**
+  1. Generate a new one.
+  2. Set it in the App settings and in `AUTOSP_GITHUB_WEBHOOK_SECRET`.
+  3. Restart `serve`.
+
+  Deliveries signed with the old secret during the switch are rejected with 401 and recorded by
+  GitHub. Redeliver them from the App's "Advanced" page after the restart.
+- **App private key:**
+  1. Generate a new key in the App settings.
+  2. Replace the file at `AUTOSP_GITHUB_PRIVATE_KEY_PATH`, readable by the service user only.
+  3. Restart `serve`.
+  4. Run `doctor`.
+  5. Delete the old key in GitHub.
+
+  Installation tokens are short-lived, so nothing else needs revoking.
+
+### B7. Troubleshooting
+| Symptom | Likely cause | Check |
+|---|---|---|
+| Webhook 401 in GitHub's delivery log | secret mismatch | B6; `doctor` |
+| `webhook.unknown_pr` / "unknown installation" | installation not mapped | `autosp tenant list`; B1 |
+| `run` exits 2 on `--github-repo` | no App credentials, or not exactly one installation mapped | B0, B1 |
+| Sandbox errors or every gate inconclusive | Docker stopped | start Docker; `doctor` |
+| Dependency job NEEDS_HUMAN_REVIEW, osv re-scan "database missing or stale" | OSV DB not refreshed | `bash scripts/update-osv-db.sh` |
+| Model rate-limit errors | free-tier quota (development only) | wait, or use a paid key (D-038) |
+| CLOSED_INCONCLUSIVE, RED tier E1 | RED never produced a failing test | the RED tool log in the report or `red.completed` audit entry |
+| No regression-test PR after a merge | policy off, re-run failed on the merged code, or no App credentials | the report's "Regression test" section; `retention.*` audit entries |
+
+### B8. Offboarding
+1. Ask the partner to uninstall the App. autosp stops receiving events immediately.
+2. Generate a final evidence pack and an export per assessment, and send them.
+3. Data deletion: **pending counsel**. Don't delete or promise anything beyond A8 until confirmed.

@@ -1,6 +1,6 @@
 # Task 035: refreshed design-partner onboarding runbook
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: DONE (2026-10-15; one autosp-owned App, tenant-setup CLI; offboarding deletion with counsel).
 Window: design-partner pilot. Depends on: 019, 024, 032, 034, 036 (hosting decision).
 
 ## Why

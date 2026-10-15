@@ -3,6 +3,15 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 035 (2026-10-15): docs/onboarding-runbook.md (Part A for the partner, Part B for the
+  operator; replaces design-partner-setup.md). `autosp tenant add | map-installation | list`
+  (src/autosp/tenant_admin.py): needs an RLS-bypassing operator role, refuses duplicates (exit 6),
+  never re-routes an installation, audited. `run --github-repo` now mints a repo-scoped token from
+  the App credentials and the tenant's single mapped installation (AUTOSP_GITHUB_TOKEN still wins).
+  Open: offboarding data deletion (founder -> counsel); contacts in A9; hosting not deployed.
+- Task 037 (2026-10-15): RED's finish is deferred once when its own latest test run didn't fail
+  (or the test was never run); same step budget, tier still from the independent run. 10 free-tier
+  runs: 10/10 verified but the deferral never fired, so no effect measurable yet.
 - Task 034 (2026-10-15): `python -m autosp evidence-pack --tenant <uuid> [--since/--until]` ->
   artifacts/evidence/<tenant>-<date>.md/.json: scope (assessments, authorization basis, input
   hashes), headline numbers per class with denominators, verified fixes (PR, approver, tier, gates,
@@ -263,17 +272,17 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Founder decisions (2026-10-15, second round): order push.sh retry (done), RED revision (brief
-  first), Task 034, Task 035. Then NO new features: only reliability fixes and partner-readiness
+- Founder decisions (2026-10-15, second round): order push.sh retry, RED revision (037), Task
+  034, Task 035 (all done). Then NO new features: only reliability fixes and partner-readiness
   work until the founder brings a partner. 036 approved as the plan (one AWS VM + RDS) but nothing
   built or bought until a partner is close; re-check prices on AWS's own pages first. Stack: Python,
   then JS/TS; no language work until a partner needs it.
 
 ## Next
-- Retention loop (commit RED's reproduction test as a lasting regression test): brief pending
-  approval.
-- Open recommendation (not approved yet): when RED calls finish after a non-failing test run,
-  answer in code "the test does not fail yet" and let it continue (2026-10-15-sqli-gate2.md).
+- Feature freeze (founder, 2026-10-15): only reliability fixes and partner-readiness until a
+  partner. Partner-readiness gaps known now: retention loop and run-time token minting not yet
+  exercised against live GitHub; runbook A9 contacts; offboarding deletion (counsel); hosting
+  (036) deploy when a partner is close, prices re-checked on AWS pages first.
 - Backlog (approved, unscheduled): psycopg/SQLAlchemy SQL observation; re-run retained tests on
   later assessments. See docs/ROADMAP.md.
 

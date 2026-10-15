@@ -2,8 +2,9 @@
 
 The model provider is supplied as an import path to a factory `(stage: str) -> ModelClient`
 (`--model-factory package.module:function`), so no provider is hard-coded here (D-003). The
-database comes from AUTOSP_DATABASE_URL. GitHub delivery is optional (--github-repo plus
-AUTOSP_GITHUB_TOKEN holding a short-lived installation token).
+database comes from AUTOSP_DATABASE_URL. GitHub delivery is optional (--github-repo): with
+AUTOSP_GITHUB_TOKEN if set, otherwise a repo-scoped token minted from the App credentials for the
+installation mapped to the tenant (Task 035).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
 
-from autosp import doctor, envfile, evidence_pack, false_closure
+from autosp import doctor, envfile, evidence_pack, false_closure, tenant_admin
 from autosp.agents import providers
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
@@ -98,6 +99,15 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--artifacts", type=Path, default=Path("artifacts"))
     sub.add_parser("doctor", help="check configuration, database, GitHub App and model")
+    t = sub.add_parser("tenant", help="operator: add tenants, map GitHub App installations")
+    tsub = t.add_subparsers(dest="tenant_command", required=True)
+    ta = tsub.add_parser("add", help="create a tenant (refuses a duplicate id or name)")
+    ta.add_argument("--name", required=True)
+    ta.add_argument("--id", type=uuid.UUID, help="tenant id (default: a new random id)")
+    tm = tsub.add_parser("map-installation", help="route a GitHub App installation to a tenant")
+    tm.add_argument("--tenant", type=uuid.UUID, required=True)
+    tm.add_argument("--installation", type=int, required=True)
+    tsub.add_parser("list", help="tenants with their mapped installations")
     a = sub.add_parser("audit", help="false-closure audit: pending, record, summary")
     asub = a.add_subparsers(dest="audit_command", required=True)
     ap = asub.add_parser("pending", help="sampled verified fixes without a verdict")
@@ -117,6 +127,35 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--since", type=datetime.fromisoformat)
     c.add_argument("--out", type=Path, required=True)
     return p
+
+
+def _run_client(dsn: str, tenant: uuid.UUID, repo: str) -> GitHubClient | None:
+    """AUTOSP_GITHUB_TOKEN if set; else mint a token for the tenant's mapped installation."""
+    base = os.environ.get("AUTOSP_GITHUB_API", "https://api.github.com")
+    token = os.environ.get("AUTOSP_GITHUB_TOKEN")
+    if token:
+        return GitHubClient(base, token)
+    clients = _app_clients()
+    if clients is None:
+        print(
+            "--github-repo needs AUTOSP_GITHUB_TOKEN, or AUTOSP_GITHUB_APP_ID and "
+            "AUTOSP_GITHUB_PRIVATE_KEY_PATH with an installation mapped to the tenant",
+            file=sys.stderr,
+        )
+        return None
+    with tenant_session(dsn, tenant) as conn:
+        rows = conn.execute(
+            "SELECT installation_id FROM github_installations WHERE tenant_id = %s",
+            (str(tenant),),
+        ).fetchall()
+    if len(rows) != 1:
+        print(
+            f"--github-repo: tenant has {len(rows)} mapped installations (need exactly 1); "
+            "see `autosp tenant map-installation`",
+            file=sys.stderr,
+        )
+        return None
+    return clients(int(rows[0][0]), repo)
 
 
 def _app_clients() -> Callable[[int, str], GitHubClient] | None:
@@ -166,6 +205,24 @@ def _costs(args: argparse.Namespace, dsn: str) -> int:
     report = build_cost_report(dsn, args.tenant, args.since)
     csv_path, md_path = write_cost_report(report, args.out)
     print(f"wrote {csv_path} and {md_path}")
+    return 0
+
+
+def _tenant(args: argparse.Namespace, dsn: str) -> int:
+    try:
+        if args.tenant_command == "add":
+            tenant_id = tenant_admin.add_tenant(dsn, args.name, args.id)
+            print(f"tenant {tenant_id} created ({args.name.strip()})")
+        elif args.tenant_command == "map-installation":
+            tenant_admin.map_installation(dsn, args.tenant, args.installation)
+            print(f"installation {args.installation} mapped to tenant {args.tenant}")
+        else:
+            for row in tenant_admin.list_tenants(dsn):
+                installs = ", ".join(str(i) for i in row["installations"]) or "none"
+                print(f"{row['id']}  {row['name']}  installations: {installs}")
+    except tenant_admin.SetupRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 6
     return 0
 
 
@@ -237,17 +294,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _evidence_pack(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
+    if args.command == "tenant":
+        return _tenant(args, dsn)
     if args.command == "audit":
         return _audit(args, dsn)
     if args.command == "serve":
         return _serve(args, dsn)
     github = None
     if args.github_repo:
-        token = os.environ.get("AUTOSP_GITHUB_TOKEN")
-        if not token:
-            print("--github-repo needs AUTOSP_GITHUB_TOKEN", file=sys.stderr)
+        github = _run_client(dsn, args.tenant, args.github_repo)
+        if github is None:
             return 2
-        github = GitHubClient(os.environ.get("AUTOSP_GITHUB_API", "https://api.github.com"), token)
     try:
         cfg = PipelineConfig(
             tenant_id=args.tenant,
