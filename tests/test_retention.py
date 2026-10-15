@@ -286,6 +286,8 @@ def test_merge_opens_regression_test_pr(
 ) -> None:
     service = WebhookService(ctx["cfg"])
     merge_delivery = complete_fix(ctx, service)
+    skipped = audit(ctx, "retention.skipped", postgres_dsn)
+    assert skipped == [] and len(regression_prs(gh)) == 1, skipped
     (pr,) = regression_prs(gh)
     finding_id = ctx["finding"].finding_id
     assert pr["head"] == f"autosp/regression-test/a1/{finding_id}" and pr["base"] == "main"

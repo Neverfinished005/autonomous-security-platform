@@ -33,6 +33,7 @@ from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.unittest_output import UnitTestRun, parse_unittest
 from autosp.usage import SandboxUsage, UsageLog
+from autosp.verifier.rescan import readable_by_sandbox
 
 STAGE = "retention"
 REGRESSION_BRANCH_PREFIX = "autosp/regression-test/"
@@ -165,6 +166,9 @@ def rerun_on_tree(
     for rel, content in files.items():
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         (tree / rel).write_text(content, "utf-8")
+    # mkdtemp's 0700 would hide /workspace from the sandbox's non-root user on Linux (Docker
+    # Desktop does not enforce it); the mount stays read-only.
+    readable_by_sandbox(tree)
     spec = SandboxSpec(
         image=RETENTION_IMAGE,
         command=("python", "-m", "unittest", "discover", "-s", TEST_DIR, "-t", ".", "-v"),
