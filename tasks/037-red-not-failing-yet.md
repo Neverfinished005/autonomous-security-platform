@@ -8,7 +8,8 @@ Window: reliability, before a design partner. Depends on: 005, the RED tool log 
   ran it, saw `failures=0` (the test **passed** on the vulnerable code), and called `finish`.
 - Run 3 got the same first result, rewrote the test and reached E2.
 - So the model sometimes gives up one step too early, with steps still left in its budget. Both
-  baseline misses (2026-10-15) were E1 stops like this.
+  baseline misses (2026-10-15) were also E1 stops, but that was before the tool log, so whether
+  they stopped for this reason is unknown.
 
 ## Change (src/autosp/agents/red.py only)
 When RED calls `finish`, the code checks RED's own latest test run. The finish is deferred **once**

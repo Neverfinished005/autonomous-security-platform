@@ -1,6 +1,7 @@
 # Task 034: pilot evidence pack (one summary across a tenant's assessments)
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: DONE (2026-10-15; approved as recommended: summary + per-fix table in one file, all
+assessments by default, Markdown + JSON).
 Window: design-partner pilot. Depends on: 015, 018, 024, 028, 029, 032.
 
 ## Why

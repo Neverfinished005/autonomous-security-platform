@@ -16,10 +16,10 @@ import sys
 import threading
 import uuid
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from autosp import doctor, envfile, false_closure
+from autosp import doctor, envfile, evidence_pack, false_closure
 from autosp.agents import providers
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
@@ -88,6 +88,11 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--tenant", type=uuid.UUID, required=True)
     e.add_argument("--assessment", required=True)
     e.add_argument("--out", type=Path, required=True)
+    ev = sub.add_parser("evidence-pack", help="one evidence summary across a tenant's assessments")
+    ev.add_argument("--tenant", type=uuid.UUID, required=True)
+    ev.add_argument("--since", type=date.fromisoformat, help="YYYY-MM-DD (default: all)")
+    ev.add_argument("--until", type=date.fromisoformat, help="YYYY-MM-DD (default: now)")
+    ev.add_argument("--out", type=Path, default=Path("artifacts") / "evidence")
     sv = sub.add_parser("serve", help="run the GitHub webhook service")
     sv.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     sv.add_argument("--port", type=int, default=8080)
@@ -204,6 +209,15 @@ def _export(args: argparse.Namespace, dsn: str) -> int:
     return 0
 
 
+def _evidence_pack(args: argparse.Namespace, dsn: str) -> int:
+    result = evidence_pack.generate(dsn, args.tenant, args.out, args.since, args.until)
+    print(f"wrote {result.md_path} and {result.json_path} (sha256 {result.content_sha256})")
+    if not result.chain_ok:
+        print("AUDIT CHAIN BROKEN: see the evidence pack for details", file=sys.stderr)
+        return 4
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -219,6 +233,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     if args.command == "export":
         return _export(args, dsn)
+    if args.command == "evidence-pack":
+        return _evidence_pack(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
     if args.command == "audit":

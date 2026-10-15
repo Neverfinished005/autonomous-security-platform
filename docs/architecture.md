@@ -30,6 +30,9 @@ Source: blueprint Part C.5-C.11.
   human gate, audited; per-tenant `retention` policy; runs after the webhook reply).
 - **Evidence and reporting:**
   - Per-job reports and assessment export (`report.py`, `export.py`).
+  - Pilot evidence pack across a tenant's assessments (`evidence_pack.py`,
+    `python -m autosp evidence-pack`, Task 034); escalation reasons come from the
+    `finding.closed` audit entry (state + notes, recorded since Task 034).
   - Cost ledger and cost report (`cost.py`, `cost_report.py`; dev-model usage unpriced).
   - False-closure sampling and human verdicts (`false_closure.py`, Task 024).
 - **Not built yet:** a dashboard, DAST/Snyk OSS adapters, durable workflows,

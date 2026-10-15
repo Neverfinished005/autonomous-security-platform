@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 034 (2026-10-15): `python -m autosp evidence-pack --tenant <uuid> [--since/--until]` ->
+  artifacts/evidence/<tenant>-<date>.md/.json: scope (assessments, authorization basis, input
+  hashes), headline numbers per class with denominators, verified fixes (PR, approver, tier, gates,
+  Gate 2 rule, re-scan, retention, audit verdict), not-fixed jobs by fixed reason category with
+  recorded reasons and RED tool log, in-progress jobs, suppressed findings, false-closure status with
+  pending jobs, cost (dev model never $0), audit chain (broken -> first line, exit 4), generated
+  limitations. Generation audited with the content hash. The pipeline now records state + notes in
+  `finding.closed`, so reasons survive in the DB; older jobs show what the record still has.
 - push.sh CI watch (2026-10-15): moved to scripts/ci-watch.sh. A failed `gh run watch` (e.g. the
   HTTP 504 seen on 93340c0) is no longer read as RED: the run's status is re-read with retries and
   the watch resumes; GREEN only on `completed success`, an unreadable result exits 1 as UNKNOWN.

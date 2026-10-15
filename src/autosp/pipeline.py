@@ -195,7 +195,10 @@ def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSumm
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
         record_cost_entries(conn, cfg.tenant_id, ledger.entries)
     _add_provenance(run)
-    _persist(cfg, deps, run, "finding.closed", {"status": run.finding.status.value})
+    # Task 034: the state and notes (escalation reasons, RED tool log) go into the audit log too,
+    # so the evidence pack can explain every outcome from the database alone.
+    closed = {"status": run.finding.status.value, "state": run.job.state.value, "notes": run.notes}
+    _persist(cfg, deps, run, "finding.closed", closed)
     run.report_paths = write_report(
         report_data(run, summary, None, cfg.prices.dev_providers), cfg.artifact_dir / "reports"
     )
