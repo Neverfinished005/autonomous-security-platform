@@ -80,6 +80,12 @@ App packaging.
 Exit criteria (blueprint): enough cost data for measured pricing; deployed in design-partner environments
 with real verified fixes. Realistic: 10-30 measured findings; 100+ assessments (D-014) is post-launch.
 
+## Backlog (founder-approved 2026-10-15, not scheduled)
+- SQL observation for psycopg and SQLAlchemy in the SQLi Gate 2 query-shape rule (D-042 captures
+  `sqlite3` only; other drivers fall back to RED-assertion variants, stated as such).
+- Re-run retained regression tests (Task 032) on later assessments of the same repository, to detect
+  a fix that regressed and reopen the finding as a new job (needs a retained-tests registry).
+
 ## Post-launch
 Dashboard UI (Next.js), ZAP/DAST adapter, Snyk Open Source JSON adapter, SSO, durable workflow engine
 (Temporal/Hatchet), microVM isolation, AWS hosted deployment hardening, SOC 2 readiness, accredited

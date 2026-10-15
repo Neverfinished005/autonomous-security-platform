@@ -228,6 +228,7 @@ def report_data(
         "profile": v.profile if v else None,
         "upgrade": v.upgrade if v else None,
         "rescan": v.rescan if v else None,
+        "gate2_rule": v.gate2_rule if v else None,
         "pr_url": run.pr.url if run.pr else None,
         "approver": approver,
         "cost": cost_block(cost, run.usage.events, run_dev_providers),

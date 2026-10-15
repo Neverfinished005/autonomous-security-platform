@@ -25,7 +25,7 @@ from autosp.db import (
 )
 from autosp.github.client import GitHubClient
 from autosp.models import Finding, VerificationOutcome
-from autosp.report import rescan_lines, upgrade_warning
+from autosp.report import gate2_rule_lines, rescan_lines, upgrade_warning
 from autosp.state_machine import Job, State
 
 CHECK_NAME = "autosp verification"
@@ -82,6 +82,7 @@ def pr_body(
             *method,
             f"- Checks passed: {', '.join(passed) or 'none'}",
             f"- Checks not applicable: {', '.join(not_applicable) or 'none'}",
+            *gate2_rule_lines(record.get("gate2_rule")),
             *rescan_lines(record.get("rescan"), str(record.get("profile") or "tri-gate")),
             "",
             "Full record:",

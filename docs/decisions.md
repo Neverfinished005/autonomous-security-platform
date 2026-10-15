@@ -3,8 +3,9 @@
 Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in code or docs.
 
 Recent (2026-10-14/15): D-038 no paid model key for now; D-039 Gate 3 Semgrep re-scan; D-040 osv
-re-scan for dependency upgrades; D-040a one upgrade per package; D-041 XSS Gate 2 rule. Amendment
-chain for verification: D-012 -> D-012a (dependencies) -> D-039, D-040, D-040a, D-041.
+re-scan for dependency upgrades; D-040a one upgrade per package; D-041 XSS Gate 2 rule; D-042 SQLi
+Gate 2 rule. Amendment chain for verification: D-012 -> D-012a (dependencies) -> D-039, D-040,
+D-040a, D-041, D-042.
 
 ## OPEN
 - None.
@@ -113,3 +114,15 @@ chain for verification: D-012 -> D-012a (dependencies) -> D-039, D-040, D-040a, 
   the same attributes (no breaking out of a value), no javascript:/data:/vbscript: in a
   payload-controlled URL attribute, and no payload inside an on* handler or <script>/<style> text.
   No usable entry point -> n/a, NEEDS_HUMAN_REVIEW. SQLi and IDOR keep RED-assertion variants.
+- **D-042 SQLi Gate 2 rule (DECIDED 2026-10-15 with the Task 033 brief, amends D-012 for CWE-89).**
+  Gate 1 is unchanged. Gate 2 for CWE-89 judges query shape, not RED's assertions: a generated test
+  (verifier/sqli_oracle.py, `sqli-queryshape-v1`, version recorded per verification) re-runs RED's
+  test body in the sandbox with `sqlite3.connect` wrapped to record every statement and with RED's
+  assertions made inert, once with a harmless marker (after a warm-up run) and once per corpus
+  payload. A variant passes only if the same statement texts ran in the same order, no statement
+  raised a sqlite3 error, and the payload (raw or quote-doubled) is in no statement's SQL text; the
+  marker in the baseline's SQL text fails every variant. **No observable SQL** (no statement
+  captured, or the marker in no statement's parameters): founder chose option (a), fall back to
+  RED-assertion variants with `gate2_rule = "red-assertions (no observable SQL)"`, stated in the
+  verification record, the Gate 2 details, the PR body and the report. Only `sqlite3` is captured;
+  psycopg/SQLAlchemy capture is backlog.

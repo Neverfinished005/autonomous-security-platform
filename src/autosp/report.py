@@ -36,6 +36,19 @@ def upgrade_warning(upgrade: dict[str, Any] | None) -> str | None:
     )
 
 
+def gate2_rule_lines(rule: str | None) -> list[str]:
+    """Which rule judged the mutation check, and a prominent note when it fell back (D-042)."""
+    if not rule:
+        return []
+    if rule.startswith("red-assertions (no observable SQL"):
+        return [
+            "- Mutation check rule: RED's own assertions. **No SQL statement could be observed "
+            "for this code (the query-shape rule covers Python sqlite3 only), so gate2 used the "
+            "weaker check.**"
+        ]
+    return [f"- Mutation check rule: {rule}"]
+
+
 def render_markdown(data: dict[str, Any]) -> str:
     cost = data.get("cost") or {}
     warning = upgrade_warning(data.get("upgrade"))
@@ -49,6 +62,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         f"- RED test sha256: {data.get('red_test_sha256') or 'n/a'}",
         f"- Patch sha256: {data.get('patch_sha256') or 'n/a'}",
         f"- Verification outcome: {data.get('verification_outcome') or 'not reached'}",
+        *gate2_rule_lines(data.get("gate2_rule")),
         f"- Pull request: {data.get('pr_url') or 'not opened'}",
         f"- Approved by: {data.get('approver') or 'not approved'}",
         "",

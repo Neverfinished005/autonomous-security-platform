@@ -6,6 +6,8 @@ hash, never from BLUE), BLUE's patched files, and the Task 009 regression report
   Gate 1  exploit-defeat retest: RED's test still FAILS on the original and now PASSES on the patch.
   Gate 2  mutation re-probe: every payload in the code-owned corpus is substituted into RED's test;
           all variants must pass on the patch. No substitutable payload -> N/A (human review).
+          Judged by a code-owned rule where one exists: XSS markup structure (D-041), SQLi
+          query shape (D-042, falls back to RED's assertions when no SQL is observable).
   Gate 3  regression + diff audit: regression PASS, no deleted public functions, no unconditional
           early return/raise in changed functions, no string-built SQL reaching execute(); plus
           the Semgrep re-scan of original vs patched tree (rescan.py, D-039).
@@ -34,6 +36,7 @@ from autosp.state_machine import Job, State, TransitionError, transition
 from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tree
 from autosp.unittest_output import UnitTestRun, parse_unittest
 from autosp.usage import SandboxUsage, UsageLog
+from autosp.verifier import sqli_oracle
 from autosp.verifier.rescan import ScannerConfig
 from autosp.verifier.rescan import rescan as scanner_rescan
 from autosp.verifier.xss_oracle import ORACLE_VERSION, build_oracle_test
@@ -45,6 +48,7 @@ SCRATCH = "autosp_verify"
 CORPUS_DIR = Path(__file__).parent / "payloads"
 SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw"})
 _SQL_HINTS = ("'", '"', "--", " or ", " union ", ";")
+SQL_FALLBACK_RULE = "red-assertions (no observable SQL)"  # D-042 decision (a)
 # Fallback substitution hints when RED's test has no PAYLOAD constant (older SQLi tests only).
 CLASS_HINTS: dict[str, tuple[str, ...]] = {"CWE-89": _SQL_HINTS}
 
@@ -178,6 +182,25 @@ def mutate_test(source: str, payload: str, hints: tuple[str, ...] = _SQL_HINTS) 
     if sub.count == 0:
         return None
     return ast.unparse(ast.fix_missing_locations(new))
+
+
+def _red_assertion_variants(red_src: str, corpus: list[str], category: str) -> dict[str, str]:
+    """Today's Gate 2 input: RED's test with each corpus payload substituted."""
+    variants: dict[str, str] = {}
+    for i, payload in enumerate(corpus):
+        mutated = mutate_test(red_src, payload, CLASS_HINTS.get(category, ()))
+        if mutated is not None:
+            variants[f"test_mut_{i:03d}.py"] = mutated
+    return variants
+
+
+def _unobservable_reason(output: str) -> str | None:
+    """Why the SQLi rule skipped, from its skip messages; None if it never said."""
+    marker = sqli_oracle.UNOBSERVABLE + ": "
+    for line in output.splitlines():
+        if marker in line:
+            return line.split(marker, 1)[1].strip(" '\"")[:120]
+    return None
 
 
 # ---------- Gate 3 helpers: static diff audit ----------
@@ -382,11 +405,19 @@ def verify(
         if built is not None:
             variants["test_gate2_oracle.py"], expected = built
     elif red_src is not None:
-        for i, payload in enumerate(corpus):
-            mutated = mutate_test(red_src, payload, CLASS_HINTS.get(finding.category, ()))
-            if mutated is not None:
-                variants[f"test_mut_{i:03d}.py"] = mutated
+        variants = _red_assertion_variants(red_src, corpus, finding.category)
         expected = len(variants)
+        sql_base = mutate_test(red_src, sqli_oracle.MARK, CLASS_HINTS.get(finding.category, ()))
+        if finding.category == "CWE-89" and variants and sql_base is not None:
+            # D-042: SQLi variants are judged by query shape, not RED's assertions.
+            gate2_rule = sqli_oracle.ORACLE_VERSION
+            pairs = [
+                (p, m)
+                for p in corpus
+                if (m := mutate_test(red_src, p, CLASS_HINTS["CWE-89"])) is not None
+            ]
+            src, expected = sqli_oracle.build_oracle_test(sql_base, pairs)
+            variants = {"test_gate2_sqli.py": src}
     if red_src is None:
         gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, ["RED artifact missing"]))
     elif not corpus or not variants:
@@ -406,11 +437,28 @@ def verify(
         with job_workspace(prefix="autosp-g2-") as ws:
             build_patched_tree(original, patch, ws)
             run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id)
+        fallback: list[str] = []
+        if gate2_rule == sqli_oracle.ORACLE_VERSION and run.skipped:
+            reason = _unobservable_reason(run.output)
+            if reason is None or run.skipped != expected or run.failures or run.errors:
+                fallback = ["some variants skipped by the query-shape rule; cannot judge"]
+            else:  # D-042 (a): no observable SQL -> today's Gate 2, and the record says so
+                gate2_rule = SQL_FALLBACK_RULE
+                fallback = [f"query-shape rule not applicable: {reason}"]
+                variants = _red_assertion_variants(red_src, corpus, finding.category)
+                expected = len(variants)
+                with job_workspace(prefix="autosp-g2f-") as ws:
+                    build_patched_tree(original, patch, ws)
+                    run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id)
         detail = [
             f"variants={expected} ran={run.ran} failures={run.failures} errors={run.errors}",
             f"rule={gate2_rule}",
+            *fallback,
         ]
-        if run.timed_out or run.ran < expected or (gate2_rule != "red-assertions" and run.errors):
+        code_rule = not gate2_rule.startswith("red-assertions")
+        if fallback and gate2_rule == sqli_oracle.ORACLE_VERSION:
+            gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
+        elif run.timed_out or run.ran < expected or (code_rule and run.errors):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
         elif run.failures or run.errors:
             gates.append(GateResult("gate2", "fail", VO.NOT_FIXED, detail))

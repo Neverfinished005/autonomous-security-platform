@@ -13,7 +13,8 @@ Source: blueprint Part C.5-C.11.
 - **Verification:**
   - Regression runner (`testing.py`).
   - Tri-Gate verifier for SQLi, XSS and IDOR (`verifier/trigate.py`). XSS Gate 2 uses a
-    code-owned, context-aware rule (`verifier/xss_oracle.py`, D-041). Gate 3 adds a pinned
+    code-owned, context-aware rule (`verifier/xss_oracle.py`, D-041); SQLi Gate 2 a query-shape
+    rule (`verifier/sqli_oracle.py`, D-042). Gate 3 adds a pinned
     Semgrep re-scan (`verifier/rescan.py`, D-039).
   - Dependency-upgrade profile (`verifier/dependency.py`, D-012a) with an offline osv-scanner
     re-scan (`verifier/osv_rescan.py`, D-040/D-040a) and a one-version-per-package planner
@@ -65,6 +66,9 @@ A verified result only lets the merge gate present the patch to a human.
 ### Implemented today (src/autosp/verifier/trigate.py, Task 010, SQLi)
 - XSS (CWE-79) Gate 2 since Task 031 / D-041: a code-owned, context-aware rule
   (verifier/xss_oracle.py) instead of RED's assertions; see D-041.
+- SQLi (CWE-89) Gate 2 since Task 033 / D-042: query-shape invariance (verifier/sqli_oracle.py):
+  RED's test re-run with `sqlite3` statements recorded; the payload may only ever be a bound
+  parameter. No observable SQL -> RED-assertion variants, labelled as a fallback everywhere.
 - Gate 1: RED's test (loaded by artifact hash, integrity-checked) must still fail on the original
   and pass on the rebuilt patched tree; otherwise NOT_FIXED, or INCONCLUSIVE if it no longer reproduces.
 - Gate 2: each payload in verifier/payloads/cwe89.txt is substituted (via `ast`) into RED's SQL-ish

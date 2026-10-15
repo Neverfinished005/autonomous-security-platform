@@ -179,6 +179,7 @@ class WebhookService:
                 "profile": record.get("profile"),
                 "upgrade": record.get("upgrade"),
                 "rescan": record.get("rescan"),
+                "gate2_rule": record.get("gate2_rule"),
                 "pr_url": pr_url,
                 "approver": row[0] if row else None,
                 "cost": cost_block(summary, usage, self.cfg.prices.dev_providers),

@@ -1,6 +1,6 @@
 # Task 033: SQLi Gate 2 judged by a code-owned rule (query-shape invariance)
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: IN PROGRESS (approved 2026-10-15 with D-042; no-SQL fallback: option (a)).
 Window: reliability for the design-partner pilot. Depends on: 010, 027, 031.
 
 ## Why
