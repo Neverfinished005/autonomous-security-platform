@@ -26,6 +26,7 @@ class FakeGitHub:
     installation_token: str = "ghs_FAKE_SECRET_TOKEN"
     refs: set[str] = field(default_factory=set)  # created branches, like GitHub rejects repeats
     next_pr: int = 7
+    tarball: bytes = b""  # served for GET /repos/{repo}/tarball/{ref} (Task 032)
 
     def paths(self, method: str | None = None) -> list[str]:
         return [r.path for r in self.requests if method is None or r.method == method]
@@ -56,6 +57,16 @@ def _handler(state: FakeGitHub) -> type[BaseHTTPRequestHandler]:
             body = json.loads(raw) if raw else None
             state.requests.append(Recorded(method, self.path, dict(self.headers.items()), body))
             p = self.path
+            if method == "GET" and "/tarball/" in p:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-gzip")
+                self.send_header("Content-Length", str(len(state.tarball)))
+                self.end_headers()
+                self.wfile.write(state.tarball)
+                return
+            if method == "GET" and "/git/commits/" in p and not p.endswith("/base000"):
+                sha = p.rsplit("/", 1)[-1]
+                return self._reply(200, {"sha": sha, "tree": {"sha": "tree-" + sha[:7]}})
             routes: dict[tuple[str, str], Any] = {
                 ("GET", "/git/ref/heads/main"): {"object": {"sha": "base000"}},
                 ("GET", "/git/commits/base000"): {"sha": "base000", "tree": {"sha": "tree000"}},

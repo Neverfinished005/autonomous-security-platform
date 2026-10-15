@@ -46,3 +46,25 @@ class GitHubClient:
             detail = exc.read().decode(errors="replace").replace(self._token, "<redacted>")
             raise GitHubError(method, path, exc.code, detail) from None
         return json.loads(raw) if raw else None
+
+    def download(self, path: str, max_bytes: int) -> bytes:
+        """GET raw bytes (a tarball; GitHub redirects to codeload). Refuses oversized bodies."""
+        req = urllib.request.Request(
+            self._base + path,
+            method="GET",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {self._token}",
+                "X-GitHub-Api-Version": API_VERSION,
+                "User-Agent": "autosp",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:  # noqa: S310
+                raw: bytes = resp.read(max_bytes + 1)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace").replace(self._token, "<redacted>")
+            raise GitHubError("GET", path, exc.code, detail) from None
+        if len(raw) > max_bytes:
+            raise GitHubError("GET", path, 413, f"body larger than {max_bytes} bytes")
+        return raw

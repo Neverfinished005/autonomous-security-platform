@@ -77,6 +77,18 @@ def render_markdown(data: dict[str, Any]) -> str:
     if gates or data.get("rescan"):
         lines += ["", "## Scanner re-scan"]
         lines += rescan_lines(data.get("rescan"), str(data.get("profile") or "tri-gate"))
+    retention = data.get("retention")
+    if retention:
+        lines += ["", "## Regression test (retention loop)"]
+        status = retention.get("status")
+        if status == "opened":
+            lines.append(f"- Regression-test PR opened: {retention.get('pr_url')}")
+            if retention.get("test_path"):
+                lines.append(f"- Test: `{retention['test_path']}` (RED's original payload only)")
+        elif status == "off":
+            lines.append("- Not offered: tenant policy: retention = off.")
+        else:
+            lines.append(f"- No regression-test PR: {retention.get('reason')}")
     lines += ["", "## Cost to close"]
     if cost.get("dev_model"):
         lines.append("- **dev model, not for pricing**: model usage is recorded but not priced.")

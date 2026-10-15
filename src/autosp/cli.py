@@ -28,12 +28,14 @@ from autosp.cost_report import write_report as write_cost_report
 from autosp.db import tenant_session
 from autosp.export import export_assessment
 from autosp.false_closure import VERDICTS
+from autosp.github.app_auth import installation_token
 from autosp.github.client import GitHubClient
 from autosp.github.service import (
     WEBHOOK_PATH,
     ServiceConfig,
     WebhookService,
     make_server,
+    run_in_thread,
     run_until_stopped,
 )
 from autosp.pipeline import (
@@ -112,6 +114,22 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _app_clients() -> Callable[[int, str], GitHubClient] | None:
+    """Repo-scoped installation-token clients for the retention loop, or None without App creds."""
+    app_id = os.environ.get("AUTOSP_GITHUB_APP_ID", "")
+    key_path = os.environ.get("AUTOSP_GITHUB_PRIVATE_KEY_PATH", "")
+    if not app_id or not key_path or not Path(key_path).is_file():
+        return None
+    base = os.environ.get("AUTOSP_GITHUB_API", "https://api.github.com")
+
+    def client(installation: int, repo: str) -> GitHubClient:
+        pem = Path(key_path).read_text("utf-8")
+        token = installation_token(base, app_id, pem, installation, repo.split("/", 1)[-1])
+        return GitHubClient(base, token)
+
+    return client
+
+
 def _serve(args: argparse.Namespace, dsn: str, stop: threading.Event | None = None) -> int:
     secret = os.environ.get("AUTOSP_GITHUB_WEBHOOK_SECRET", "")
     bot = os.environ.get("AUTOSP_GITHUB_BOT_LOGIN", "")
@@ -120,7 +138,10 @@ def _serve(args: argparse.Namespace, dsn: str, stop: threading.Event | None = No
             "serve needs AUTOSP_GITHUB_WEBHOOK_SECRET and AUTOSP_GITHUB_BOT_LOGIN", file=sys.stderr
         )
         return 2
-    service = WebhookService(ServiceConfig(dsn, secret, bot, load_prices(), args.artifacts))
+    service = WebhookService(
+        ServiceConfig(dsn, secret, bot, load_prices(), args.artifacts, github=_app_clients()),
+        background=run_in_thread,  # retention runs after the webhook reply (Task 032)
+    )
     server = make_server(service, args.host, args.port)
     host, port = str(server.server_address[0]), int(server.server_address[1])
     print(f"listening on http://{host}:{port}{WEBHOOK_PATH} (Ctrl+C to stop)", flush=True)

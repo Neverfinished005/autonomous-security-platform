@@ -1,6 +1,6 @@
 # Task 032: retention loop (keep RED's reproduction test as a lasting regression test)
 
-Status: NOT STARTED (brief, awaiting approval).
+Status: DONE (2026-10-15; D-043: follow-up PR, default follow_up_pr, RED tests shipped as written).
 Window: last item of the approved hardening order. Depends on: 005, 010, 012, 019, 023, 024.
 
 ## Goal

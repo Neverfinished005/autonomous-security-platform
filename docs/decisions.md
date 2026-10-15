@@ -4,7 +4,7 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
 
 Recent (2026-10-14/15): D-038 no paid model key for now; D-039 Gate 3 Semgrep re-scan; D-040 osv
 re-scan for dependency upgrades; D-040a one upgrade per package; D-041 XSS Gate 2 rule; D-042 SQLi
-Gate 2 rule. Amendment chain for verification: D-012 -> D-012a (dependencies) -> D-039, D-040,
+Gate 2 rule; D-043 retention loop. Amendment chain for verification: D-012 -> D-012a (dependencies) -> D-039, D-040,
 D-040a, D-041, D-042.
 
 ## OPEN
@@ -53,7 +53,8 @@ D-040a, D-041, D-042.
   config, adding suppression markers, writing outside the workspace) discard the patch and escalate the
   job to a human instead of retrying. Added to the state machine and its exhaustive test.
 - **D-029 No test additions by BLUE in v1 (2026-10-12).** BLUE may not touch test paths at all; the
-  security regression test is RED's reproduction test, committed later via the retention loop.
+  security regression test is RED's reproduction test, committed later via the retention loop
+  (built 2026-10-15: D-043).
 - **D-030 TESTING -> ESCALATED (2026-10-12).** When regression fails and the remediation attempt
   budget is exhausted, the job escalates to a human instead of failing silently or retrying.
 - **D-031 CodeQL (2026-10-12).** autosp ingests CodeQL SARIF the customer produced; it never runs the
@@ -126,3 +127,15 @@ D-040a, D-041, D-042.
   RED-assertion variants with `gate2_rule = "red-assertions (no observable SQL)"`, stated in the
   verification record, the Gate 2 details, the PR body and the report. Only `sqlite3` is captured;
   psycopg/SQLAlchemy capture is backlog.
+- **D-043 Retention loop (DECIDED 2026-10-15 with the Task 032 brief; builds D-029's "later").**
+  After a fix job reaches COMPLETED, and if the tenant's `retention` policy is `follow_up_pr`
+  (default; `off` per tenant in config/tenant_policies.toml), autosp offers RED's test, loaded by
+  its content hash, as a regression test in a **separate follow-up PR**
+  (`autosp/regression-test/{assessment}/{finding}`, only `tests/autosp/test_<finding>.py` plus
+  `__init__.py`), after re-running it in the sandbox on GitHub's merge commit; it must pass there.
+  The fix PR, its approval binding (merge_approvals, exact patch hash) and the state machine are
+  unchanged; the job stays COMPLETED whatever happens. The follow-up PR gets a check run and the
+  same human gate: approvals and merges are recorded as audit entries (`retention.*`), autosp never
+  merges. RED's tests ship as written (founder decision 3); the header and PR body say the test
+  checks RED's original payload only. No PR -> an audited reason (policy off, hash mismatch, no
+  merge commit, re-run failed, no App credentials, error). No model calls.

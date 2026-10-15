@@ -2,8 +2,11 @@
 
 POST /github/webhook. Order of checks: signature (before any parsing) -> persistent replay guard ->
 installation -> tenant -> stored PR record -> job -> github.pr_flow.handle_event. On COMPLETED the
-finding is finalized from database state. Logs carry delivery id, event and outcome only - never
-tokens, secrets or payload bodies. stdlib http.server only (no web framework in v1).
+finding is finalized from database state, then the retention loop (Task 032) runs in the background
+(after the reply, so GitHub's 10 s timeout is never at risk). Regression-test PRs are routed to
+retention.handle_regression_event and never touch the fix job. Logs carry delivery id, event and
+outcome only - never tokens, secrets or payload bodies. stdlib http.server only (no web framework
+in v1).
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ import json
 import logging
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,15 +35,32 @@ from autosp.db import (
     record_cost_entries,
     record_delivery,
     save_finding,
+    save_pull_request,
     tenant_for_installation,
     tenant_session,
 )
 from autosp.false_closure import SamplingPolicy, decide, load_policy
 from autosp.false_closure import summary as audit_summary
+from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import PullRequestRecord, WebhookOutcome, handle_event
 from autosp.github.webhooks import WebhookRejected, verify_signature
 from autosp.models import FindingStatus
 from autosp.report import audit_status, cost_block, write_report
+from autosp.retention import (
+    RetentionRequest,
+    RetentionResult,
+    existing_regression_pr,
+    handle_regression_event,
+    is_regression_branch,
+    open_regression_pr,
+    prepare,
+    regression_branch,
+)
+from autosp.sandbox import SandboxResult, SandboxSpec
+from autosp.sandbox import run as sandbox_run
+from autosp.tenant_policy import DEFAULT_PATH as TENANT_POLICY_PATH
+from autosp.tenant_policy import load_tenant_policy
+from autosp.usage import UsageLog
 
 log = logging.getLogger("autosp.github.service")
 MAX_BODY_BYTES = 5 * 1024 * 1024
@@ -54,11 +75,27 @@ class ServiceConfig:
     prices: PriceTable
     artifact_dir: Path
     false_closure: SamplingPolicy = field(default_factory=load_policy)
+    # (installation id, "owner/repo") -> client with a repo-scoped installation token; None means
+    # no App credentials, so the retention loop records why it opened nothing.
+    github: Callable[[int, str], GitHubClient] | None = None
+    runner: Callable[[SandboxSpec], SandboxResult] = sandbox_run
+    tenant_policy_path: Path = TENANT_POLICY_PATH
+
+
+def run_inline(work: Callable[[], object]) -> None:
+    work()
+
+
+def run_in_thread(work: Callable[[], object]) -> None:
+    threading.Thread(target=work, daemon=True).start()
 
 
 class WebhookService:
-    def __init__(self, cfg: ServiceConfig) -> None:
+    def __init__(
+        self, cfg: ServiceConfig, background: Callable[[Callable[[], object]], None] = run_inline
+    ) -> None:
         self.cfg = cfg
+        self.background = background  # the server passes run_in_thread; tests run inline
 
     def _app_conn(self) -> psycopg.Connection:
         return psycopg.connect(self.cfg.dsn)
@@ -109,9 +146,6 @@ class WebhookService:
                 append_audit(conn, tenant, "webhook.unknown_pr", {"repo": repo, "number": number})
                 log.info("delivery=%s event=%s outcome=unknown_pr", delivery, event)
                 return 202, "ignored"
-            job = load_job(conn, pr_row["job_id"])
-            if job is None:
-                return 202, "ignored"
             record = PullRequestRecord(
                 repo=pr_row["repo"],
                 number=pr_row["number"],
@@ -121,6 +155,16 @@ class WebhookService:
                 patch_sha256=pr_row["patch_sha256"],
                 check_run_id=pr_row["check_run_id"],
             )
+            if is_regression_branch(record.branch):
+                retained = handle_regression_event(
+                    conn, tenant, record, pr_row["job_id"], event, payload,
+                    bot_login=self.cfg.bot_login,
+                )  # fmt: skip
+                log.info("delivery=%s event=%s outcome=%s", delivery, event, retained.value)
+                return 200, retained.value
+            job = load_job(conn, pr_row["job_id"])
+            if job is None:
+                return 202, "ignored"
             outcome = handle_event(
                 conn,
                 tenant,
@@ -132,12 +176,30 @@ class WebhookService:
                 bot_login=self.cfg.bot_login,
             )
         if outcome is WebhookOutcome.COMPLETED:
-            self.finalize(tenant, pr_row["job_id"], pr_row["finding_id"], record.url)
+            report = self.finalize(tenant, pr_row["job_id"], pr_row["finding_id"], record.url)
+            pr_payload = payload.get("pull_request") or {}
+            merge_sha = str(pr_payload.get("merge_commit_sha") or "")
+            base = str((pr_payload.get("base") or {}).get("ref") or "main")
+            self.background(
+                lambda: self.retain(
+                    tenant,
+                    installation,
+                    pr_row["finding_id"],
+                    record,
+                    merge_sha,
+                    base,
+                    report,
+                    job_id=pr_row["job_id"],
+                )  # fmt: skip
+            )
         log.info("delivery=%s event=%s outcome=%s", delivery, event, outcome.value)
         return 200, outcome.value
 
-    def finalize(self, tenant: uuid.UUID, job_id: str, finding_id: str, pr_url: str) -> None:
-        """Mark the finding verified, close its cost, write its report - all from DB state."""
+    def finalize(
+        self, tenant: uuid.UUID, job_id: str, finding_id: str, pr_url: str
+    ) -> dict[str, Any] | None:
+        """Mark the finding verified, close its cost, write its report - all from DB state.
+        Returns the report data, so the retention loop can add its outcome to the same report."""
         with tenant_session(self.cfg.dsn, tenant) as conn:
             finding = load_finding(conn, finding_id)
             job = load_job(conn, job_id)
@@ -148,7 +210,7 @@ class WebhookService:
                 (job_id,),
             ).fetchone()
         if finding is None or job is None:
-            return
+            return None
         finding.status = FindingStatus.VERIFIED
         ledger = CostLedger(self.cfg.prices)
         ledger.add_usage_log(usage)
@@ -162,33 +224,137 @@ class WebhookService:
             sampled = decide(conn, tenant, job_id, finding_id, self.cfg.false_closure)
             audited = audit_summary(conn, self.cfg.false_closure).audited
         record = json.loads(finding.verification_record or "{}")
-        write_report(
-            {
-                "job_id": job_id,
-                "finding_id": finding.finding_id,
-                "source_tool": finding.source_tool,
-                "category": finding.category,
-                "location": finding.location,
-                "final_state": job.state.value,
-                "finding_status": finding.status.value,
-                "evidence_tier": evidence_tier,
-                "red_test_sha256": record.get("red_test_sha256"),
-                "patch_sha256": record.get("patch_sha256"),
-                "verification_outcome": record.get("outcome"),
-                "gates": record.get("gates", []),
-                "profile": record.get("profile"),
-                "upgrade": record.get("upgrade"),
-                "rescan": record.get("rescan"),
-                "gate2_rule": record.get("gate2_rule"),
-                "pr_url": pr_url,
-                "approver": row[0] if row else None,
-                "cost": cost_block(summary, usage, self.cfg.prices.dev_providers),
-                "false_closure_audit": audit_status(sampled, audited),
-                "notes": [],
-                "generated_at": datetime.now(UTC).isoformat(),
-            },
-            self.cfg.artifact_dir / "reports",
+        data: dict[str, Any] = {
+            "job_id": job_id,
+            "finding_id": finding.finding_id,
+            "source_tool": finding.source_tool,
+            "category": finding.category,
+            "location": finding.location,
+            "final_state": job.state.value,
+            "finding_status": finding.status.value,
+            "evidence_tier": evidence_tier,
+            "red_test_sha256": record.get("red_test_sha256"),
+            "patch_sha256": record.get("patch_sha256"),
+            "verification_outcome": record.get("outcome"),
+            "gates": record.get("gates", []),
+            "profile": record.get("profile"),
+            "upgrade": record.get("upgrade"),
+            "rescan": record.get("rescan"),
+            "gate2_rule": record.get("gate2_rule"),
+            "pr_url": pr_url,
+            "approver": row[0] if row else None,
+            "cost": cost_block(summary, usage, self.cfg.prices.dev_providers),
+            "false_closure_audit": audit_status(sampled, audited),
+            "notes": [],
+            "generated_at": datetime.now(UTC).isoformat(),
+        }
+        write_report(data, self.cfg.artifact_dir / "reports")
+        return data
+
+    def retain(
+        self,
+        tenant: uuid.UUID,
+        installation: int,
+        finding_id: str,
+        fix_pr: PullRequestRecord,
+        merge_commit_sha: str,
+        base_branch: str,
+        report: dict[str, Any] | None,
+        *,
+        job_id: str,
+    ) -> RetentionResult:
+        """Task 032: offer RED's test as a regression test. Never raises; every outcome audited."""
+        try:
+            result = self._retain(
+                tenant, installation, finding_id, fix_pr, merge_commit_sha, base_branch, job_id
+            )
+        except Exception as exc:  # GitHub, tarball or sandbox failure: record it, never crash
+            result = RetentionResult("skipped", f"error while preparing: {type(exc).__name__}")
+            with tenant_session(self.cfg.dsn, tenant) as conn:
+                append_audit(
+                    conn, tenant, "retention.skipped", {"job_id": job_id, "reason": result.reason}
+                )
+        log.info("retention job=%s outcome=%s", job_id, result.status)
+        if report is not None:
+            report["retention"] = result.as_dict()
+            write_report(report, self.cfg.artifact_dir / "reports")
+        return result
+
+    def _retain(
+        self,
+        tenant: uuid.UUID,
+        installation: int,
+        finding_id: str,
+        fix_pr: PullRequestRecord,
+        merge_commit_sha: str,
+        base_branch: str,
+        job_id: str,
+    ) -> RetentionResult:
+        policy = load_tenant_policy(tenant, self.cfg.tenant_policy_path).retention
+        with tenant_session(self.cfg.dsn, tenant) as conn:
+            if policy == "off":
+                append_audit(conn, tenant, "retention.off", {"job_id": job_id})
+                return RetentionResult("off", "tenant policy: retention = off")
+            existing = existing_regression_pr(conn, job_id)
+            if existing is not None:
+                append_audit(conn, tenant, "retention.duplicate_ignored", {"job_id": job_id})
+                return RetentionResult("opened", "regression-test PR already opened", existing)
+            finding = load_finding(conn, finding_id)
+        record = json.loads((finding.verification_record if finding else None) or "{}")
+        req = RetentionRequest(
+            job_id=job_id,
+            finding_id=finding_id,
+            repo=fix_pr.repo,
+            base_branch=base_branch,
+            merge_commit_sha=merge_commit_sha,
+            fix_pr_url=fix_pr.url,
+            red_test_sha256=str(record.get("red_test_sha256") or ""),
+            patch_sha256=fix_pr.patch_sha256,
         )
+        if self.cfg.github is None:
+            reason = "no GitHub App credentials configured for the webhook service"
+            files = run = None
+        else:
+            client = self.cfg.github(installation, fix_pr.repo)
+            files, run, reason = prepare(
+                req, client, self.cfg.artifact_dir, self.cfg.runner, UsageLog()
+            )
+        if files is None or run is None:
+            with tenant_session(self.cfg.dsn, tenant) as conn:
+                append_audit(
+                    conn, tenant, "retention.skipped", {"job_id": job_id, "reason": reason}
+                )
+            return RetentionResult("skipped", reason)
+        pr = open_regression_pr(client, req, regression_branch(fix_pr.branch), files, run)
+        with tenant_session(self.cfg.dsn, tenant) as conn:
+            save_pull_request(
+                conn,
+                tenant,
+                repo=pr.repo,
+                number=pr.number,
+                job_id=job_id,
+                finding_id=finding_id,
+                url=pr.url,
+                branch=pr.branch,
+                head_sha=pr.head_sha,
+                patch_sha256=pr.patch_sha256,
+                check_run_id=pr.check_run_id,
+            )
+            append_audit(
+                conn,
+                tenant,
+                "retention.opened",
+                {
+                    "job_id": job_id,
+                    "pr": pr.number,
+                    "branch": pr.branch,
+                    "test_sha256": pr.patch_sha256,
+                    "merge_commit": merge_commit_sha,
+                    "rerun": f"ran={run.ran} failures={run.failures} errors={run.errors}",
+                },
+            )
+        path = sorted(p for p in files if not p.endswith("__init__.py"))[0]
+        return RetentionResult("opened", reason, pr.url, path, pr.patch_sha256)
 
 
 def make_server(

@@ -1,9 +1,13 @@
-# Per-tenant policies (Task 030). No database migration: a file read at run time.
+# Per-tenant policies (Tasks 030, 032). No database migration: a file read at run time.
 # major_version_jumps: "allow" (default) opens the PR with a prominent "major version jump" warning;
 # "review" sends any major-version jump to NEEDS_HUMAN_REVIEW with no PR. D-012a still applies either
 # way: if no test exercises the package, the job escalates.
+# retention (Task 032): "follow_up_pr" (default) offers RED's verified reproduction test back as a
+# regression test in a second PR after a fix is merged (same human merge gate); "off" never does.
 [default]
 major_version_jumps = "allow"
+retention = "follow_up_pr"
 
 # [tenant."<tenant uuid>"]
 # major_version_jumps = "review"
+# retention = "off"

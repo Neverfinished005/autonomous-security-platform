@@ -25,11 +25,14 @@ Source: blueprint Part C.5-C.11.
 - **Storage and audit:** PostgreSQL with RLS and a hash-chained audit log (`db/`, migrations
   0001-0005).
 - **Delivery:** GitHub App PR flow and webhook service (`github/`).
+- **Retention loop** (`retention.py`, Task 032, D-043): after a merged fix, RED's hash-checked test
+  is re-run on the merge commit in the sandbox and offered in a follow-up regression-test PR (same
+  human gate, audited; per-tenant `retention` policy; runs after the webhook reply).
 - **Evidence and reporting:**
   - Per-job reports and assessment export (`report.py`, `export.py`).
   - Cost ledger and cost report (`cost.py`, `cost_report.py`; dev-model usage unpriced).
   - False-closure sampling and human verdicts (`false_closure.py`, Task 024).
-- **Not built yet:** the retention loop, a dashboard, DAST/Snyk OSS adapters, durable workflows,
+- **Not built yet:** a dashboard, DAST/Snyk OSS adapters, durable workflows,
   hosted deployment (see ROADMAP "Post-launch").
 
 ## Three planes (logical from day one; first release = modular monolith + worker processes)

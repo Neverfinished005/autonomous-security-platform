@@ -3,6 +3,15 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 032 (2026-10-15): retention loop (D-043, src/autosp/retention.py). After a merged fix the
+  webhook service (in the background, after replying) loads RED's test by hash, re-runs it in the
+  sandbox on GitHub's merge commit (tarball, safe extraction), and opens a follow-up PR
+  `autosp/regression-test/{assessment}/{finding}` with only `tests/autosp/test_<finding>.py` (+
+  `__init__.py`), check run, header and body saying it checks RED's original payload only. Per-tenant
+  `retention` policy (default follow_up_pr). Regression PR approvals/merges audited (`retention.*`),
+  never touching the fix job or merge_approvals; autosp never merges. Every no-PR case audited and in
+  the report. No migration, no model calls. `serve` builds installation-token clients from
+  AUTOSP_GITHUB_APP_ID / AUTOSP_GITHUB_PRIVATE_KEY_PATH. Not yet exercised against live GitHub.
 - Task 033 (2026-10-15): SQLi Gate 2 judged by query shape (D-042, verifier/sqli_oracle.py,
   `sqli-queryshape-v1`): RED's test re-run with sqlite3 statements recorded and its assertions
   inert; the payload may only be a bound parameter. No observable SQL -> RED-assertion variants,
@@ -239,9 +248,9 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Approved order (2026-10-15): RED tool log (done), Task 033 (done), Task 032
-  (retention loop), then briefs for the pilot evidence pack and the onboarding runbook; hosting
-  options and stack estimate briefs alongside.
+- Approved order (2026-10-15): RED tool log, Task 033, Task 032 (all done); briefs 034 (pilot
+  evidence pack), 035 (onboarding runbook), 036 (hosting options) and docs/stack-estimate.md written,
+  awaiting the founder.
 
 ## Next
 - Retention loop (commit RED's reproduction test as a lasting regression test): brief pending
