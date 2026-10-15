@@ -163,7 +163,8 @@ def regression_prs(gh: FakeGitHub) -> list[Any]:
 
 def job_state(ctx: dict[str, Any], dsn: str) -> str:
     with tenant_session(dsn, ctx["tenant"]) as conn:
-        row = conn.execute("SELECT state FROM jobs WHERE job_id = %s", (ctx["job"].job_id,)).fetchone()
+        query = "SELECT state FROM jobs WHERE job_id = %s"
+        row = conn.execute(query, (ctx["job"].job_id,)).fetchone()
     return str(row[0]) if row else ""
 
 
