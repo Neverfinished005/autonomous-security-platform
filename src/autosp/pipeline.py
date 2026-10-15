@@ -356,12 +356,14 @@ def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> Findi
     rejected = list(run.red.rejected_tool_calls)
     if rejected:  # Task 031: keep the reasons the code-side checks gave, for diagnosis
         run.notes.append("RED tool calls rejected by code-side checks: " + "; ".join(rejected))
+    tool_log = list(run.red.tool_log)  # names and outcomes only, never file contents
+    run.notes.append("RED tool log: " + "; ".join(tool_log))
     _persist(
         cfg,
         deps,
         run,
         "red.completed",
-        {"evidence_tier": tier.value, "rejected_tool_calls": rejected},
+        {"evidence_tier": tier.value, "rejected_tool_calls": rejected, "tool_log": tool_log},
     )
     if tier is not EvidenceTier.E2:
         transition(job, State.CLOSED_INCONCLUSIVE)

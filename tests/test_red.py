@@ -201,3 +201,41 @@ def test_bogus_tests_are_e0_not_confirmed(tmp_path: Path, source: str) -> None:
     f, result, _, _ = go(tmp_path, script_for(source))
     assert result.report.evidence_tier is EvidenceTier.E0, result.report.observed_result
     assert f.status is FindingStatus.SUSPECTED
+
+
+def test_tool_log_has_names_and_outcomes_only(tmp_path: Path) -> None:
+    runner, _ = fake_runner()
+    script = [ToolCall("shell", {"cmd": "id"}), ToolCall("read_file", {"path": "../x"})]
+    _, result, _, _ = go(tmp_path, script + script_for(REPRO_TEST, "string-built SQL"), runner)
+    assert result.tool_log == [
+        "shell: rejected (not in allowlist)",
+        "read_file: rejected (outside workspace or not a file)",
+        "read_file: ok",
+        "write_test: ok",
+        "run_tests: ran=1 failures=1 errors=0",
+        "finish: ok",
+        "independent run: ran=1 failures=1 errors=0; imports target: yes",
+        "tier: E2",
+    ]
+    logged = "\n".join(result.tool_log)
+    assert "import" not in logged.replace("imports target", "")  # no test source
+    assert "def " not in logged and "SELECT" not in logged  # no file contents
+    assert "../x" not in logged and "id" not in logged.split()  # no arguments
+
+
+def test_tool_log_says_when_red_hit_the_step_limit(tmp_path: Path) -> None:
+    runner, _ = fake_runner()
+    script = [ToolCall("read_file", {"path": "app/db.py"})] * 8
+    _, result, _, _ = go(tmp_path, script, runner)
+    assert result.tool_log[-3:] == [
+        "stopped: step limit (8) reached without finish",
+        "independent run: none (no test written)",
+        "tier: E0",
+    ]
+
+
+def test_tool_log_bounds_model_supplied_tool_names(tmp_path: Path) -> None:
+    runner, _ = fake_runner()
+    _, result, _, _ = go(tmp_path, [ToolCall("x\n<b>" + "y" * 200, {})], runner)
+    first = result.tool_log[0]
+    assert first.startswith("x??b?yyy") and "\n" not in first and len(first) < 80

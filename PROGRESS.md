@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- RED tool log (2026-10-15): each RED step recorded as `tool: outcome` (rejected and why, test-run
+  counts), plus how the run ended (step limit, independent run, tier). Names and outcomes only, never
+  arguments or file contents. Stored in the `red.completed` audit entry and as a report note, so an
+  E1 stop can be told apart: model gave up vs test didn't fail vs test errored.
 - Reliability baseline (2026-10-15, free tier, dev model): 14/16 verified (SQLi 4/5, XSS 4/5, IDOR
   5/5, dependency 1/1 with all 4 advisories at 83.0.0); both misses RED E1 (closed inconclusive, no
   patch). docs/reliability/2026-10-15-baseline.md. Push speed-up: verify once per push (~28 -> ~16
@@ -229,8 +233,9 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Doc refresh (this commit), then a new free-tier baseline across all four classes (SQLi, XSS, IDOR
-  x5; dependency x1 with the 030 planner), then the retention-loop brief.
+- Approved order (2026-10-15): RED tool log (done), Task 033 (SQLi Gate 2 rule, D-042), Task 032
+  (retention loop), then briefs for the pilot evidence pack and the onboarding runbook; hosting
+  options and stack estimate briefs alongside.
 
 ## Next
 - Retention loop (commit RED's reproduction test as a lasting regression test): brief pending

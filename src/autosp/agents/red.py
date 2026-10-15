@@ -75,7 +75,15 @@ class RedReport:
 class RedRun:
     report: RedReport
     rejected_tool_calls: list[str] = field(default_factory=list)
+    # One "tool: outcome" line per step, then how the run ended. Tool names and outcomes only:
+    # never arguments or file contents (the log goes into the audit entry and the report).
     tool_log: list[str] = field(default_factory=list)
+
+
+def _log_name(name: str) -> str:
+    """A model-supplied tool name, made safe to log (printable, bounded)."""
+    cleaned = "".join(c if c.isalnum() or c in "_-." else "?" for c in name[:40])
+    return cleaned or "?"
 
 
 def _target_path(finding: Finding) -> str:
@@ -205,12 +213,13 @@ def reproduce(
                 )
             )
             call: ToolCall = response.tool_call
-            run.tool_log.append(call.name)
             if call.name not in RED_TOOLS:
+                run.tool_log.append(f"{_log_name(call.name)}: rejected (not in allowlist)")
                 run.rejected_tool_calls.append(f"{call.name}: not in allowlist")
                 messages.append(Message("tool", f"rejected: tool {call.name!r} is not allowed"))
                 continue
             if call.name == "finish":
+                run.tool_log.append("finish: ok")
                 finish_args = call.args
                 break
             if call.name == "read_file":
@@ -218,26 +227,33 @@ def reproduce(
                 path = _inside(ws, rel)
                 if path is None or not path.is_file():
                     run.rejected_tool_calls.append(f"read_file: {rel!r} outside workspace")
+                    run.tool_log.append("read_file: rejected (outside workspace or not a file)")
                     messages.append(Message("tool", "rejected: path outside workspace"))
                     continue
                 text = path.read_bytes()[:MAX_READ_BYTES].decode(errors="replace")
+                run.tool_log.append("read_file: ok")
                 messages.append(Message("tool", untrusted_block(f"repo:{rel}", text)))
             elif call.name == "write_test":
                 name = str(call.args.get("filename", ""))
                 if not _TEST_NAME.match(name):
                     run.rejected_tool_calls.append(f"write_test: bad filename {name!r}")
+                    run.tool_log.append("write_test: rejected (bad filename)")
                     messages.append(Message("tool", "rejected: filename must match test_*.py"))
                     continue
                 (ws / SCRATCH / name).write_text(str(call.args.get("content", "")), "utf-8")
                 test_name = name
+                run.tool_log.append("write_test: ok")
                 messages.append(Message("tool", f"wrote {SCRATCH}/{name}"))
             elif call.name == "run_tests":
                 tr = _run_tests(ws, runner, usage, job_id, finding.finding_id)
                 summary = f"ran={tr.ran} failures={tr.failures} errors={tr.errors}"
+                run.tool_log.append(f"run_tests: {summary}")
                 messages.append(
                     Message("tool", summary + "\n" + untrusted_block("tests", tr.output))
                 )
 
+        if run.tool_log[-1:] != ["finish: ok"]:
+            run.tool_log.append(f"stopped: step limit ({max_steps}) reached without finish")
         report.hypothesis = str(finish_args.get("hypothesis", ""))
         report.prerequisites = str(finish_args.get("prerequisites", ""))
         report.expected_result = str(finish_args.get("expected_result", ""))
@@ -256,13 +272,21 @@ def reproduce(
             report.evidence_refs.append(_store_artifact(artifact_dir, source.encode()))
             report.evidence_refs.append(_store_artifact(artifact_dir, final.output.encode()))
             imports_target = _imports_module(source, _module_name(target))
+            run.tool_log.append(
+                f"independent run: {report.observed_result}; "
+                f"imports target: {'yes' if imports_target else 'no'}"
+            )
             if final.ran >= 1 and final.failures >= 1 and final.errors == 0 and imports_target:
                 report.evidence_tier = EvidenceTier.E2
             elif not imports_target:
                 report.observed_result += "; test does not import the target module"
 
+        else:
+            run.tool_log.append("independent run: none (no test written)")
+
         if report.evidence_tier is not EvidenceTier.E2 and report.hypothesis.strip():
             report.evidence_tier = EvidenceTier.E1
+        run.tool_log.append(f"tier: {report.evidence_tier.value}")
 
     report.cleanup_status = "workspace deleted"
     if report.evidence_tier is EvidenceTier.E2:
