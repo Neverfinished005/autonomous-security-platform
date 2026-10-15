@@ -44,12 +44,12 @@ def test_duplicates_are_refused_and_change_nothing(  # type: ignore[no-untyped-d
     cli, postgres_dsn: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     a, b = uuid.uuid4(), uuid.uuid4()
-    name = f"Dup {a.hex[:6]}"
+    name, other = f"Dup {a.hex[:6]}", f"Other {b.hex[:6]}"  # unique: the test DB persists
     installation = int(uuid.uuid4().int % 10**9) + 1
     assert cli("add", "--name", name, "--id", str(a)) == 0
     assert cli("add", "--name", name.upper(), "--id", str(b)) == 6  # same name, any case
-    assert cli("add", "--name", "Other", "--id", str(a)) == 6  # same id
-    assert cli("add", "--name", "Other", "--id", str(b)) == 0
+    assert cli("add", "--name", other, "--id", str(a)) == 6  # same id
+    assert cli("add", "--name", other, "--id", str(b)) == 0
     assert cli("map-installation", "--tenant", str(a), "--installation", str(installation)) == 0
     assert cli("map-installation", "--tenant", str(b), "--installation", str(installation)) == 6
     assert "already mapped to another tenant" in capsys.readouterr().err
