@@ -1,6 +1,6 @@
 # Task 033: SQLi Gate 2 judged by a code-owned rule (query-shape invariance)
 
-Status: IN PROGRESS (approved 2026-10-15 with D-042; no-SQL fallback: option (a)).
+Status: DONE (2026-10-15; D-042, no-SQL fallback option (a); before/after in docs/reliability/2026-10-15-sqli-gate2.md).
 Window: reliability for the design-partner pilot. Depends on: 010, 027, 031.
 
 ## Why

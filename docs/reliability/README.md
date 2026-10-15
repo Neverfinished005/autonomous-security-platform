@@ -8,3 +8,4 @@ local under artifacts/evidence/ (not committed).
 |---|---|---|
 | 2026-10-14 (+ follow-up 2026-10-15) | [2026-10-14-free-tier.md](2026-10-14-free-tier.md) | Task 027: XSS, IDOR, dependency upgrade; follow-up: XSS after Task 031 |
 | 2026-10-15 | [2026-10-15-baseline.md](2026-10-15-baseline.md) | Baseline across SQLi, XSS, IDOR (x5) and dependency (x1) after Tasks 023-031: 14/16 verified |
+| 2026-10-15 | [2026-10-15-sqli-gate2.md](2026-10-15-sqli-gate2.md) | Task 033: SQLi Gate 2 query-shape rule before/after, 4/5 both ways, no disagreement; RED tool log explains the E1 miss |

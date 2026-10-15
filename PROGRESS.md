@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 033 (2026-10-15): SQLi Gate 2 judged by query shape (D-042, verifier/sqli_oracle.py,
+  `sqli-queryshape-v1`): RED's test re-run with sqlite3 statements recorded and its assertions
+  inert; the payload may only be a bound parameter. No observable SQL -> RED-assertion variants,
+  labelled `red-assertions (no observable SQL)` in record, PR body and report. Free-tier before/after
+  (5 runs): 4/5 verified under both rules, no disagreement either way; run 5's E1 explained by the
+  new RED tool log (test passed on vulnerable code, RED gave up). docs/reliability/2026-10-15-sqli-gate2.md.
 - RED tool log (2026-10-15): each RED step recorded as `tool: outcome` (rejected and why, test-run
   counts), plus how the run ended (step limit, independent run, tier). Names and outcomes only, never
   arguments or file contents. Stored in the `red.completed` audit entry and as a report note, so an
@@ -233,15 +239,17 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Approved order (2026-10-15): RED tool log (done), Task 033 (SQLi Gate 2 rule, D-042), Task 032
+- Approved order (2026-10-15): RED tool log (done), Task 033 (done), Task 032
   (retention loop), then briefs for the pilot evidence pack and the onboarding runbook; hosting
   options and stack estimate briefs alongside.
 
 ## Next
 - Retention loop (commit RED's reproduction test as a lasting regression test): brief pending
   approval.
-- Open recommendations from the reliability runs: a code-owned Gate 2 rule for SQLi too (only XSS
-  has one); keep watching IDOR's RED E1 cases now that rejected-call reasons are recorded.
+- Open recommendation (not approved yet): when RED calls finish after a non-failing test run,
+  answer in code "the test does not fail yet" and let it continue (2026-10-15-sqli-gate2.md).
+- Backlog (approved, unscheduled): psycopg/SQLAlchemy SQL observation; re-run retained tests on
+  later assessments. See docs/ROADMAP.md.
 
 ## Dev environment
 - Dev Postgres: container autosp-dev-postgres (127.0.0.1:5434, volume autosp-dev-pgdata), migrations
