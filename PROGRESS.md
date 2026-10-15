@@ -12,6 +12,8 @@ Resume from: AGENTS.md, then this file.
   never touching the fix job or merge_approvals; autosp never merges. Every no-PR case audited and in
   the report. No migration, no model calls. `serve` builds installation-token clients from
   AUTOSP_GITHUB_APP_ID / AUTOSP_GITHUB_PRIVATE_KEY_PATH. Not yet exercised against live GitHub.
+  CI went red on c1c7ffe (Linux enforces bind-mount ownership; the re-run workspace was 0700, same
+  trap as 025; local Docker Desktop passed). Fixed in 21864eb.
 - Task 033 (2026-10-15): SQLi Gate 2 judged by query shape (D-042, verifier/sqli_oracle.py,
   `sqli-queryshape-v1`): RED's test re-run with sqlite3 statements recorded and its assertions
   inert; the payload may only be a bound parameter. No observable SQL -> RED-assertion variants,
