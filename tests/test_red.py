@@ -239,3 +239,106 @@ def test_tool_log_bounds_model_supplied_tool_names(tmp_path: Path) -> None:
     _, result, _, _ = go(tmp_path, [ToolCall("x\n<b>" + "y" * 200, {})], runner)
     first = result.tool_log[0]
     assert first.startswith("x??b?yyy") and "\n" not in first and len(first) < 80
+
+
+# ---------- Task 037: "your test does not fail yet" ----------
+
+PASSED_RUN = "Ran 1 test\n\nOK\n"
+FAILED_RUN = "Ran 1 test\n\nFAILED (failures=1)\n"
+
+
+def scripted_runner(outputs: list[str]) -> tuple[Runner, list[SandboxSpec]]:
+    """Each sandbox run returns the next scripted unittest summary (the last one repeats)."""
+    calls: list[SandboxSpec] = []
+
+    def runner(spec: SandboxSpec) -> SandboxResult:
+        calls.append(spec)
+        out = outputs[min(len(calls), len(outputs)) - 1]
+        return SandboxResult(0 if out.endswith("OK\n") else 1, "", out, False, 0.5, "fake")
+
+    return runner, calls
+
+
+def deferral_messages(client: FakeModelClient) -> list[str]:
+    return [
+        m.content
+        for m in client.requests[-1].messages
+        if m.role == "tool" and m.content.startswith("not finished")
+    ]
+
+
+def test_non_failing_test_is_deferred_then_revised_to_e2(tmp_path: Path) -> None:
+    runner, _ = scripted_runner([PASSED_RUN, FAILED_RUN, FAILED_RUN])  # RED, RED, independent
+    script = [
+        ToolCall("write_test", {"filename": "test_repro.py", "content": PASSING_TEST}),
+        ToolCall("run_tests", {}),
+        ToolCall("finish", {"hypothesis": "h"}),
+        ToolCall("write_test", {"filename": "test_repro.py", "content": REPRO_TEST}),
+        ToolCall("run_tests", {}),
+        ToolCall("finish", {"hypothesis": "string-built SQL", "confidence": 0.9}),
+    ]
+    _, result, client, _ = go(tmp_path, script, runner)
+    assert result.report.evidence_tier is EvidenceTier.E2
+    assert result.tool_log.count("finish: deferred (test does not fail yet)") == 1
+    assert result.tool_log.count("finish: ok") == 1
+    assert len(deferral_messages(client)) == 1
+    assert "ran=1 failures=0 errors=0" in deferral_messages(client)[0]
+    assert result.report.hypothesis == "string-built SQL"
+
+
+def test_second_finish_is_accepted_exactly_as_today(tmp_path: Path) -> None:
+    runner, _ = scripted_runner([PASSED_RUN])
+    script = [
+        ToolCall("write_test", {"filename": "test_repro.py", "content": PASSING_TEST}),
+        ToolCall("run_tests", {}),
+        ToolCall("finish", {"hypothesis": "h"}),
+        ToolCall("finish", {"hypothesis": "h"}),
+    ]
+    _, result, client, _ = go(tmp_path, script, runner)
+    assert result.report.evidence_tier is EvidenceTier.E1
+    assert len(deferral_messages(client)) == 1 and len(client.requests) == 4
+
+
+def test_unrun_test_is_deferred_once(tmp_path: Path) -> None:
+    runner, _ = scripted_runner([FAILED_RUN])
+    script = [
+        ToolCall("write_test", {"filename": "test_repro.py", "content": REPRO_TEST}),
+        ToolCall("finish", {"hypothesis": "h"}),
+        ToolCall("run_tests", {}),
+        ToolCall("finish", {"hypothesis": "h"}),
+    ]
+    _, result, client, _ = go(tmp_path, script, runner)
+    (msg,) = deferral_messages(client)
+    assert "has not been run since it was written" in msg
+    assert result.report.evidence_tier is EvidenceTier.E2
+
+
+def test_no_test_finishes_immediately(tmp_path: Path) -> None:
+    runner, _ = scripted_runner([FAILED_RUN])
+    _, result, client, _ = go(tmp_path, [ToolCall("finish", {"hypothesis": "h"})], runner)
+    assert deferral_messages(client) == [] and len(client.requests) == 1
+    assert result.report.evidence_tier is EvidenceTier.E1
+
+
+def test_deferral_never_adds_steps_and_keeps_the_hypothesis(tmp_path: Path) -> None:
+    runner, _ = scripted_runner([PASSED_RUN])
+    filler = [ToolCall("read_file", {"path": "app/db.py"})] * 4
+    script = [
+        ToolCall("write_test", {"filename": "test_repro.py", "content": PASSING_TEST}),
+        ToolCall("run_tests", {}),
+        *filler,
+        ToolCall("read_file", {"path": "app/db.py"}),
+        ToolCall("finish", {"hypothesis": "kept"}),  # step 8 of 8: deferred, budget then ends
+    ]
+    _, result, client, _ = go(tmp_path, script, runner)
+    assert len(client.requests) == 8  # max_steps unchanged
+    assert result.tool_log[-4] == "finish: deferred (test does not fail yet)"
+    assert result.report.hypothesis == "kept" and result.report.evidence_tier is EvidenceTier.E1
+
+
+def test_tier_still_comes_from_the_independent_run(tmp_path: Path) -> None:
+    # RED's own run fails (so no deferral), but the independent final run passes: not E2.
+    runner, _ = scripted_runner([FAILED_RUN, PASSED_RUN])
+    _, result, client, _ = go(tmp_path, script_for(REPRO_TEST, "h"), runner)
+    assert deferral_messages(client) == []
+    assert result.report.evidence_tier is EvidenceTier.E1

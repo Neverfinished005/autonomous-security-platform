@@ -86,6 +86,23 @@ def _log_name(name: str) -> str:
     return cleaned or "?"
 
 
+def _reproduces(tr: UnitTestRun | None) -> bool:
+    return tr is not None and tr.ran >= 1 and tr.failures >= 1 and tr.errors == 0
+
+
+def _not_failing_yet(tr: UnitTestRun | None) -> str:
+    seen = (
+        "it has not been run since it was written"
+        if tr is None
+        else f"ran={tr.ran} failures={tr.failures} errors={tr.errors}"
+    )
+    return (
+        f"not finished: your test does not fail on the current code yet ({seen}). It must FAIL "
+        "while the vulnerability exists. Revise it with write_test and run it with run_tests, "
+        "or call finish again to stop."
+    )
+
+
 def _target_path(finding: Finding) -> str:
     head, sep, tail = finding.location.rpartition(":")
     path = head if sep and tail.isdigit() else finding.location
@@ -195,6 +212,8 @@ def reproduce(
         ]
         test_name: str | None = None
         finish_args: dict[str, Any] = {}
+        last_run: UnitTestRun | None = None  # RED's own latest run of its current test
+        deferred = False
 
         for _ in range(max_steps):
             response = client.complete(
@@ -219,8 +238,15 @@ def reproduce(
                 messages.append(Message("tool", f"rejected: tool {call.name!r} is not allowed"))
                 continue
             if call.name == "finish":
-                run.tool_log.append("finish: ok")
                 finish_args = call.args
+                if not deferred and test_name is not None and not _reproduces(last_run):
+                    # Task 037: once per run, say the test doesn't fail yet and let RED continue
+                    # within the same step budget. The tier is still decided by the final run.
+                    deferred = True
+                    run.tool_log.append("finish: deferred (test does not fail yet)")
+                    messages.append(Message("tool", _not_failing_yet(last_run)))
+                    continue
+                run.tool_log.append("finish: ok")
                 break
             if call.name == "read_file":
                 rel = str(call.args.get("path", ""))
@@ -242,10 +268,12 @@ def reproduce(
                     continue
                 (ws / SCRATCH / name).write_text(str(call.args.get("content", "")), "utf-8")
                 test_name = name
+                last_run = None  # a new test has not been run yet
                 run.tool_log.append("write_test: ok")
                 messages.append(Message("tool", f"wrote {SCRATCH}/{name}"))
             elif call.name == "run_tests":
                 tr = _run_tests(ws, runner, usage, job_id, finding.finding_id)
+                last_run = tr
                 summary = f"ran={tr.ran} failures={tr.failures} errors={tr.errors}"
                 run.tool_log.append(f"run_tests: {summary}")
                 messages.append(
