@@ -1,6 +1,6 @@
 # Task 037: tell RED when its test doesn't fail yet
 
-Status: IN PROGRESS (approved 2026-10-15; code done, measurement running).
+Status: DONE (2026-10-15; measurement: deferral never fired in 10 runs, see docs/reliability/2026-10-15-red-not-failing-yet.md).
 Window: reliability, before a design partner. Depends on: 005, the RED tool log (892ecba).
 
 ## Why
