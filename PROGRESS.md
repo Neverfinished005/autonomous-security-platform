@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- push.sh CI watch (2026-10-15): moved to scripts/ci-watch.sh. A failed `gh run watch` (e.g. the
+  HTTP 504 seen on 93340c0) is no longer read as RED: the run's status is re-read with retries and
+  the watch resumes; GREEN only on `completed success`, an unreadable result exits 1 as UNKNOWN.
+  tests/test_ci_watch.py (fake gh). Also: script tests now call bash by full path (a bare "bash"
+  resolved to WSL on Windows).
 - Task 032 (2026-10-15): retention loop (D-043, src/autosp/retention.py). After a merged fix the
   webhook service (in the background, after replying) loads RED's test by hash, re-runs it in the
   sandbox on GitHub's merge commit (tarball, safe extraction), and opens a follow-up PR
@@ -250,9 +255,11 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Approved order (2026-10-15): RED tool log, Task 033, Task 032 (all done); briefs 034 (pilot
-  evidence pack), 035 (onboarding runbook), 036 (hosting options) and docs/stack-estimate.md written,
-  awaiting the founder.
+- Founder decisions (2026-10-15, second round): order push.sh retry (done), RED revision (brief
+  first), Task 034, Task 035. Then NO new features: only reliability fixes and partner-readiness
+  work until the founder brings a partner. 036 approved as the plan (one AWS VM + RDS) but nothing
+  built or bought until a partner is close; re-check prices on AWS's own pages first. Stack: Python,
+  then JS/TS; no language work until a partner needs it.
 
 ## Next
 - Retention loop (commit RED's reproduction test as a lasting regression test): brief pending

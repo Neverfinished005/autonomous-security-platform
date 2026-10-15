@@ -2,6 +2,7 @@
 
 import csv
 import os
+import shutil
 import subprocess
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,7 @@ from autosp.db import create_tenant, record_cost_entries, save_job, tenant_sessi
 from autosp.state_machine import Job, State
 
 ROOT = Path(__file__).resolve().parents[1]
+BASH = shutil.which("bash") or "bash"  # on Windows a bare "bash" can resolve to WSL
 NOW = datetime.now(UTC)
 OLD = NOW - timedelta(days=30)
 
@@ -96,7 +98,7 @@ def test_cli_writes_csv_and_markdown(
 def test_benchmark_refuses_without_factory_and_ceiling() -> None:
     env = {k: v for k, v in os.environ.items() if k != "AUTOSP_DATABASE_URL"}
     proc = subprocess.run(
-        ["bash", "scripts/benchmark.sh", "--runs", "1"],
+        [BASH, "scripts/benchmark.sh", "--runs", "1"],
         cwd=ROOT,
         capture_output=True,
         text=True,

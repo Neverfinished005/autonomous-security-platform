@@ -12,7 +12,9 @@
 - Tests only:        `uv run pytest -q`
 - Lint / format:     `uv run ruff check .` / `uv run ruff format .`
 - Typecheck:         `uv run mypy`
-- Push (only way):  `bash scripts/push.sh` (verify, push, wait for CI; red CI = fix first). Per clone:
+- Push (only way):  `bash scripts/push.sh` (verify, push, wait for CI; red CI = fix first). CI is
+                     read by scripts/ci-watch.sh: GREEN only if GitHub reports the run passed; API
+                     timeouts are retried, an unreadable result exits 1 as UNKNOWN. Per clone:
                      `git config core.hooksPath .githooks` (pre-push hook runs verify too)
 
 ## Directory map
