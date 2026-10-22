@@ -1,7 +1,7 @@
 # Task 039: Gate 2 must never pass without exercising a variant (D-045)
 
 Status: DONE (2026-10-22; re-check and re-runs in docs/reliability/2026-10-22-hollow-gate2-recheck.md;
-record correction of 6 jobs awaits the founder).
+6 jobs closed REJECTED, founder-approved; IDOR re-run 5/5).
 
 ## The bug (found in the Task 038 baseline, SQLi run 1)
 - RED's test set `PAYLOAD = "'; DROP TABLE users; --"` but called `find_user(conn, "' OR 1=1 --")`

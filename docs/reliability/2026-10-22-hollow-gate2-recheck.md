@@ -76,3 +76,31 @@ Setup: code `ff9144b`, `run --scan` on testapps/sqli_app, dev model. Raw evidenc
   tests/test_verifier.py.
 - With 5 runs, ±1 is within the free model's variation. IDOR, the class most affected by the
   hollow Gate 2, has not been re-run yet. I recommend 5 IDOR runs next.
+
+## Records corrected (founder-approved, 2026-10-22)
+- All 6 jobs above were closed MERGE_REVIEW -> REJECTED through the normal append-only transition.
+  Each got a `job.rejected_hollow_gate2` audit entry citing D-045 and this note.
+- Nothing was edited or deleted. The tenant's audit chain verifies (1608 rows).
+
+## IDOR after the fix: 5 free-tier runs
+Setup: code `934f51a`, the hand-written IDOR SARIF (the built-in rules don't detect IDOR, by
+design), testapps/idor_app, dev model. Raw evidence: `artifacts/evidence/fix039-idor-20261022/`.
+
+| Run | Outcome | Gate 2 rule (variants) | RED used PAYLOAD | Nudge fired | Model calls |
+|---|---|---|---|---|---|
+| 1 | VERIFIED_FIXED | red-assertions (7/7) | yes | none | 11 |
+| 2 | VERIFIED_FIXED | red-assertions (7/7) | yes | none (rewrote its passing test unprompted) | 13 |
+| 3 | VERIFIED_FIXED | red-assertions (7/7) | yes, after the nudge | **"PAYLOAD not used"**: RED rewrote its test to use PAYLOAD | 15 |
+| 4 | VERIFIED_FIXED | red-assertions (7/7) | yes, after the nudge | **"PAYLOAD not used"**: RED rewrote its test to use PAYLOAD | 15 |
+| 5 | VERIFIED_FIXED | red-assertions (7/7) | yes | none | 14 |
+
+- **IDOR's real rate is 5/5.** Every Gate 2 ran its variants through a PAYLOAD the test actually
+  uses.
+- The "PAYLOAD not used" nudge fired in 2 of 5 runs, and both times RED fixed its test. Without
+  D-045 those two would have been hollow passes again, which matches the earlier failure rate
+  (5 of 10 IDOR runs).
+- **Limit:** IDOR Gate 2 still judges variants with RED's own assertions, because there is no
+  code-owned IDOR rule. D-045 guarantees the variants reach the code, not that RED's assertion is a
+  strong one.
+- **The nudges cost model calls:** 11-15 per run, against 12 per run in the 2026-10-15 IDOR
+  baseline.

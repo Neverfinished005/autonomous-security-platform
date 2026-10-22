@@ -9,8 +9,9 @@ Resume from: AGENTS.md, then this file.
   RED told once at finish to use PAYLOAD. Re-check: **6 verified records were hollow (5 IDOR, 1
   SQLi), none approved or merged**; corrected counts: 027 IDOR 2/5, 2026-10-15 baseline 11/16 (IDOR
   2/5), 038 SQLi 3/5. SQLi re-run 5/5 (all query-shape rule); first Task 037 rescue (run 3).
-  Known-bad fixes still rejected. Pending founder: close the 6 jobs REJECTED (append-only, like 027);
-  IDOR re-run recommended.
+  Known-bad fixes still rejected. The 6 jobs closed REJECTED (founder-approved, append-only,
+  `job.rejected_hollow_gate2`). IDOR re-run: 5/5, every Gate 2 exercised; PAYLOAD nudge fired and
+  fixed RED's test in 2 of 5.
 - Task 038 (2026-10-22, D0.1 under D-044): `run --scan` and scan-only `autosp scan` (src/autosp/
   discovery.py): Semgrep with autosp's 2 committed rules + osv-scanner, offline sandbox, output into
   the existing ingest; `discovery.completed` audited; coverage statement on every record, report and
