@@ -138,6 +138,15 @@ def collect(
         (aids,),
     )
     discovery_by = {d["entry"]["assessment_id"]: d["entry"] for d in discovered}
+    recommendations = [  # Task 040: advice, counted separately from verified fixes
+        r["entry"]["recommendation"]
+        for r in _rows(
+            conn,
+            "SELECT entry FROM audit_log WHERE kind = 'recommendation.created' "
+            "AND entry->>'assessment_id' = ANY(%s) ORDER BY seq",
+            (aids,),
+        )
+    ]
     links = _rows(
         conn,
         "SELECT l.assessment_id, f.finding_id, f.category, f.location, f.status, f.cost_to_close, "
@@ -295,6 +304,7 @@ def collect(
         "verified_awaiting_review": awaiting,
         "not_fixed": not_fixed,
         "in_progress": in_progress,
+        "recommendations": recommendations,
         "false_closure": fc,
         "cost": {
             "priced_usd": sum(c["usd"] for c in cost_by_job.values() if not c["unpriced"]),
@@ -418,6 +428,19 @@ def render_markdown(data: dict[str, Any]) -> str:
             f"- `{n['job_id']}` ({n['class']}, `{n['location']}`, {n['state']})"
             for n in data["in_progress"]
         ]
+    recs = data.get("recommendations") or []
+    lines += ["", f"## Recommendations (advice, not verified fixes): {len(recs)}"]
+    if recs:
+        lines.append(f"*{recs[0]['label']}* These are not counted in any verified total.")
+        for r in recs:
+            lines.append(
+                f"- {r['finding_id']} ({r['category']}, `{r['location']}`), priority "
+                f"{r['priority']}, confidence {r['confidence']}: {r['change']}"
+            )
+            if r.get("attempted_fix"):
+                lines.append(f"  - Fix attempted, did not pass: {r['attempted_fix']['summary']}")
+    else:
+        lines.append("- none")
     lines += ["", "## Suppressed findings"]
     lines += [
         f"- {s['finding_id']} ({s['assessment_id']}): {s['rule']}: {s['reason']}"

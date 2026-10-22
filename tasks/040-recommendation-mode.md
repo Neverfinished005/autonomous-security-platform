@@ -1,6 +1,8 @@
 # Task 040: recommendation mode (Phase D0.2)
 
-Status: NOT STARTED (brief, awaiting approval). D-044 allows D0.2 to start.
+Status: IN PROGRESS (approved 2026-10-22: model-written text with code-capped confidence/priority;
+scope as listed; issues off by default; failed fixes disclosed, never re-suggested as sound). Code
+done; measurement next.
 Window: Phase D0 (docs/BLUEPRINT_V2.md). Depends on: 003, 005, 034, 038, 039.
 
 ## Goal

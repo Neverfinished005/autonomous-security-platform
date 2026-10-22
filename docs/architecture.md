@@ -34,6 +34,11 @@ Source: blueprint Part C.5-C.11.
     run Semgrep (autosp's committed rules) and osv-scanner in the offline sandbox; output feeds the
     existing ingest. `discovery.completed` audit entry; every record carries the coverage statement;
     no findings is never "clean", a scanner error is never zero findings.
+  - Recommendation mode (`recommend.py`, `agents/advisor.py`, Task 040, D0.2): `run --advise` /
+    `scan --advise`. A read-only ADVISOR writes the text; code sets the confidence ceiling, priority,
+    the "advice, not a verified fix" label and discloses any failed fix attempt. Stored as
+    `recommendation.created` audit entries; evidence pack counts them separately. Optional GitHub
+    issue per tenant (`recommendation_issues`, off by default; needs Issues: write).
   - Pilot evidence pack across a tenant's assessments (`evidence_pack.py`,
     `python -m autosp evidence-pack`, Task 034); escalation reasons come from the
     `finding.closed` audit entry (state + notes, recorded since Task 034).

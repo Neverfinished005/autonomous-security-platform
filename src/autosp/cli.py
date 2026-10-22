@@ -21,8 +21,9 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
 
-from autosp import discovery, doctor, envfile, evidence_pack, false_closure, tenant_admin
+from autosp import discovery, doctor, envfile, evidence_pack, false_closure, recommend, tenant_admin
 from autosp.agents import providers
+from autosp.agents.advisor import advise
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
 from autosp.cost_report import build_report as build_cost_report
@@ -48,6 +49,7 @@ from autosp.pipeline import (
     run_pipeline_osv,
     run_scan,
 )
+from autosp.usage import UsageLog
 
 
 def load_factory(spec: str) -> Callable[[str], ModelClient]:
@@ -92,6 +94,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="'env' (MODEL_PROVIDER etc.) or package.module:function",
     )
     r.add_argument("--artifacts", type=Path, default=Path("artifacts"))
+    r.add_argument(
+        "--advise",
+        action="store_true",
+        help="recommendations (advice, not verified fixes) for findings not fixed with proof",
+    )
     r.add_argument("--max-cost-usd", type=float, default=25.0)
     r.add_argument("--github-repo")
     r.add_argument("--base-branch", default="main")
@@ -114,6 +121,12 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--tenant", type=uuid.UUID, required=True)
     sc.add_argument("--authorization", required=True, help="scope/authorization record id")
     sc.add_argument("--out", type=Path, help="also write the record and findings as JSON")
+    sc.add_argument(
+        "--advise",
+        action="store_true",
+        help="recommendations for what was found (advice, not verified fixes; calls the model)",
+    )
+    sc.add_argument("--model-factory", default="env", help="used only with --advise")
     t = sub.add_parser("tenant", help="operator: add tenants, map GitHub App installations")
     tsub = t.add_subparsers(dest="tenant_command", required=True)
     ta = tsub.add_parser("add", help="create a tenant (refuses a duplicate id or name)")
@@ -300,6 +313,9 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
     print("\n".join(found.lines()))
     for f in [*found.code_findings, *found.dependency_findings]:
         print(f"- {f.finding_id} {f.category} {f.location}: {f.title[:120]}")
+    recs = _scan_advice(args, dsn, found) if args.advise else []
+    for rec in recs:
+        print("\n".join(rec.lines()))
     if args.out:
         rows = [
             {
@@ -310,8 +326,40 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
             }
             for f in [*found.code_findings, *found.dependency_findings]
         ]
-        args.out.write_text(json.dumps({**found.record(), "findings": rows}, indent=2), "utf-8")
+        doc = {**found.record(), "findings": rows, "recommendations": [x.as_dict() for x in recs]}
+        args.out.write_text(json.dumps(doc, indent=2), "utf-8")
     return 7 if found.any_error else 0
+
+
+def _scan_advice(
+    args: argparse.Namespace, dsn: str, found: discovery.Discovery
+) -> list[recommend.Recommendation]:
+    """Task 040: advice for scan-only findings. Nothing was reproduced or attempted, so the code
+    caps confidence at medium (or low without a precise location)."""
+    factory = load_factory(args.model_factory)
+    check = getattr(factory, "check_repo", None)
+    if callable(check):
+        check(args.repo)  # free-tier providers: testapps/ and allowlisted repos only
+    out = []
+    for f in [*found.code_findings, *found.dependency_findings]:
+        ev = recommend.Evidence(source=f.source_tool, severity=f.severity, location=f.location)
+        job = f"advise-scan-only-{f.finding_id}"
+        context = "Found by autosp's own scanner. Not reproduced; no fix attempted."
+        run = advise(f, args.repo, context, client=factory("advisor"), usage=UsageLog(), job_id=job)
+        base = {"scope": "scan-only", "repo": args.repo.name, "finding_id": f.finding_id}
+        try:
+            rec = recommend.build(f, ev, run.advice)
+        except recommend.RecommendationRefused as exc:
+            with tenant_session(dsn, args.tenant) as conn:
+                append_audit(
+                    conn, args.tenant, "recommendation.refused", {**base, "reason": str(exc)}
+                )
+            continue
+        with tenant_session(dsn, args.tenant) as conn:
+            entry = {**base, "content_sha256": rec.digest(), "recommendation": rec.as_dict()}
+            append_audit(conn, args.tenant, "recommendation.created", entry)
+        out.append(rec)
+    return out
 
 
 def _evidence_pack(args: argparse.Namespace, dsn: str) -> int:
@@ -367,6 +415,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             authorized_paths=tuple(p.strip() for p in args.paths.split(",") if p.strip()),
             enabled_cwes=_cwes(args),
             max_cost_usd=args.max_cost_usd,
+            advise=args.advise,
             github_repo=args.github_repo,
             base_branch=args.base_branch,
         )

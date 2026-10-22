@@ -27,6 +27,7 @@ class FakeGitHub:
     refs: set[str] = field(default_factory=set)  # created branches, like GitHub rejects repeats
     next_pr: int = 7
     tarball: bytes = b""  # served for GET /repos/{repo}/tarball/{ref} (Task 032)
+    issues_allowed: bool = False  # Task 040: off = the App lacks Issues: write (GitHub answers 404)
 
     def paths(self, method: str | None = None) -> list[str]:
         return [r.path for r in self.requests if method is None or r.method == method]
@@ -81,6 +82,10 @@ def _handler(state: FakeGitHub) -> type[BaseHTTPRequestHandler]:
                 if body.get("ref") in state.refs:
                     return self._reply(422, {"message": "Reference already exists"})
                 state.refs.add(str(body.get("ref")))
+            if method == "POST" and p.endswith("/issues") and state.issues_allowed:
+                return self._reply(
+                    201, {"number": 1, "html_url": "https://github.test/o/r/issues/1"}
+                )
             if method == "POST" and p.endswith("/pulls"):
                 number, state.next_pr = state.next_pr, state.next_pr + 1
                 return self._reply(

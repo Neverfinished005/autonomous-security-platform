@@ -106,6 +106,23 @@ def render_markdown(data: dict[str, Any]) -> str:
             lines.append("- Not offered: tenant policy: retention = off.")
         else:
             lines.append(f"- No regression-test PR: {retention.get('reason')}")
+    rec = data.get("recommendation")
+    if rec:  # Task 040: advice, never a verified fix
+        lines += ["", "## Recommendation (advice, not a verified fix)"]
+        lines += [
+            f"- *{rec['label']}*",
+            f"- Priority {rec['priority']}, confidence "
+            f"{rec['confidence']} ({rec['confidence_basis']})",
+        ]
+        if rec.get("attempted_fix"):
+            lines.append(
+                f"- **Fix attempted, did not pass verification:** {rec['attempted_fix']['summary']}"
+            )
+        lines += [
+            f"- What is wrong: {rec['what_is_wrong']}",
+            f"- Why it matters: {rec['why_it_matters']}",
+            f"- Suggested change: {rec['change']}",
+        ]
     lines += ["", "## Cost to close"]
     if cost.get("dev_model"):
         lines.append("- **dev model, not for pricing**: model usage is recorded but not priced.")

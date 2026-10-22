@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from autosp.agents.advisor import advise
 from autosp.agents.blue import BluePatch, remediate
 from autosp.agents.model_client import ModelClient
 from autosp.agents.red import EvidenceTier, RedRun, reproduce
@@ -35,11 +36,18 @@ from autosp.db import (
 )
 from autosp.discovery import Discovery
 from autosp.false_closure import SamplingPolicy, decide, load_policy, summary
-from autosp.github.client import GitHubClient
+from autosp.github.client import GitHubClient, GitHubError
 from autosp.github.pr_flow import PullRequestRecord, open_fix_pr
 from autosp.ingest import parse_sarif
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
+from autosp.recommend import (
+    ADVISED_RULE,
+    Evidence,
+    Recommendation,
+    RecommendationRefused,
+    build,
+)
 from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused, plan_upgrade
 from autosp.report import audit_status, cost_block, write_report
 from autosp.sandbox import SandboxResult, SandboxSpec
@@ -53,7 +61,7 @@ from autosp.verifier import VerificationResult, verify
 from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
 
-PROMPT_VERSIONS = {"red": "red-v1", "blue": "blue-v1"}
+PROMPT_VERSIONS = {"red": "red-v1", "blue": "blue-v1", "advisor": "advisor-v1"}
 
 
 def current_state(job: Job) -> State:
@@ -94,6 +102,7 @@ class PipelineConfig:
     osv: OsvConfig | None = None  # None: config/scanners.toml (tests pass the fixture database)
     tenant_policy: TenantPolicy | None = None  # None: config/tenant_policies.toml for this tenant
     discovery: dict[str, Any] | None = None  # Task 038: set when autosp ran the scanners itself
+    advise: bool = False  # Task 040: recommendations for findings not fixed with proof
 
     def __post_init__(self) -> None:
         if not ASSESSMENT_ID.fullmatch(self.assessment_id):
@@ -123,6 +132,7 @@ class FindingRun:
     notes: list[str] = field(default_factory=list)
     report_paths: tuple[Path, Path] | None = None
     false_closure_audit: dict[str, Any] | None = None
+    recommendation: Recommendation | None = None
     persisted_history: int = 0
     persisted_usage: int = 0
 
@@ -192,6 +202,8 @@ def _add_provenance(run: FindingRun) -> None:
 
 def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSummary:
     """Record cost entries, set cost_to_close if complete, write the report."""
+    if cfg.advise and run.job.state in (State.ESCALATED, State.CLOSED_INCONCLUSIVE):
+        _recommend_for_run(cfg, deps, run)  # before the ledger: advice is part of this cost
     ledger = _ledger(cfg, run)
     summary = ledger.close_finding(run.finding)
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
@@ -218,6 +230,7 @@ def report_data(
     v = run.verification
     return {
         "discovery": discovery,
+        "recommendation": run.recommendation.as_dict() if run.recommendation else None,
         "job_id": run.job.job_id,
         "finding_id": run.finding.finding_id,
         "source_tool": run.finding.source_tool,
@@ -261,6 +274,8 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
         cfg, deps, ingest.raw_sha256, len(sarif), ingest.findings, ingest.warnings
     )
     runs = [_process(f, cfg, deps) for f in result.proceed]
+    if cfg.advise:
+        _recommend_unsupported(cfg, deps, result)
     return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
 
 
@@ -269,6 +284,126 @@ def _check_provider_scope(cfg: PipelineConfig, deps: PipelineDeps) -> None:
     check = getattr(deps.model_factory, "check_repo", None)
     if callable(check):
         check(cfg.repo)
+
+
+# ---------- Task 040: recommendation mode ----------
+
+
+def _attempt(run: FindingRun) -> tuple[bool, str | None, tuple[str, ...]]:
+    """Was a fix tried, how did it end, and the recorded reasons it did not pass (never hidden)."""
+    v = run.verification
+    if v is not None:
+        reasons = [
+            f"{g.gate} {g.status}: "
+            + "; ".join(d for d in g.details if not d.startswith("variants="))
+            for g in v.gates
+            if g.status != "pass"
+        ]
+        return True, v.outcome.value, tuple(r.rstrip(": ") for r in reasons)
+    blue_notes = tuple(n for n in run.notes if n.startswith(("BLUE produced", "Regression:")))
+    if blue_notes or run.patch is not None:
+        return True, "no verified patch", blue_notes
+    return False, None, ()
+
+
+def _context(ev: Evidence) -> str:
+    lines = [f"RED evidence tier: {ev.evidence_tier or 'RED did not run'}"]
+    if ev.red_tool_log:
+        lines.append("RED tool log: " + "; ".join(ev.red_tool_log))
+    if ev.attempted_fix:
+        lines.append(
+            f"autosp ATTEMPTED A FIX and it did not pass verification ({ev.attempt_outcome})."
+        )
+        lines += [f"- {r}" for r in ev.attempt_reasons] or ["- no reason recorded"]
+    else:
+        lines.append("No fix was attempted.")
+    return "\n".join(lines)
+
+
+def _record_recommendation(
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+    finding: Finding,
+    ev: Evidence,
+    job_id: str | None,
+    usage: UsageLog,
+) -> Recommendation | None:
+    advisor = advise(
+        finding,
+        cfg.repo,
+        _context(ev),
+        client=deps.model_factory("advisor"),
+        usage=usage,
+        job_id=job_id or f"advise-{cfg.assessment_id}-{finding.finding_id}",
+    )
+    base = {"assessment_id": cfg.assessment_id, "finding_id": finding.finding_id, "job_id": job_id}
+    try:
+        rec = build(finding, ev, advisor.advice, job_id)
+    except RecommendationRefused as exc:
+        with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+            append_audit(
+                conn, cfg.tenant_id, "recommendation.refused", {**base, "reason": str(exc)}
+            )
+        return None
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        entry = {**base, "content_sha256": rec.digest(), "recommendation": rec.as_dict()}
+        append_audit(conn, cfg.tenant_id, "recommendation.created", entry)
+    _maybe_issue(cfg, deps, rec, base)
+    return rec
+
+
+def _maybe_issue(
+    cfg: PipelineConfig, deps: PipelineDeps, rec: Recommendation, base: dict[str, Any]
+) -> None:
+    """Optional GitHub issue per recommendation: OFF by default, never a code PR (Task 040)."""
+    policy = cfg.tenant_policy or load_tenant_policy(cfg.tenant_id)
+    if policy.recommendation_issues != "on":
+        return
+    if deps.github is None or not cfg.github_repo:
+        kind, detail = "recommendation.issue_error", {"reason": "no GitHub connection configured"}
+    else:
+        body = "\n".join([f"*{rec.label}*", "", *rec.lines()[1:]])
+        title = f"autosp recommendation ({rec.priority}): {rec.category} at {rec.location}"
+        try:
+            issue = deps.github.request(
+                "POST", f"/repos/{cfg.github_repo}/issues", {"title": title[:200], "body": body}
+            )
+            kind, detail = "recommendation.issue_opened", {"url": str(issue.get("html_url", ""))}
+        except GitHubError as exc:
+            hint = " (needs the App's Issues: write permission)" if exc.status in (403, 404) else ""
+            kind, detail = "recommendation.issue_error", {"reason": f"HTTP {exc.status}{hint}"}
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        append_audit(conn, cfg.tenant_id, kind, {**base, **detail})
+
+
+def _recommend_for_run(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> None:
+    attempted, outcome, reasons = _attempt(run)
+    ev = Evidence(
+        source=run.finding.source_tool,
+        severity=run.finding.severity,
+        location=run.finding.location,
+        evidence_tier=run.red.report.evidence_tier.value if run.red else None,
+        attempted_fix=attempted,
+        attempt_outcome=outcome,
+        attempt_reasons=reasons,
+        red_tool_log=tuple(run.red.tool_log) if run.red else (),
+    )
+    run.recommendation = _record_recommendation(
+        cfg, deps, run.finding, ev, run.job.job_id, run.usage
+    )
+    if run.recommendation is None:
+        run.notes.append("Recommendation refused: the ADVISOR output was incomplete.")
+
+
+def _recommend_unsupported(cfg: PipelineConfig, deps: PipelineDeps, result: TriageResult) -> None:
+    """Brief 040 scope: unsupported-class findings get advice; duplicates, out-of-scope and
+    below-floor findings never do (their own reason is already recorded)."""
+    rules = {d.finding_id: d.rule for d in result.decisions if not d.proceed}
+    for f in result.suppressed:
+        if rules.get(f.finding_id) != ADVISED_RULE:
+            continue
+        ev = Evidence(source=f.source_tool, severity=f.severity, location=f.location)
+        _record_recommendation(cfg, deps, f, ev, None, UsageLog())
 
 
 def run_scan(cfg: PipelineConfig, deps: PipelineDeps, found: Discovery) -> list[PipelineResult]:
@@ -306,6 +441,8 @@ def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pip
     result = _record_assessment(cfg, deps, raw_sha, len(osv), findings, [])
     sca_by_id = {sca.finding_id: sca for _, sca in pairs}
     runs = [_process_dependency(f, sca_by_id[f.finding_id], cfg, deps) for f in result.proceed]
+    if cfg.advise:
+        _recommend_unsupported(cfg, deps, result)
     return PipelineResult(raw_sha, len(findings), len(result.suppressed), runs)
 
 

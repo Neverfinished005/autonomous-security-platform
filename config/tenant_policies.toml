@@ -7,6 +7,10 @@
 [default]
 major_version_jumps = "allow"
 retention = "follow_up_pr"
+# recommendation_issues (Task 040): "off" (default) or "on". "on" opens one GitHub issue per
+# recommendation (never a code PR) and needs the App's Issues: write permission, which autosp does
+# not request today; without it the attempt is recorded as an error.
+recommendation_issues = "off"
 
 # [tenant."<tenant uuid>"]
 # major_version_jumps = "review"
