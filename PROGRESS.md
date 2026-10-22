@@ -272,6 +272,12 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
+- D-044 (2026-10-22, founder): autosp now finds vulnerabilities itself, then fixes-with-proof or
+  recommends (amends D-010, revisits D-015). **Freeze lifted for Phase D0.1 (built-in Semgrep +
+  osv-scanner) and D0.2 (recommendation mode) only**, one brief at a time, free-tier on testapps,
+  dev-model labelled. **D0.3 (DAST) and D0.4 (AI pentester) stay frozen** (egress mode and
+  authorization-record table each need their own decision + STOP; counsel-reviewed template; named
+  staging target). Everything else stays under the freeze below. Next: Task 038 (D0.1) brief.
 - Founder decisions (2026-10-15, second round): order push.sh retry, RED revision (037), Task
   034, Task 035 (all done). Then NO new features: only reliability fixes and partner-readiness
   work until the founder brings a partner. 036 approved as the plan (one AWS VM + RDS) but nothing

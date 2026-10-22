@@ -4,7 +4,9 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
 
 Recent (2026-10-14/15): D-038 no paid model key for now; D-039 Gate 3 Semgrep re-scan; D-040 osv
 re-scan for dependency upgrades; D-040a one upgrade per package; D-041 XSS Gate 2 rule; D-042 SQLi
-Gate 2 rule; D-043 retention loop. Amendment chain for verification: D-012 -> D-012a (dependencies) -> D-039, D-040,
+Gate 2 rule; D-043 retention loop; D-044 (2026-10-22) find, then fix-with-proof or recommend
+(amends D-010, revisits D-015). Amendment chain for verification: D-012 -> D-012a
+(dependencies) -> D-039, D-040,
 D-040a, D-041, D-042.
 
 ## OPEN
@@ -139,3 +141,35 @@ D-040a, D-041, D-042.
   merges. RED's tests ship as written (founder decision 3); the header and PR body say the test
   checks RED's original payload only. No PR -> an audited reason (policy off, hash mismatch, no
   merge commit, re-run failed, no App credentials, error). No model calls.
+- **D-044 Product scope: find, then fix-with-proof or recommend (DECIDED 2026-10-22; amends D-010,
+  revisits D-015).**
+  - **Change.** autosp expands from "fixes findings that other scanners reported" to "finds
+    vulnerabilities itself, then fixes each with proof or recommends exactly what to change", via
+    Phase D0 of docs/BLUEPRINT_V2.md. Findings from the customer's own scanners stay a supported input.
+  - **What does not change.** The verified-fix core and its promises: the independent verifier and
+    its gates (D-012 and amendments), the human merge gate bound to the exact patch hash (D-011),
+    honest INCONCLUSIVE/ESCALATED outcomes, the hash-chained audit log, and no customer code on a
+    free-tier or training-enabled model (D-038). A recommendation is advice: it is never labelled,
+    counted or reported as a verified fix.
+  - **D-010 amended.** Its reason (the discovery market is crowded and well funded) still holds, so
+    autosp does not compete on discovery breadth. Discovery exists to feed the verified-fix-or-
+    recommend loop, which stays the differentiator.
+  - **D-015 revisited.** Running existing open-source scanners ourselves (Semgrep CE, osv-scanner;
+    D0.1) is not building a scanner and needs no detection-gap evidence. D-015 still applies to any
+    proprietary detection engine: build one only if a measured gap justifies it.
+  - **Staging.** D0.1 (built-in Semgrep + osv-scanner, offline sandbox) and D0.2 (recommendation
+    mode) may start after this decision, one brief at a time; they are static, offline and need no
+    new GitHub App permission (D0.2's GitHub-issue output is OFF by default; Issues: write becomes a
+    prerequisite only for a tenant that turns it on). **D0.3 (DAST) and D0.4 (AI pentesting agent)
+    stay frozen.** D0.3 additionally needs, each as its own decision and STOP: a sandbox egress mode
+    (today the sandbox refuses any egress allowlist) and a signed authorization-record table naming
+    exact targets (a migration); plus a counsel-reviewed authorization template and a named staging
+    target (BLUEPRINT_V2 section 2a). D0.4 also needs its own limits decision and a design separate
+    from RED (whose tools have no network access).
+  - **Honesty rules for discovery.** A scan with no findings is reported as "no findings from these
+    scanners and rules", never as "clean" or "secure", and states what was not covered. Coverage is
+    thin today (the pinned Semgrep CE packs detect only the SQLi test app, Task 025); outputs say so.
+    A recommendation carries a confidence level, and a low-confidence one says so plainly rather
+    than implying certainty: D0.2 is held to the same honesty as the verifier holds fixes.
+  - **Still out of scope.** Runtime response (BLUEPRINT_V2 section 2): no isolating machines,
+    blocking IPs, ending logins, changing cloud resources, or real-time detection claims.

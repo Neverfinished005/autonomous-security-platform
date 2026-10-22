@@ -3,12 +3,16 @@
 Source: Unified Security Platform Blueprint (Sept 2026), Part C. Figures marked UNVERIFIED are not facts.
 
 ## What we are building
-An independently verified remediation layer that closes the existing security-scanner backlog of
-small-to-mid engineering orgs, producing an auditable, honest evidence trail.
+A white-hat security platform for small-to-mid engineering orgs: it finds vulnerabilities, then for
+each one either fixes it with independently verified proof or recommends exactly what to change, with
+an auditable, honest evidence trail. (Scope expanded by D-044, 2026-10-22; before it, autosp only
+remediated findings from the customer's own scanners.)
 
 ## Wedge
-Remediation and verification **on top of** scanners the customer already runs (Semgrep, Snyk, OWASP ZAP,
-CodeQL). Initial adapters: Semgrep, Snyk, ZAP.
+Verified fixes: a fix counts only when independent gates prove it, and a human merges it. Discovery
+(D0: autosp running Semgrep and osv-scanner itself; later, DAST on an authorized staging copy) feeds
+that loop; it is not where autosp competes. Findings from scanners the customer already runs
+(Semgrep, Snyk, CodeQL, osv-scanner; OWASP ZAP planned) stay a supported input.
 
 ## Users
 - Phase 1 (beachhead): engineering lead or security-adjacent engineer at a 20-150 engineer Series A-C
@@ -19,14 +23,20 @@ CodeQL). Initial adapters: Semgrep, Snyk, ZAP.
   (docs/decisions.md D-001).
 
 ## Goals
-- Move existing findings from "open" to "verified fixed" or "honestly unresolved" with evidence.
+- Find vulnerabilities in code the customer authorized (D0.1), then move each from "open" to
+  "verified fixed", "recommended change" (advice, never presented as a fix; D0.2) or "honestly
+  unresolved", with evidence.
 - Measure fully-loaded cost-to-close per finding from assessment #1.
 - Keep false-closure rate as the primary trust metric.
 
 ## Non-goals
-- Not a replacement for autonomous discovery or pentesting products.
-- Not a ground-up scanner. Proprietary detection only if a *measured* gap in existing adapters
-  justifies it, decided later with data.
+- Not competing on discovery breadth with autonomous discovery/pentesting products: discovery feeds
+  the verify-or-recommend loop. Active attacks (DAST, AI pentesting) only against targets named in a
+  signed authorization, and frozen until their own decisions (D-044).
+- No proprietary detection engine unless a *measured* gap justifies it (D-015); running existing
+  open-source scanners ourselves is not that.
+- No runtime response (isolating machines, blocking IPs, ending logins) or real-time detection claims.
+- A scan with no findings is "no findings from these scanners", never "clean" or "secure".
 - No auto-merge in v1. Human merge gate is hard and non-configurable.
 - No security score, coverage %, or competitor-superiority claim without a disclosed method.
 - No guarantee that an application is secure; reports must say so.

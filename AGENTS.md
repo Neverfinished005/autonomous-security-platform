@@ -1,9 +1,9 @@
 # AGENTS.md — map, not encyclopedia
 
 ## Project in 5 lines
-- autosp = Autonomous Security Platform: a verified-remediation layer on top of scanners a team already runs.
+- autosp = Autonomous Security Platform: finds vulnerabilities, then fixes each with verified proof or recommends the change (D-044).
 - Flow: ingest finding -> RED reproduces -> BLUE patches (disposable workspace) -> independent verifier -> human merge gate.
-- Wedge: remediation + verification of existing findings. NOT a scanner, NOT autonomous pentesting.
+- Wedge: verified fixes. Discovery (D0.1/D0.2: our own Semgrep/osv runs + advice) feeds them; DAST/AI pentesting frozen (D-044).
 - Stack: Python 3.11+, uv, pytest, ruff, mypy. Stdlib dataclasses (no pydantic yet). No frontend yet.
 - Status: harness + core state machine/model only. See PROGRESS.md.
 
