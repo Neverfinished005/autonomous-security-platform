@@ -80,6 +80,15 @@ App packaging.
 Exit criteria (blueprint): enough cost data for measured pricing; deployed in design-partner environments
 with real verified fixes. Realistic: 10-30 measured findings; 100+ assessments (D-014) is post-launch.
 
+## v2 (post-pilot) - planning only, nothing approved for build
+docs/BLUEPRINT_V2.md (what and why, incl. section 2a authorization/legality) and
+docs/V2_PHASED_PROMPTS.md (order and per-phase instructions). Phases: D0 discovery and
+recommendations (D0.1 built-in scanning, D0.2 recommendation mode, D0.3 DAST on an authorized
+staging copy, D0.4 AI pentesting agent), then A pilot support, B sales hooks, C coverage, D workflow,
+E trust-gated autonomy. A phase starts only when the founder says "Start Phase X". Where it conflicts
+with an existing decision (notably D-010 wedge, D-015 own scanner, the sandbox no-egress policy),
+the existing decision wins until the founder records an amendment.
+
 ## Backlog (founder-approved 2026-10-15, not scheduled)
 - SQL observation for psycopg and SQLAlchemy in the SQLi Gate 2 query-shape rule (D-042 captures
   `sqlite3` only; other drivers fall back to RED-assertion variants, stated as such).

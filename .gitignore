@@ -31,3 +31,6 @@ build/
 artifacts/
 reports/
 research_notes/
+
+# NotebookLM source pack (generated locally, never committed)
+notebooklm-sources/

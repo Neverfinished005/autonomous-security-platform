@@ -35,8 +35,10 @@
 | Available tools, proposed MCPs | docs/tools.md |
 | Repeatable task | skills/<name>/SKILL.md (see skills/README.md) |
 | Sequence, windows, which task is next | docs/ROADMAP.md |
+| v2 plan (post-pilot; PLANNING ONLY, no phase approved) | docs/BLUEPRINT_V2.md, then docs/V2_PHASED_PROMPTS.md |
 | Current work and resume point | PROGRESS.md, then tasks/<name>.md |
 | Onboarding a design partner (partner + operator steps) | docs/onboarding-runbook.md |
+| Sales/outreach material, what we may claim | docs/gtm/README.md |
 | Verifying work | scripts/verify.sh |
 
 ## Hard rules (never)
