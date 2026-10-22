@@ -5,9 +5,9 @@ Status: DECIDED or OPEN. OPEN items need the founder; do not assume an answer in
 Recent (2026-10-14/15): D-038 no paid model key for now; D-039 Gate 3 Semgrep re-scan; D-040 osv
 re-scan for dependency upgrades; D-040a one upgrade per package; D-041 XSS Gate 2 rule; D-042 SQLi
 Gate 2 rule; D-043 retention loop; D-044 (2026-10-22) find, then fix-with-proof or recommend
-(amends D-010, revisits D-015). Amendment chain for verification: D-012 -> D-012a
+(amends D-010, revisits D-015); D-045 Gate 2 must exercise the code under test. Amendment chain for verification: D-012 -> D-012a
 (dependencies) -> D-039, D-040,
-D-040a, D-041, D-042.
+D-040a, D-041, D-042, D-045.
 
 ## OPEN
 - None.
@@ -173,3 +173,13 @@ D-040a, D-041, D-042.
     than implying certainty: D0.2 is held to the same honesty as the verifier holds fixes.
   - **Still out of scope.** Runtime response (BLUEPRINT_V2 section 2): no isolating machines,
     blocking IPs, ending logins, changing cloud resources, or real-time detection claims.
+- **D-045 Gate 2 must exercise the code under test (DECIDED 2026-10-22, amends D-042 and D-012;
+  Task 039).** A gate that tested nothing can never support VERIFIED_FIXED.
+  - If RED's test assigns `PAYLOAD` but never reads it, Gate 2 is n/a, NEEDS_HUMAN_REVIEW
+    ("payload not used by RED's test"), for every class, before any variant runs.
+  - SQLi query-shape rule: statements captured but the marker in none of them -> NEEDS_HUMAN_REVIEW
+    (variants cannot reach the code under test). Only "no sqlite3 statement captured" keeps the D-042
+    (a) fallback, labelled `red-assertions (no observable SQL)`.
+  - RED is told once at finish when its test defines PAYLOAD without using it (same step budget,
+    like the Task 037 deferral).
+  - Found in the Task 038 baseline (SQLi run 1: 18/18 "passed" with an unused PAYLOAD).
