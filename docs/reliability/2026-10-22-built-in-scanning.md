@@ -1,5 +1,7 @@
 # Built-in scanning baseline (Task 038, D0.1), 2026-10-22
 
+> **Correction (2026-10-22, D-045):** counting only fixes whose Gate 2 exercised its variants, SQLi 4/5 is **3/5** (run 1's Gate 2 was hollow). See [2026-10-22-hollow-gate2-recheck.md](2026-10-22-hollow-gate2-recheck.md).
+
 **Dev model (Gemini free tier), not for pricing (D-038).**
 - Setup: testapps only, no GitHub delivery; code as of `feb8411`.
 - Each run is the `run --scan` path: autosp ran Semgrep (its 2 committed rules) and osv-scanner
