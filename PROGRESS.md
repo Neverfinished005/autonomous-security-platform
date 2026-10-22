@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 039 / D-045 (2026-10-22): Gate 2 never passes when its variants can't reach the code under
+  test (src/autosp/payload.py): unused PAYLOAD -> Gate 2 n/a, NEEDS_HUMAN_REVIEW for every class;
+  SQLi marker in no captured statement -> NEEDS_HUMAN_REVIEW (fallback only when no SQL captured);
+  RED told once at finish to use PAYLOAD. Re-check: **6 verified records were hollow (5 IDOR, 1
+  SQLi), none approved or merged**; corrected counts: 027 IDOR 2/5, 2026-10-15 baseline 11/16 (IDOR
+  2/5), 038 SQLi 3/5. SQLi re-run 5/5 (all query-shape rule); first Task 037 rescue (run 3).
+  Known-bad fixes still rejected. Pending founder: close the 6 jobs REJECTED (append-only, like 027);
+  IDOR re-run recommended.
 - Task 038 (2026-10-22, D0.1 under D-044): `run --scan` and scan-only `autosp scan` (src/autosp/
   discovery.py): Semgrep with autosp's 2 committed rules + osv-scanner, offline sandbox, output into
   the existing ingest; `discovery.completed` audited; coverage statement on every record, report and
@@ -285,8 +293,8 @@ Resume from: AGENTS.md, then this file.
   osv-scanner) and D0.2 (recommendation mode) only**, one brief at a time, free-tier on testapps,
   dev-model labelled. **D0.3 (DAST) and D0.4 (AI pentester) stay frozen** (egress mode and
   authorization-record table each need their own decision + STOP; counsel-reviewed template; named
-  staging target). Everything else stays under the freeze below. D0.1 done (038); next: D0.2 brief after the
-  founder reviews the 038 report.
+  staging target). Everything else stays under the freeze below. D0.1 done (038), D-045 integrity fix done (039);
+  next: D0.2 brief (040), awaiting approval.
 - Founder decisions (2026-10-15, second round): order push.sh retry, RED revision (037), Task
   034, Task 035 (all done). Then NO new features: only reliability fixes and partner-readiness
   work until the founder brings a partner. 036 approved as the plan (one AWS VM + RDS) but nothing
