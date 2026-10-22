@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 038 (2026-10-22, D0.1 under D-044): `run --scan` and scan-only `autosp scan` (src/autosp/
+  discovery.py): Semgrep with autosp's 2 committed rules + osv-scanner, offline sandbox, output into
+  the existing ingest; `discovery.completed` audited; coverage statement on every record, report and
+  evidence pack; no findings never "clean", scanner errors never zero (exit 7). Defaults
+  CWE-89/CWE-79/SCA, IDOR opt-in. Finalized reports rebuilt from the DB carry discovery too.
+  Baseline: SQLi 4/5, XSS 5/5, dependency 1/1. Surfaced: (1) first live Task 037 deferral (didn't
+  rescue the run); (2) **hollow Gate 2 when RED's PAYLOAD is unused** (SQLi run 1 "passed" 18/18
+  without testing any variant) - fix recommended, awaiting founder.
 - Task 035 (2026-10-15): docs/onboarding-runbook.md (Part A for the partner, Part B for the
   operator; replaces design-partner-setup.md). `autosp tenant add | map-installation | list`
   (src/autosp/tenant_admin.py): needs an RLS-bypassing operator role, refuses duplicates (exit 6),
@@ -277,7 +285,8 @@ Resume from: AGENTS.md, then this file.
   osv-scanner) and D0.2 (recommendation mode) only**, one brief at a time, free-tier on testapps,
   dev-model labelled. **D0.3 (DAST) and D0.4 (AI pentester) stay frozen** (egress mode and
   authorization-record table each need their own decision + STOP; counsel-reviewed template; named
-  staging target). Everything else stays under the freeze below. Next: Task 038 (D0.1) brief.
+  staging target). Everything else stays under the freeze below. D0.1 done (038); next: D0.2 brief after the
+  founder reviews the 038 report.
 - Founder decisions (2026-10-15, second round): order push.sh retry, RED revision (037), Task
   034, Task 035 (all done). Then NO new features: only reliability fixes and partner-readiness
   work until the founder brings a partner. 036 approved as the plan (one AWS VM + RDS) but nothing

@@ -10,3 +10,4 @@ local under artifacts/evidence/ (not committed).
 | 2026-10-15 | [2026-10-15-baseline.md](2026-10-15-baseline.md) | Baseline across SQLi, XSS, IDOR (x5) and dependency (x1) after Tasks 023-031: 14/16 verified |
 | 2026-10-15 | [2026-10-15-sqli-gate2.md](2026-10-15-sqli-gate2.md) | Task 033: SQLi Gate 2 query-shape rule before/after, 4/5 both ways, no disagreement; RED tool log explains the E1 miss |
 | 2026-10-15 | [2026-10-15-red-not-failing-yet.md](2026-10-15-red-not-failing-yet.md) | Task 037: 10/10 verified (SQLi, XSS x5) but the deferral never fired; effect not measurable from this sample |
+| 2026-10-22 | [2026-10-22-built-in-scanning.md](2026-10-22-built-in-scanning.md) | Task 038: `run --scan` on testapps: SQLi 4/5, XSS 5/5, dependency 1/1; found a hollow-Gate-2 case (unused PAYLOAD) |

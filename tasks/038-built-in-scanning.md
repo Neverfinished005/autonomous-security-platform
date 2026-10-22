@@ -1,7 +1,6 @@
 # Task 038: built-in scanning (Phase D0.1)
 
-Status: IN PROGRESS (approved 2026-10-22: own rules only, `run --scan` plus scan-only `autosp scan`,
-defaults CWE-89/CWE-79/SCA). Code done; baselines running.
+Status: DONE (2026-10-22; baseline in docs/reliability/2026-10-22-built-in-scanning.md).
 Window: Phase D0 (docs/BLUEPRINT_V2.md). Depends on: 002, 014, 017, 021, 025, 026.
 
 ## Goal
