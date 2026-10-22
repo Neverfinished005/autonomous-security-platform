@@ -30,6 +30,10 @@ Source: blueprint Part C.5-C.11.
   human gate, audited; per-tenant `retention` policy; runs after the webhook reply).
 - **Evidence and reporting:**
   - Per-job reports and assessment export (`report.py`, `export.py`).
+  - Built-in scanning (`discovery.py`, Task 038, D0.1 under D-044): `run --scan` / `autosp scan`
+    run Semgrep (autosp's committed rules) and osv-scanner in the offline sandbox; output feeds the
+    existing ingest. `discovery.completed` audit entry; every record carries the coverage statement;
+    no findings is never "clean", a scanner error is never zero findings.
   - Pilot evidence pack across a tenant's assessments (`evidence_pack.py`,
     `python -m autosp evidence-pack`, Task 034); escalation reasons come from the
     `finding.closed` audit entry (state + notes, recorded since Task 034).

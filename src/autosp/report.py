@@ -14,6 +14,8 @@ from typing import Any
 from autosp.cost import CostSummary
 from autosp.usage import LlmUsage, UsageEvent
 
+NO_FINDINGS = "no findings from these scanners and rules"  # never "clean" (D-044)
+
 LIMITATIONS = (
     "Verification covers the tested scope and the evidence listed here only; it is not a "
     "guarantee that the application is secure.",
@@ -49,6 +51,14 @@ def gate2_rule_lines(rule: str | None) -> list[str]:
     return [f"- Mutation check rule: {rule}"]
 
 
+def scanner_summary(sc: dict[str, Any]) -> str:
+    """One scanner's line in a discovery record: never 'clean', and an error is never zero."""
+    if not str(sc.get("status", "")).startswith("ok"):
+        return f"{sc.get('name')}: scanner {sc.get('status')}"
+    found = f"{sc['findings']} finding(s)" if sc.get("findings") else NO_FINDINGS
+    return f"{sc.get('name')}: {found}" + (f" ({sc['note']})" if sc.get("note") else "")
+
+
 def render_markdown(data: dict[str, Any]) -> str:
     cost = data.get("cost") or {}
     warning = upgrade_warning(data.get("upgrade"))
@@ -66,6 +76,13 @@ def render_markdown(data: dict[str, Any]) -> str:
         f"- Pull request: {data.get('pr_url') or 'not opened'}",
         f"- Approved by: {data.get('approver') or 'not approved'}",
         "",
+    ]
+    discovery = data.get("discovery")
+    if discovery:  # Task 038: autosp ran the scanners; the coverage statement always goes with it
+        lines += ["## Discovery (autosp ran the scanners)"]
+        lines += [f"- {scanner_summary(sc)}" for sc in discovery.get("scanners", [])]
+        lines += [f"- {discovery.get('coverage', '')}", ""]
+    lines += [
         "## Gates",
     ]
     gates = data.get("gates") or []

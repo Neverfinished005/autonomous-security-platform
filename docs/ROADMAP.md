@@ -90,6 +90,9 @@ with an existing decision (notably D-010 wedge, D-015 own scanner, the sandbox n
 the existing decision wins until the founder records an amendment.
 
 ## Backlog (founder-approved 2026-10-15, not scheduled)
+- Counsel review of the Semgrep public rule-pack license (Semgrep Rules License) before autosp ever
+  ships registry rules to customers. Until then, built-in scanning uses autosp's own committed rules
+  only (founder, 2026-10-22).
 - SQL observation for psycopg and SQLAlchemy in the SQLi Gate 2 query-shape rule (D-042 captures
   `sqlite3` only; other drivers fall back to RED-assertion variants, stated as such).
 - Re-run retained regression tests (Task 032) on later assessments of the same repository, to detect

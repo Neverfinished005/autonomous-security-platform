@@ -209,6 +209,12 @@ class WebhookService:
                 "SELECT approver FROM merge_approvals WHERE job_id = %s ORDER BY id DESC LIMIT 1",
                 (job_id,),
             ).fetchone()
+            found = conn.execute(  # Task 038: the job's assessment ran autosp's own scanners
+                "SELECT entry FROM audit_log WHERE kind = 'discovery.completed' "
+                "AND 'job-' || (entry->>'assessment_id') || '-' || %s = %s "
+                "ORDER BY seq DESC LIMIT 1",
+                (finding_id, job_id),
+            ).fetchone()
         if finding is None or job is None:
             return None
         finding.status = FindingStatus.VERIFIED
@@ -224,7 +230,13 @@ class WebhookService:
             sampled = decide(conn, tenant, job_id, finding_id, self.cfg.false_closure)
             audited = audit_summary(conn, self.cfg.false_closure).audited
         record = json.loads(finding.verification_record or "{}")
+        discovery = found[0] if found else None
         data: dict[str, Any] = {
+            "discovery": (
+                {"scanners": discovery["scanners"], "coverage": discovery["coverage"]}
+                if discovery
+                else None
+            ),
             "job_id": job_id,
             "finding_id": finding.finding_id,
             "source_tool": finding.source_tool,

@@ -63,8 +63,11 @@ Supported today:
    isn't a secret.
 4. On each repository's default branch, require **at least one approving review** before merging.
 
-### A4. Send findings
-Send the scanner output for each assessment. autosp reads:
+### A4. Send findings (optional)
+autosp can run its own scanners on the repositories in scope (built-in Semgrep rules and
+osv-scanner). Coverage is narrow today: two rules for Python (SQL injection, cross-site scripting)
+and known-vulnerable dependencies. If you already run scanners, sending their output adds to that.
+autosp reads:
 
 | Scanner | What to send |
 |---|---|
@@ -166,6 +169,10 @@ python -m autosp tenant list                                    # check: one ins
 ### B2. Running an assessment
 - **Assessment id:** 1-64 characters (letters, digits, `.`, `_`, `-`), unique per run, e.g.
   `acme-2026-10-20-1`. It names the jobs and branches.
+- **autosp's own scanners** (Task 038): replace `--sarif results.sarif` below with `--scan`.
+  Default classes become CWE-89,CWE-79,SCA. Scanner errors exit 7. `python -m autosp scan --repo
+  <checkout> --tenant <id> --authorization <doc id> [--out f.json]` lists findings without
+  remediating; both print the coverage statement. Refresh the OSV database first (B0).
 - **Code scanners** (SARIF):
   ```
   python -m autosp run --sarif results.sarif --repo <local checkout> --tenant <tenant id> \

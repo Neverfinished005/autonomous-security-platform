@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
 import signal
 import sys
@@ -20,13 +21,13 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
 
-from autosp import doctor, envfile, evidence_pack, false_closure, tenant_admin
+from autosp import discovery, doctor, envfile, evidence_pack, false_closure, tenant_admin
 from autosp.agents import providers
 from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
 from autosp.cost_report import build_report as build_cost_report
 from autosp.cost_report import write_report as write_cost_report
-from autosp.db import tenant_session
+from autosp.db import append_audit, tenant_session
 from autosp.export import export_assessment
 from autosp.false_closure import VERDICTS
 from autosp.github.app_auth import installation_token
@@ -45,6 +46,7 @@ from autosp.pipeline import (
     ScopeError,
     run_pipeline,
     run_pipeline_osv,
+    run_scan,
 )
 
 
@@ -67,6 +69,11 @@ def build_parser() -> argparse.ArgumentParser:
     src = r.add_mutually_exclusive_group(required=True)
     src.add_argument("--sarif", type=Path, help="SARIF from a code scanner")
     src.add_argument(
+        "--scan",
+        action="store_true",
+        help="autosp runs Semgrep and osv-scanner itself on --repo (D0.1; narrow coverage)",
+    )
+    src.add_argument(
         "--osv", type=Path, help="osv-scanner JSON (dependency findings; add SCA to --cwes)"
     )
     r.add_argument("--repo", type=Path, required=True)
@@ -75,7 +82,10 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--assessment", required=True)
     r.add_argument("--authorization", required=True, help="scope/authorization record id")
     r.add_argument("--paths", default="*", help="comma-separated authorized path globs")
-    r.add_argument("--cwes", default="CWE-89", help="comma-separated classes to remediate")
+    r.add_argument(
+        "--cwes",
+        help="comma-separated classes to remediate (default CWE-89; with --scan CWE-89,CWE-79,SCA)",
+    )
     r.add_argument(
         "--model-factory",
         default="env",
@@ -99,6 +109,11 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--artifacts", type=Path, default=Path("artifacts"))
     sub.add_parser("doctor", help="check configuration, database, GitHub App and model")
+    sc = sub.add_parser("scan", help="scan-only: list what autosp's own scanners find (D0.1)")
+    sc.add_argument("--repo", type=Path, required=True)
+    sc.add_argument("--tenant", type=uuid.UUID, required=True)
+    sc.add_argument("--authorization", required=True, help="scope/authorization record id")
+    sc.add_argument("--out", type=Path, help="also write the record and findings as JSON")
     t = sub.add_parser("tenant", help="operator: add tenants, map GitHub App installations")
     tsub = t.add_subparsers(dest="tenant_command", required=True)
     ta = tsub.add_parser("add", help="create a tenant (refuses a duplicate id or name)")
@@ -266,6 +281,39 @@ def _export(args: argparse.Namespace, dsn: str) -> int:
     return 0
 
 
+def _cwes(args: argparse.Namespace) -> tuple[str, ...]:
+    if args.cwes is None:
+        return discovery.DEFAULT_SCAN_CWES if getattr(args, "scan", False) else ("CWE-89",)
+    return tuple(c.strip() for c in args.cwes.split(",") if c.strip())
+
+
+def _scan(args: argparse.Namespace, dsn: str) -> int:
+    """Scan-only (Task 038): list what autosp's scanners find; nothing is remediated or stored
+    except the audited discovery record."""
+    if not args.authorization.strip():
+        print("rejected: no authorization basis given", file=sys.stderr)
+        return 3
+    found = discovery.discover(args.repo, "scan-only")
+    entry = {"scope": "scan-only", "repo": args.repo.name, "authorization": args.authorization}
+    with tenant_session(dsn, args.tenant) as conn:
+        append_audit(conn, args.tenant, "discovery.completed", {**entry, **found.record()})
+    print("\n".join(found.lines()))
+    for f in [*found.code_findings, *found.dependency_findings]:
+        print(f"- {f.finding_id} {f.category} {f.location}: {f.title[:120]}")
+    if args.out:
+        rows = [
+            {
+                "finding_id": f.finding_id,
+                "category": f.category,
+                "location": f.location,
+                "title": f.title,
+            }
+            for f in [*found.code_findings, *found.dependency_findings]
+        ]
+        args.out.write_text(json.dumps({**found.record(), "findings": rows}, indent=2), "utf-8")
+    return 7 if found.any_error else 0
+
+
 def _evidence_pack(args: argparse.Namespace, dsn: str) -> int:
     result = evidence_pack.generate(dsn, args.tenant, args.out, args.since, args.until)
     print(f"wrote {result.md_path} and {result.json_path} (sha256 {result.content_sha256})")
@@ -294,6 +342,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _evidence_pack(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
+    if args.command == "scan":
+        return _scan(args, dsn)
     if args.command == "tenant":
         return _tenant(args, dsn)
     if args.command == "audit":
@@ -315,7 +365,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             artifact_dir=args.artifacts,
             prices=load_prices(),
             authorized_paths=tuple(p.strip() for p in args.paths.split(",") if p.strip()),
-            enabled_cwes=tuple(c.strip() for c in args.cwes.split(",") if c.strip()),
+            enabled_cwes=_cwes(args),
             max_cost_usd=args.max_cost_usd,
             github_repo=args.github_repo,
             base_branch=args.base_branch,
@@ -329,16 +379,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
     deps = PipelineDeps(dsn=dsn, model_factory=factory, github=github)
+    found = None
     try:
-        if args.osv is not None:
-            result = run_pipeline_osv(args.osv.read_bytes(), cfg, deps)
+        if args.scan:
+            found = discovery.discover(args.repo, args.assessment)
+            print("\n".join(found.lines()))
+            results = run_scan(cfg, deps, found)
+        elif args.osv is not None:
+            results = [run_pipeline_osv(args.osv.read_bytes(), cfg, deps)]
         else:
-            result = run_pipeline(args.sarif.read_bytes(), cfg, deps)
+            results = [run_pipeline(args.sarif.read_bytes(), cfg, deps)]
     except (ScopeError, providers.DevRepoRefused) as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
-    print(f"findings={result.findings_total} suppressed={result.suppressed}")
-    for run in result.runs:
-        report = run.report_paths[0] if run.report_paths else "pending (awaiting human approval)"
-        print(f"{run.finding.finding_id}: {run.job.state.value} report={report}")
+    for result in results:
+        print(f"findings={result.findings_total} suppressed={result.suppressed}")
+        for run in result.runs:
+            pending = "pending (awaiting human approval)"
+            report = run.report_paths[0] if run.report_paths else pending
+            print(f"{run.finding.finding_id}: {run.job.state.value} report={report}")
+    if found is not None and found.any_error:
+        print("scanner error: see the discovery record above", file=sys.stderr)
+        return 7
     return 0

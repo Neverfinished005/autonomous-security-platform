@@ -1,6 +1,7 @@
 # Task 038: built-in scanning (Phase D0.1)
 
-Status: NOT STARTED (brief, awaiting approval). D-044 allows D0.1 to start.
+Status: IN PROGRESS (approved 2026-10-22: own rules only, `run --scan` plus scan-only `autosp scan`,
+defaults CWE-89/CWE-79/SCA). Code done; baselines running.
 Window: Phase D0 (docs/BLUEPRINT_V2.md). Depends on: 002, 014, 017, 021, 025, 026.
 
 ## Goal

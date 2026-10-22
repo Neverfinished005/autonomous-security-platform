@@ -21,7 +21,7 @@ import psycopg
 from autosp.cost import DEV_MODEL_LABEL
 from autosp.db import append_audit, tenant_session, verify_chain
 from autosp.false_closure import load_policy, pending, summary, verdict_for
-from autosp.report import LIMITATIONS
+from autosp.report import LIMITATIONS, scanner_summary
 from autosp.retention import REGRESSION_BRANCH_PREFIX
 
 CLASS_NAMES = {"CWE-89": "SQLi", "CWE-79": "XSS", "CWE-639": "IDOR", "SCA": "Dependency"}
@@ -131,6 +131,13 @@ def collect(
         "FROM audit_log WHERE kind = 'assessment.ingested' AND entry->>'assessment_id' = ANY(%s)",
         (aids,),
     )
+    discovered = _rows(  # Task 038: assessments where autosp ran the scanners itself
+        conn,
+        "SELECT entry FROM audit_log WHERE kind = 'discovery.completed' "
+        "AND entry->>'assessment_id' = ANY(%s) ORDER BY seq",
+        (aids,),
+    )
+    discovery_by = {d["entry"]["assessment_id"]: d["entry"] for d in discovered}
     links = _rows(
         conn,
         "SELECT l.assessment_id, f.finding_id, f.category, f.location, f.status, f.cost_to_close, "
@@ -278,6 +285,7 @@ def collect(
                 "raw_report_sha256": sorted(
                     r["sha256"] for r in raw if r["assessment_id"] == a["assessment_id"]
                 ),
+                "discovery": discovery_by.get(a["assessment_id"]),
             }
             for a in assessments
         ],
@@ -366,6 +374,13 @@ def render_markdown(data: dict[str, Any]) -> str:
             f"{a['authorization_basis'] or 'not recorded'} | "
             f"{', '.join(h[:16] for h in a['raw_report_sha256']) or 'none'} |"
         )
+    discovered = [a for a in data["assessments"] if a.get("discovery")]
+    if discovered:
+        lines += ["", "### Discovery (autosp ran the scanners itself)"]
+        for a in discovered:
+            sums = "; ".join(scanner_summary(sc) for sc in a["discovery"].get("scanners", []))
+            lines.append(f"- {a['assessment_id']}: {sums}")
+        lines.append(f"- {discovered[-1]['discovery'].get('coverage', '')}")
     lines += [
         "",
         "## Headline numbers",

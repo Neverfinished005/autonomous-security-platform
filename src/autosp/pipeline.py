@@ -13,7 +13,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,7 @@ from autosp.db import (
     save_pull_request,
     tenant_session,
 )
+from autosp.discovery import Discovery
 from autosp.false_closure import SamplingPolicy, decide, load_policy, summary
 from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import PullRequestRecord, open_fix_pr
@@ -92,6 +93,7 @@ class PipelineConfig:
     false_closure: SamplingPolicy = field(default_factory=load_policy)
     osv: OsvConfig | None = None  # None: config/scanners.toml (tests pass the fixture database)
     tenant_policy: TenantPolicy | None = None  # None: config/tenant_policies.toml for this tenant
+    discovery: dict[str, Any] | None = None  # Task 038: set when autosp ran the scanners itself
 
     def __post_init__(self) -> None:
         if not ASSESSMENT_ID.fullmatch(self.assessment_id):
@@ -200,7 +202,8 @@ def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSumm
     closed = {"status": run.finding.status.value, "state": run.job.state.value, "notes": run.notes}
     _persist(cfg, deps, run, "finding.closed", closed)
     run.report_paths = write_report(
-        report_data(run, summary, None, cfg.prices.dev_providers), cfg.artifact_dir / "reports"
+        report_data(run, summary, None, cfg.prices.dev_providers, cfg.discovery),
+        cfg.artifact_dir / "reports",
     )
     return summary
 
@@ -210,9 +213,11 @@ def report_data(
     cost: CostSummary | None,
     approver: str | None = None,
     run_dev_providers: frozenset[str] = frozenset(),
+    discovery: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     v = run.verification
     return {
+        "discovery": discovery,
         "job_id": run.job.job_id,
         "finding_id": run.finding.finding_id,
         "source_tool": run.finding.source_tool,
@@ -264,6 +269,26 @@ def _check_provider_scope(cfg: PipelineConfig, deps: PipelineDeps) -> None:
     check = getattr(deps.model_factory, "check_repo", None)
     if callable(check):
         check(cfg.repo)
+
+
+def run_scan(cfg: PipelineConfig, deps: PipelineDeps, found: Discovery) -> list[PipelineResult]:
+    """Task 038 (D0.1): findings from autosp's own scanners, through the unchanged pipeline.
+
+    The discovery record (scanners, status, counts, coverage statement) is audited first and
+    attached to every report. A scanner that errored contributes nothing, and says so."""
+    if not cfg.authorization_basis.strip():
+        raise ScopeError("no authorization basis recorded for this assessment")
+    record = found.record()
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        entry = {"assessment_id": cfg.assessment_id, "authorization": cfg.authorization_basis}
+        append_audit(conn, cfg.tenant_id, "discovery.completed", {**entry, **record})
+    cfg = replace(cfg, discovery=record)
+    results = []
+    if found.sarif is not None:
+        results.append(run_pipeline(found.sarif, cfg, deps))
+    if found.osv is not None:
+        results.append(run_pipeline_osv(found.osv, cfg, deps))
+    return results
 
 
 def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> PipelineResult:
@@ -563,6 +588,7 @@ def finalize_completed(
         run.false_closure_audit = audit_status(sampled, summary(conn, cfg.false_closure).audited)
     cost = _close(cfg, deps, run)
     run.report_paths = write_report(
-        report_data(run, cost, approver, cfg.prices.dev_providers), cfg.artifact_dir / "reports"
+        report_data(run, cost, approver, cfg.prices.dev_providers, cfg.discovery),
+        cfg.artifact_dir / "reports",
     )
     return cost
