@@ -26,6 +26,7 @@ from typing import Any
 from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
+from autosp.payload import payload_unused
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.unittest_output import UnitTestRun, parse_unittest
@@ -84,6 +85,13 @@ def _log_name(name: str) -> str:
     """A model-supplied tool name, made safe to log (printable, bounded)."""
     cleaned = "".join(c if c.isalnum() or c in "_-." else "?" for c in name[:40])
     return cleaned or "?"
+
+
+PAYLOAD_NOT_USED = (
+    "not finished: your test defines PAYLOAD but never uses it. Pass PAYLOAD to the code under "
+    "test (autosp substitutes attack variants through it), then run the test again, or call "
+    "finish again to stop."
+)
 
 
 def _reproduces(tr: UnitTestRun | None) -> bool:
@@ -214,6 +222,7 @@ def reproduce(
         finish_args: dict[str, Any] = {}
         last_run: UnitTestRun | None = None  # RED's own latest run of its current test
         deferred = False
+        payload_nudged = False  # Task 039 / D-045: told once that PAYLOAD must be used
 
         for _ in range(max_steps):
             response = client.complete(
@@ -238,7 +247,13 @@ def reproduce(
                 messages.append(Message("tool", f"rejected: tool {call.name!r} is not allowed"))
                 continue
             if call.name == "finish":
-                finish_args = call.args
+                finish_args = call.args or finish_args
+                source = (ws / SCRATCH / test_name).read_text("utf-8") if test_name else ""
+                if not payload_nudged and payload_unused(source):
+                    payload_nudged = True
+                    run.tool_log.append("finish: deferred (PAYLOAD not used)")
+                    messages.append(Message("tool", PAYLOAD_NOT_USED))
+                    continue
                 if not deferred and test_name is not None and not _reproduces(last_run):
                     # Task 037: once per run, say the test doesn't fail yet and let RED continue
                     # within the same step budget. The tier is still decided by the final run.

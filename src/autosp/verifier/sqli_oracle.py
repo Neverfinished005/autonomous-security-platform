@@ -14,9 +14,10 @@ only as a bound parameter), no statement raised a sqlite3 error (a payload that 
 syntax reached the SQL text), and the payload, raw or quote-doubled, is in no statement's SQL text.
 If the marker itself is in the baseline's SQL text, every variant fails: input is string-built SQL.
 
-No observable SQL (no statement captured, or the marker in no statement's parameters): every
-variant is skipped with UNOBSERVABLE in its reason and the verifier falls back to RED-assertion
-variants, stating that in the record (decision (a) of the Task 033 brief). Only `sqlite3` is
+No statement captured at all: every variant is skipped with UNOBSERVABLE and the verifier falls
+back to RED-assertion variants, stating that in the record (D-042 decision (a)). Statements captured
+but the marker in none of them: the variants cannot reach the code under test, so Gate 2 is
+NEEDS_HUMAN_REVIEW, never a fallback (D-045). Only `sqlite3` is
 captured; psycopg/SQLAlchemy capture is backlog.
 """
 

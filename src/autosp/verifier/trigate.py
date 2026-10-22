@@ -30,6 +30,7 @@ from typing import Any
 
 from autosp.agents.blue import BluePatch
 from autosp.models import Finding, VerificationOutcome
+from autosp.payload import payload_unused
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, TransitionError, transition
@@ -49,6 +50,12 @@ CORPUS_DIR = Path(__file__).parent / "payloads"
 SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw"})
 _SQL_HINTS = ("'", '"', "--", " or ", " union ", ";")
 SQL_FALLBACK_RULE = "red-assertions (no observable SQL)"  # D-042 decision (a)
+PAYLOAD_UNUSED = (
+    "payload not used by RED's test: Gate 2's variants cannot reach the code under test"
+)
+NO_STATEMENTS = (
+    "no sqlite3 statement captured"  # the only reason the D-042 fallback applies (D-045)
+)
 # Fallback substitution hints when RED's test has no PAYLOAD constant (older SQLi tests only).
 CLASS_HINTS: dict[str, tuple[str, ...]] = {"CWE-89": _SQL_HINTS}
 
@@ -420,6 +427,12 @@ def verify(
             variants = {"test_gate2_sqli.py": src}
     if red_src is None:
         gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, ["RED artifact missing"]))
+    elif payload_unused(red_src):  # D-045: a Gate 2 that cannot exercise the code never passes
+        gates.append(
+            GateResult(
+                "gate2", "n/a", VO.NEEDS_HUMAN_REVIEW, [f"rule={gate2_rule}", PAYLOAD_UNUSED]
+            )
+        )
     elif not corpus or not variants:
         gates.append(
             GateResult(
@@ -438,10 +451,16 @@ def verify(
             build_patched_tree(original, patch, ws)
             run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id)
         fallback: list[str] = []
+        unreachable = False
         if gate2_rule == sqli_oracle.ORACLE_VERSION and run.skipped:
             reason = _unobservable_reason(run.output)
             if reason is None or run.skipped != expected or run.failures or run.errors:
                 fallback = ["some variants skipped by the query-shape rule; cannot judge"]
+            elif not reason.startswith(NO_STATEMENTS):
+                # D-045: SQL ran but the payload reached none of it -> the variants cannot reach
+                # the code under test. Never fall back to equally hollow RED-assertion variants.
+                unreachable = True
+                fallback = [f"query-shape rule: {reason}", PAYLOAD_UNUSED]
             else:  # D-042 (a): no observable SQL -> today's Gate 2, and the record says so
                 gate2_rule = SQL_FALLBACK_RULE
                 fallback = [f"query-shape rule not applicable: {reason}"]
@@ -456,7 +475,9 @@ def verify(
             *fallback,
         ]
         code_rule = not gate2_rule.startswith("red-assertions")
-        if fallback and gate2_rule == sqli_oracle.ORACLE_VERSION:
+        if unreachable:
+            gates.append(GateResult("gate2", "n/a", VO.NEEDS_HUMAN_REVIEW, detail))
+        elif fallback and gate2_rule == sqli_oracle.ORACLE_VERSION:
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
         elif run.timed_out or run.ran < expected or (code_rule and run.errors):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
