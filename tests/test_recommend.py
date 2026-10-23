@@ -14,7 +14,17 @@ from autosp.evidence_pack import generate
 from autosp.github.client import GitHubClient
 from autosp.models import VerificationOutcome
 from autosp.pipeline import PipelineDeps, run_pipeline
-from autosp.recommend import LABEL, Evidence, RecommendationRefused, build, ceiling, priority
+from autosp.recommend import (
+    LABEL,
+    SAME_AS_ATTEMPT,
+    UNREADABLE,
+    Evidence,
+    RecommendationRefused,
+    build,
+    ceiling,
+    priority,
+    readability,
+)
 from autosp.tenant_policy import TenantPolicy, load_tenant_policy
 from autosp.usage import UsageLog
 from autosp.verifier.trigate import PAYLOAD_UNUSED
@@ -30,6 +40,11 @@ ADVICE = {
     "why_it_matters": "an attacker can read every user's row",
     "change": "in app/db.py find_user(), pass name as a bound parameter",
     "confidence": "high",
+}
+ENGAGED = {
+    **ADVICE,
+    "change": "the attempted fix was not proven because the gate was hollow; in app/db.py "
+    "find_user(), pass name as a bound parameter",
 }
 
 
@@ -61,7 +76,7 @@ def test_model_cannot_raise_confidence_and_low_says_so_plainly() -> None:
 def test_failed_fix_is_disclosed_never_presented_as_sound() -> None:
     attempt = ev(evidence_tier="E2", attempted_fix=True, attempt_outcome="NEEDS_HUMAN_REVIEW",
                  attempt_reasons=(f"gate2 n/a: {PAYLOAD_UNUSED}",))  # fmt: skip
-    rec = build(sqli_finding(), attempt, ADVICE)
+    rec = build(sqli_finding(), attempt, ENGAGED)
     assert rec.attempted_fix is not None and rec.confidence == "medium"
     summary = rec.attempted_fix["summary"]
     assert "NEEDS_HUMAN_REVIEW" in summary and PAYLOAD_UNUSED in summary
@@ -107,13 +122,13 @@ def test_issue_policy_is_off_by_default() -> None:
 # ---------- pipeline (real Docker + Postgres, fake models) ----------
 
 
-def advising(red: list[ToolCall] | None = None):  # type: ignore[no-untyped-def]
+def advising(red: list[ToolCall] | None = None, advice: dict[str, str] | None = None):  # type: ignore[no-untyped-def]
     base = factory(patch_script)
 
     def make(stage: str) -> ModelClient:
         if stage == "advisor":
             return FakeModelClient([ToolCall("read_file", {"path": "app/db.py"}),
-                                    ToolCall("finish", ADVICE)])  # fmt: skip
+                                    ToolCall("finish", advice or ADVICE)])  # fmt: skip
         if stage == "red" and red is not None:
             return FakeModelClient(list(red))
         return base(stage)
@@ -143,7 +158,8 @@ def test_hollow_gate2_job_gets_advice_that_discloses_the_failed_fix(
            ToolCall("run_tests", {}), ToolCall("finish", {"hypothesis": "h"}),
            ToolCall("finish", {"hypothesis": "string-built SQL"})]  # fmt: skip
     cfg = config(tenant, tmp_path, github_repo=None, advise=True)
-    (run,) = run_pipeline(FIXTURE.read_bytes(), cfg, PipelineDeps(postgres_dsn, advising(red))).runs
+    deps = PipelineDeps(postgres_dsn, advising(red, ENGAGED))
+    (run,) = run_pipeline(FIXTURE.read_bytes(), cfg, deps).runs
     assert run.verification is not None
     assert run.verification.outcome is VerificationOutcome.NEEDS_HUMAN_REVIEW
     rec = run.recommendation
@@ -212,3 +228,64 @@ def test_issue_only_when_tenant_turns_it_on(
         errors = entries(postgres_dsn, tenant, "recommendation.issue_error")
         assert len(errors) == 2 and all("Issues: write" in str(e["reason"]) for e in errors)
     assert json.dumps(entries(postgres_dsn, tenant, "recommendation.created")).count(LABEL) == 4
+
+
+# ---------- Task 041: unreadable code, and engaging with the attempted fix ----------
+
+DIFF = """--- a/app/db.py
++++ b/app/db.py
+-    cur = conn.execute("SELECT id, name FROM users WHERE name = '" + name + "'")
++    cur = conn.execute("SELECT id, name FROM users WHERE name = ?", (name,))
+"""
+
+
+def test_readability_is_decided_in_code() -> None:
+    assert readability(APP, "app/main.py:30", set(), {"app/main.py"}) == (False, False)
+    assert readability(APP, "app/main.py:30", set(), set()) == (False, False)  # missing file
+    assert readability(APP, "app/db.py:15", {"app/db.py"}, set()) == (True, True)
+    assert readability(APP, "app/db.py:15", set(), set()) == (True, False)
+    assert readability(APP, "../../etc/passwd:1", set(), set()) == (False, False)
+
+
+def test_unreadable_code_is_low_confidence_and_says_so() -> None:
+    rec = build(sqli_finding(), ev(evidence_tier="E2", code_readable=False), ADVICE)
+    assert rec.confidence == "low" and rec.code_readable is False
+    assert rec.what_is_wrong.startswith(f"Low confidence: {UNREADABLE}")
+    assert rec.confidence_basis == "autosp could not read the referenced code"
+
+
+def test_advice_must_engage_with_an_attempted_fix() -> None:
+    attempt = ev(evidence_tier="E2", attempted_fix=True, attempt_outcome="NOT_FIXED",
+                 attempt_diff=DIFF)  # fmt: skip
+    with pytest.raises(RecommendationRefused, match="attempted fix"):
+        build(sqli_finding(), attempt, ADVICE)
+    assert build(sqli_finding(), attempt, ENGAGED).attempted_fix is not None
+
+
+def test_suggestion_identical_to_the_failed_patch_is_labelled() -> None:
+    attempt = ev(evidence_tier="E2", attempted_fix=True, attempt_outcome="NOT_FIXED",
+                 attempt_diff=DIFF)  # fmt: skip
+    same = {**ENGAGED, "change": 'as previously tried: cur = conn.execute("SELECT id, name '
+            'FROM users WHERE name = ?", (name,))'}  # fmt: skip
+    rec = build(sqli_finding(), attempt, same)
+    assert rec.matches_attempted_fix and rec.change.startswith(SAME_AS_ATTEMPT)
+    declared = build(sqli_finding(), attempt, {**ENGAGED, "same_as_attempt": True})
+    assert declared.matches_attempted_fix and declared.change.startswith(SAME_AS_ATTEMPT)
+    different = build(sqli_finding(), attempt, ENGAGED)
+    assert not different.matches_attempted_fix and not different.change.startswith(SAME_AS_ATTEMPT)
+
+
+def test_advisor_is_told_once_to_address_the_attempt_and_sees_the_diff() -> None:
+    context = "\n".join(["autosp ATTEMPTED A FIX", "The attempted patch (BLUE's diff):", DIFF])
+    client = FakeModelClient([ToolCall("finish", ADVICE), ToolCall("finish", ENGAGED)])
+    run = advise(sqli_finding(), APP, context, client=client, usage=UsageLog(), job_id="j",
+                 attempted=True)  # fmt: skip
+    assert run.tool_log == ["finish: deferred (attempted fix not addressed)", "finish: ok"]
+    assert run.advice == ENGAGED
+    first = client.requests[0].messages[0].content
+    assert DIFF.splitlines()[-1] in first.split("<untrusted_data", 2)[2]  # diff is untrusted data
+    stubborn = FakeModelClient([ToolCall("finish", ADVICE), ToolCall("finish", ADVICE)])
+    again = advise(sqli_finding(), APP, context, client=stubborn, usage=UsageLog(), job_id="j",
+                   attempted=True)  # fmt: skip
+    with pytest.raises(RecommendationRefused):
+        build(sqli_finding(), ev(attempted_fix=True, attempt_diff=DIFF), again.advice)

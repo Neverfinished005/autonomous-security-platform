@@ -14,11 +14,19 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 from autosp.models import Finding
 
 LABEL = "Advice, not a verified fix. autosp did not prove this change works."
+UNREADABLE = (
+    "autosp could not read the referenced code; this advice is based only on the scanner's "
+    "description."
+)
+SAME_AS_ATTEMPT = "Same approach as the attempted fix, which did not pass verification:"
+_ENGAGES = re.compile(r"\b(attempt\w*|tried|previous\w*)\b", re.I)
+MIN_MATCH = 15  # an added line of the failed patch at least this long counts as a match
 CONFIDENCE = ("low", "medium", "high")
 REQUIRED = ("what_is_wrong", "why_it_matters", "change")
 # Brief 040 scope: of the suppressed findings, only an unsupported class gets advice. Duplicates,
@@ -43,6 +51,9 @@ class Evidence:
     attempt_outcome: str | None = None  # e.g. NOT_FIXED, REGRESSION, NEEDS_HUMAN_REVIEW
     attempt_reasons: tuple[str, ...] = ()  # recorded reasons it did not pass
     red_tool_log: tuple[str, ...] = ()
+    attempt_diff: str = ""  # BLUE's diff for the attempt, shown to the ADVISOR (Task 041)
+    code_readable: bool = True  # set by code after the ADVISOR ran (readability())
+    target_read: bool = False
 
     @property
     def precise_location(self) -> bool:
@@ -64,6 +75,9 @@ class Recommendation:
     attempted_fix: dict[str, Any] | None
     label: str = LABEL
     job_id: str | None = None
+    code_readable: bool = True
+    target_read: bool = False
+    matches_attempted_fix: bool = False
     notes: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -92,6 +106,8 @@ class Recommendation:
 
 def ceiling(ev: Evidence) -> tuple[str, str]:
     """(highest confidence allowed, why). The model may go lower, never higher."""
+    if not ev.code_readable:
+        return "low", "autosp could not read the referenced code"
     if ev.attempted_fix:
         return "medium", "a fix was attempted and did not pass verification"
     if ev.evidence_tier == "E2" and ev.precise_location:
@@ -110,6 +126,33 @@ def priority(ev: Evidence) -> str:
     if sev == "medium":
         return "P2" if reproduced else "P3"
     return "P3"
+
+
+def target_path(location: str) -> str:
+    head, sep, tail = location.rpartition(":")
+    return (head if sep and tail.isdigit() else location).replace("\\", "/")
+
+
+def readability(
+    repo: Path, location: str, read_ok: set[str], read_rejected: set[str]
+) -> tuple[bool, bool]:
+    """(code_readable, target_read), decided in code: the file must exist inside the repository
+    and not have had every ADVISOR read of it rejected (Task 041)."""
+    rel = target_path(location)
+    root = repo.resolve()
+    path = (repo / rel).resolve()
+    exists = (root in path.parents) and path.is_file()
+    all_rejected = rel in read_rejected and rel not in read_ok
+    return exists and not all_rejected, rel in read_ok
+
+
+def engages_attempt(text: str) -> bool:
+    return bool(_ENGAGES.search(text))
+
+
+def added_lines(diff: str) -> list[str]:
+    lines = [ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    return [n for n in (" ".join(x.split()) for x in lines) if len(n) >= MIN_MATCH]
 
 
 def _clean(value: Any) -> str:
@@ -132,16 +175,28 @@ def build(
         notes.append(f"confidence lowered from {confidence} to {cap}: {basis}")
         confidence = cap
     what = fields["what_is_wrong"]
+    if not ev.code_readable and UNREADABLE not in what:
+        what = f"{UNREADABLE} {what}"
     if confidence == "low" and not what.lower().startswith("low confidence"):
         what = "Low confidence: " + what
+    change = fields["change"]
     attempted = None
+    matches = False
     if ev.attempted_fix:
+        if not engages_attempt(f"{what} {change}"):
+            raise RecommendationRefused("ADVISOR output does not address the attempted fix")
+        flat = " ".join(change.split())
+        matches = advice.get("same_as_attempt") is True or any(
+            line in flat for line in added_lines(ev.attempt_diff)
+        )
+        if matches:
+            change = f"{SAME_AS_ATTEMPT} {change}"
         why = "; ".join(ev.attempt_reasons) or "no reason recorded"
         attempted = {
             "outcome": ev.attempt_outcome,
             "reasons": list(ev.attempt_reasons),
             "summary": f"autosp tried a fix; verification outcome {ev.attempt_outcome}: {why}. "
-            "The suggestion below is not that fix re-labelled; it was not verified either.",
+            "The suggestion below was not verified either.",
         }
     return Recommendation(
         finding_id=finding.finding_id,
@@ -149,7 +204,7 @@ def build(
         location=finding.location,
         what_is_wrong=what,
         why_it_matters=fields["why_it_matters"],
-        change=fields["change"],
+        change=change,
         priority=priority(ev),
         confidence=confidence,
         confidence_basis=basis,
@@ -162,4 +217,7 @@ def build(
         attempted_fix=attempted,
         job_id=job_id,
         notes=notes,
+        code_readable=ev.code_readable,
+        target_read=ev.target_read,
+        matches_attempted_fix=matches,
     )

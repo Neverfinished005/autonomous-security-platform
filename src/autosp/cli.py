@@ -10,6 +10,7 @@ installation mapped to the tenant (Task 035).
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import importlib
 import json
 import os
@@ -346,6 +347,10 @@ def _scan_advice(
         job = f"advise-scan-only-{f.finding_id}"
         context = "Found by autosp's own scanner. Not reproduced; no fix attempted."
         run = advise(f, args.repo, context, client=factory("advisor"), usage=UsageLog(), job_id=job)
+        readable, read = recommend.readability(
+            args.repo, f.location, run.read_ok, run.read_rejected
+        )
+        ev = dataclasses.replace(ev, code_readable=readable, target_read=read)
         base = {"scope": "scan-only", "repo": args.repo.name, "finding_id": f.finding_id}
         try:
             rec = recommend.build(f, ev, run.advice)

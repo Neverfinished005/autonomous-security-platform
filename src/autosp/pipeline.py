@@ -47,6 +47,7 @@ from autosp.recommend import (
     Recommendation,
     RecommendationRefused,
     build,
+    readability,
 )
 from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused, plan_upgrade
 from autosp.report import audit_status, cost_block, write_report
@@ -315,6 +316,10 @@ def _context(ev: Evidence) -> str:
             f"autosp ATTEMPTED A FIX and it did not pass verification ({ev.attempt_outcome})."
         )
         lines += [f"- {r}" for r in ev.attempt_reasons] or ["- no reason recorded"]
+        if ev.attempt_diff:  # Task 041: the ADVISOR must compare its advice with this patch
+            lines += ["The attempted patch (BLUE's diff):", ev.attempt_diff[:8000]]
+        else:
+            lines.append("No patch was produced by the attempt.")
     else:
         lines.append("No fix was attempted.")
     return "\n".join(lines)
@@ -335,7 +340,10 @@ def _record_recommendation(
         client=deps.model_factory("advisor"),
         usage=usage,
         job_id=job_id or f"advise-{cfg.assessment_id}-{finding.finding_id}",
+        attempted=ev.attempted_fix,
     )
+    readable, read = readability(cfg.repo, finding.location, advisor.read_ok, advisor.read_rejected)
+    ev = replace(ev, code_readable=readable, target_read=read)
     base = {"assessment_id": cfg.assessment_id, "finding_id": finding.finding_id, "job_id": job_id}
     try:
         rec = build(finding, ev, advisor.advice, job_id)
@@ -387,6 +395,7 @@ def _recommend_for_run(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun)
         attempt_outcome=outcome,
         attempt_reasons=reasons,
         red_tool_log=tuple(run.red.tool_log) if run.red else (),
+        attempt_diff=run.patch.diff if run.patch else "",
     )
     run.recommendation = _record_recommendation(
         cfg, deps, run.finding, ev, run.job.job_id, run.usage

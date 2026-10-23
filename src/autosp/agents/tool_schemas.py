@@ -69,6 +69,10 @@ TOOL_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
                     "description": "The specific file or function and the approach to change",
                 },
                 "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+                "same_as_attempt": {
+                    "type": "boolean",
+                    "description": "true if the change is the same as autosp's attempted fix",
+                },
             },
             ["what_is_wrong", "why_it_matters", "change", "confidence"],
         ),
