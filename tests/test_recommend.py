@@ -289,3 +289,10 @@ def test_advisor_is_told_once_to_address_the_attempt_and_sees_the_diff() -> None
                    attempted=True)  # fmt: skip
     with pytest.raises(RecommendationRefused):
         build(sqli_finding(), ev(attempted_fix=True, attempt_diff=DIFF), again.advice)
+
+
+def test_missing_file_is_stated_to_the_advisor_up_front() -> None:
+    from autosp.recommend import missing_file_note
+
+    assert "app/main.py does not exist" in missing_file_note(APP, "app/main.py:30")
+    assert missing_file_note(APP, "app/db.py:15") == ""

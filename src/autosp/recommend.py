@@ -146,6 +146,18 @@ def readability(
     return exists and not all_rejected, rel in read_ok
 
 
+def missing_file_note(repo: Path, location: str) -> str:
+    """A code-known fact for the ADVISOR's context: the referenced file isn't in the repository, so
+    it should not spend its steps searching, and must base its advice on the scanner alone."""
+    rel = target_path(location)
+    if readability(repo, location, set(), set())[0]:
+        return ""
+    return (
+        f"The referenced file {rel} does not exist in the repository; you cannot read it. Base "
+        "your advice only on the scanner's description and say that you could not see the code."
+    )
+
+
 def engages_attempt(text: str) -> bool:
     return bool(_ENGAGES.search(text))
 

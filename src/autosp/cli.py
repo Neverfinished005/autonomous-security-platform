@@ -345,7 +345,14 @@ def _scan_advice(
     for f in [*found.code_findings, *found.dependency_findings]:
         ev = recommend.Evidence(source=f.source_tool, severity=f.severity, location=f.location)
         job = f"advise-scan-only-{f.finding_id}"
-        context = "Found by autosp's own scanner. Not reproduced; no fix attempted."
+        context = " ".join(
+            x
+            for x in (
+                "Found by autosp's own scanner. Not reproduced; no fix attempted.",
+                recommend.missing_file_note(args.repo, f.location),
+            )
+            if x
+        )
         run = advise(f, args.repo, context, client=factory("advisor"), usage=UsageLog(), job_id=job)
         readable, read = recommend.readability(
             args.repo, f.location, run.read_ok, run.read_rejected

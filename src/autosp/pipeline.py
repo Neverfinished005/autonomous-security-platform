@@ -47,6 +47,7 @@ from autosp.recommend import (
     Recommendation,
     RecommendationRefused,
     build,
+    missing_file_note,
     readability,
 )
 from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused, plan_upgrade
@@ -333,10 +334,12 @@ def _record_recommendation(
     job_id: str | None,
     usage: UsageLog,
 ) -> Recommendation | None:
+    parts = (_context(ev), missing_file_note(cfg.repo, finding.location))
+    context = "\n".join(x for x in parts if x)
     advisor = advise(
         finding,
         cfg.repo,
-        _context(ev),
+        context,
         client=deps.model_factory("advisor"),
         usage=usage,
         job_id=job_id or f"advise-{cfg.assessment_id}-{finding.finding_id}",
