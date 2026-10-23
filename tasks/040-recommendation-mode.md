@@ -1,9 +1,8 @@
 # Task 040: recommendation mode (Phase D0.2)
 
-Status: IN PROGRESS (approved 2026-10-22: model-written text with code-capped confidence/priority;
-scope as listed; issues off by default; failed fixes disclosed, never re-suggested as sound). Code
-done; measurement next.
-Window: Phase D0 (docs/BLUEPRINT_V2.md). Depends on: 003, 005, 034, 038, 039.
+Status: DONE as built (2026-10-23); measurement in docs/reliability/2026-10-23-recommendations.md.
+Two follow-ups flagged, not built (D0.2 stopped per founder): low confidence when the code is
+unreadable; show the ADVISOR the attempted patch.
 
 ## Goal
 For findings autosp can't fix with proof, tell the team exactly what to change. Each one gets a

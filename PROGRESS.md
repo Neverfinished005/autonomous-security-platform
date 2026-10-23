@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 040 (2026-10-22/23, D0.2): recommendation mode (`run --advise`, `scan --advise`; recommend.py,
+  agents/advisor.py). Measurement found and fixed a schema bug (advisor stage had no tool schemas;
+  dc2bad7 + a test that every prompted stage has schemas). Hand review (one reviewer) of 7: 5 pass,
+  #6 flagged (failed attempt disclosed only by code; ADVISOR never sees the attempted patch), #7
+  fails (confident advice about a file that doesn't exist; ceiling only checks for a line number).
+  Not partner-ready until the unreadable-code cap is added.
 - Task 039 / D-045 (2026-10-22): Gate 2 never passes when its variants can't reach the code under
   test (src/autosp/payload.py): unused PAYLOAD -> Gate 2 n/a, NEEDS_HUMAN_REVIEW for every class;
   SQLi marker in no captured statement -> NEEDS_HUMAN_REVIEW (fallback only when no SQL captured);
@@ -295,7 +301,8 @@ Resume from: AGENTS.md, then this file.
   dev-model labelled. **D0.3 (DAST) and D0.4 (AI pentester) stay frozen** (egress mode and
   authorization-record table each need their own decision + STOP; counsel-reviewed template; named
   staging target). Everything else stays under the freeze below. D0.1 done (038), D-045 integrity fix done (039);
-  next: D0.2 brief (040), awaiting approval.
+  D0.2 done (040). **D0.1/D0.2 are the end of what was unfrozen;
+  stopped.** D0.3/D0.4 frozen.
 - Founder decisions (2026-10-15, second round): order push.sh retry, RED revision (037), Task
   034, Task 035 (all done). Then NO new features: only reliability fixes and partner-readiness
   work until the founder brings a partner. 036 approved as the plan (one AWS VM + RDS) but nothing

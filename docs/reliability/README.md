@@ -12,3 +12,4 @@ local under artifacts/evidence/ (not committed).
 | 2026-10-15 | [2026-10-15-red-not-failing-yet.md](2026-10-15-red-not-failing-yet.md) | Task 037: 10/10 verified (SQLi, XSS x5) but the deferral never fired; effect not measurable from this sample |
 | 2026-10-22 | [2026-10-22-built-in-scanning.md](2026-10-22-built-in-scanning.md) | Task 038: `run --scan` on testapps: SQLi 4/5, XSS 5/5, dependency 1/1; found a hollow-Gate-2 case (unused PAYLOAD) |
 | 2026-10-22 | [2026-10-22-hollow-gate2-recheck.md](2026-10-22-hollow-gate2-recheck.md) | Task 039: 6 verified records had a hollow Gate 2 (5 IDOR, 1 SQLi; none merged); corrected counts; SQLi 5/5 after the fix |
+| 2026-10-23 | [2026-10-23-recommendations.md](2026-10-23-recommendations.md) | Task 040: 7 recommendations hand-reviewed (one reviewer): 5 pass, 1 flagged (attempted fix not engaged), 1 fails (advice on unreadable code); schema bug found and fixed first |
