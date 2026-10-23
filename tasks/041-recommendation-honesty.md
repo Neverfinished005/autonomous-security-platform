@@ -1,9 +1,8 @@
 # Task 041: recommendation honesty fixes (D0.2 follow-up)
 
-Status: APPROVED to build (founder, 2026-10-23: "brief first, then build"). Freeze lifted for this
-task only; afterwards D0 stays frozen. Depends on: 040.
-
-Fixes the two problems from the Task 040 hand review (docs/reliability/2026-10-23-recommendations.md).
+Status: DONE (2026-10-23; #6 and #7 re-run and pass, see docs/reliability/2026-10-23-recommendations.md).
+Added during the re-run: a missing referenced file is stated to the ADVISOR up front.
+D0 stays frozen after this task.
 
 ## 1. Unreadable code means low confidence (#7: advice about a file that doesn't exist)
 - **Code decides readability, not the model.** The finding's file (its location without the line

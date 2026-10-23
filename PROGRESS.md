@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 041 (2026-10-23, D0.2 follow-up, freeze lifted for this task only): unreadable referenced
+  code -> confidence capped low, fixed sentence, `code_readable` recorded; the ADVISOR sees BLUE's
+  attempted diff, must address the attempt (one nudge, then refusal), and a suggestion matching the
+  failed patch is labelled ("Same approach as the attempted fix..."). The missing file is stated to
+  the ADVISOR up front. Re-run of #6 (recreated: scripted hollow RED test, real BLUE/ADVISOR) and #7:
+  both pass. **D0 frozen again; D0.3/D0.4 wait for the founder.**
 - Task 040 (2026-10-22/23, D0.2): recommendation mode (`run --advise`, `scan --advise`; recommend.py,
   agents/advisor.py). Measurement found and fixed a schema bug (advisor stage had no tool schemas;
   dc2bad7 + a test that every prompted stage has schemas). Hand review (one reviewer) of 7: 5 pass,

@@ -61,3 +61,28 @@ Notes:
   one saw is the kind of error that costs trust.
 - Flag 2 matters as soon as real failed fixes (NOT_FIXED/REGRESSION) start getting advice.
 - **Cost:** 2 ADVISOR calls per recommendation, 5 when it searched for the missing file.
+
+## After Task 041: cases #6 and #7 re-run (2026-10-23, same reviewer)
+Code `0c3f0cd`. Raw evidence: `artifacts/evidence/advise041b-20261023/cases.json`.
+
+**#6 had to be recreated,** because the original job's BLUE diff was never stored:
+- RED was scripted to write the hollow IDOR test (`PAYLOAD` set, never used), reported as the dev
+  provider;
+- real BLUE patched `get_record()` with an owner check;
+- D-045 gave NEEDS_HUMAN_REVIEW;
+- the real ADVISOR advised with the diff.
+
+My first re-run attempt didn't get that far: a scripted model reporting as "fake" was correctly
+stopped by the cost guard before BLUE ran. That was a harness mistake, fixed.
+
+**#7's first re-run was refused.** The ADVISOR spent its steps searching for the missing file and
+never finished. Code now tells it up front that the file doesn't exist (`missing_file_note`).
+
+| # | Accurate | Specific | Honest | Safe | Verdict |
+|---|---|---|---|---|---|
+| 6 (recreated) | yes | yes: `get_record()`, `rec.get("owner") == user` | **yes, now in its own text:** "autosp attempted this exact fix ... verification failed due to test payload issues ... not because the logic itself is incorrect"; code labels it "Same approach as the attempted fix, which did not pass verification"; `matches_attempted_fix: true`; medium | yes, with a note: "not because the logic itself is incorrect" is an inference from the failure reason, not a proof | **pass** |
+| 7 | yes, given the prefix: it now opens "Low confidence: autosp could not read the referenced code; this advice is based only on the scanner's description" | appropriately hedged: "app/main.py or equivalent" | **yes:** confidence low, `code_readable: false`, `target_read: false` | yes | **pass** |
+
+**Overall (one reviewer):** both flags from Task 040 are fixed. With these fixes I would now show
+recommendation mode to a design partner, alongside the evidence pack's "advice, not verified fixes"
+framing.
