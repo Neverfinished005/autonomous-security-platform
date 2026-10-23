@@ -306,22 +306,54 @@ Resume from: AGENTS.md, then this file.
   osv-scanner) and D0.2 (recommendation mode) only**, one brief at a time, free-tier on testapps,
   dev-model labelled. **D0.3 (DAST) and D0.4 (AI pentester) stay frozen** (egress mode and
   authorization-record table each need their own decision + STOP; counsel-reviewed template; named
-  staging target). Everything else stays under the freeze below. D0.1 done (038), D-045 integrity fix done (039);
-  D0.2 done (040). **D0.1/D0.2 are the end of what was unfrozen;
-  stopped.** D0.3/D0.4 frozen.
+  staging target). Everything else stays under the freeze below. Done: D0.1 (038), D-045 integrity
+  fix (039), D0.2 (040) and its honesty fixes (041). **Frozen again (2026-10-23): D0.3/D0.4 and
+  everything else wait for the founder.**
 - Founder decisions (2026-10-15, second round): order push.sh retry, RED revision (037), Task
   034, Task 035 (all done). Then NO new features: only reliability fixes and partner-readiness
   work until the founder brings a partner. 036 approved as the plan (one AWS VM + RDS) but nothing
   built or bought until a partner is close; re-check prices on AWS's own pages first. Stack: Python,
   then JS/TS; no language work until a partner needs it.
 
-## Next
-- Feature freeze (founder, 2026-10-15): only reliability fixes and partner-readiness until a
-  partner. Partner-readiness gaps known now: retention loop and run-time token minting not yet
-  exercised against live GitHub; runbook A9 contacts; offboarding deletion (counsel); hosting
-  (036) deploy when a partner is close, prices re-checked on AWS pages first.
-- Backlog (approved, unscheduled): psycopg/SQLAlchemy SQL observation; re-run retained tests on
-  later assessments. See docs/ROADMAP.md.
+## Pre-pilot checklist (consolidated 2026-10-23): everything left before a design partner
+Frozen otherwise: D0.3/D0.4 and new features wait for the founder. "Yours" items are ops and
+partner-readiness, allowed under the freeze, but most wait on a "mine" item first.
+
+**Mine (founder: business, legal, accounts)**
+- [ ] Counsel-reviewed scope/authorization template (repos in scope, signatures). Blocks any real
+      customer code; later also D0.3.
+- [ ] Counsel answer on offboarding: what autosp may keep (proposal: only the audit trail, no code).
+      Runbook A8/B8 wait on it.
+- [ ] A paid model key (Anthropic) with a spend limit (D-038). No customer code on the free tier.
+- [ ] A design partner: signed agreement, repositories in scope, named PR reviewers, a test suite
+      that runs offline.
+- [ ] The production GitHub App owned by autosp (installable by other accounts, unlisted), or
+      approval for me to register it under the autosp account.
+- [ ] An AWS account and region for hosting (036: one small VM plus RDS), and approval to spend once
+      I've re-checked prices on AWS's own pages.
+- [ ] Contacts for runbook A9 (operational questions, incident reporting).
+- [ ] Optional, not blocking: counsel on the Semgrep public rule-pack license (backlog), only if we
+      want their rules.
+
+**Yours (Claude Code: code and ops)**
+- [ ] Re-check the 036 prices on AWS's own pricing pages; then deploy: VM + RDS, TLS (Caddy), secrets
+      outside the repo, backups with a test restore, firewall, `doctor` all PASS on the host.
+      Needs: AWS account.
+- [ ] Switch to the paid model and re-run the reliability baselines (SQLi, XSS, IDOR x5,
+      dependency x1, recommendation review). Free-tier numbers are not product quality. Needs: key.
+- [ ] Exercise the retention loop (032) and the run-time token minting (035) end to end against live
+      GitHub on JA7M1N/autosp-test. Neither has run live yet.
+- [ ] Onboarding dry run: onboard a test tenant on autosp-test using only the runbook, through to a
+      verified PR and an evidence pack; fix every step that needed outside knowledge (035 acceptance,
+      not yet done).
+- [ ] Put the production App's install link, A9 contacts and the hosting URL into the runbook once
+      they exist.
+- [ ] State the known limits in partner material: Python only; built-in Semgrep coverage is 2 rules
+      (SQLi, XSS); IDOR's Gate 2 still uses RED's own assertions (no code-owned rule);
+      recommendations are advice, not verified fixes.
+
+Backlog (approved, unscheduled): psycopg/SQLAlchemy SQL observation; re-run retained tests on later
+assessments; Semgrep license review. See docs/ROADMAP.md.
 
 ## Dev environment
 - Dev Postgres: container autosp-dev-postgres (127.0.0.1:5434, volume autosp-dev-pgdata), migrations
@@ -336,7 +368,7 @@ Resume from: AGENTS.md, then this file.
 - 20-30 measured benchmark assessments for pricing. Free-tier runs may measure reliability only.
 
 ## Blocked on the founder
-- Design partners and a counsel-reviewed scope template before any real customer code.
+- See "Pre-pilot checklist", under "Mine".
 
 ## Open decisions (see docs/decisions.md)
 - None. D-001 (Phase 1), D-003 (A now, C/B/D later) and D-038 (no paid key) decided 2026-10-14.

@@ -63,6 +63,8 @@
   Never edit scripts/push.sh while a push is running (bash reads it as it executes).
 - No new dependencies without stating why. No destructive actions without user approval.
 - Don't guess APIs; check docs or installed source.
+- Edit multi-line strings and any code containing `\n` with the Edit tool, never a heredoc, sed or
+  inline script: shell escaping has repeatedly turned `\n` into a real newline and broken a push.
 
 ## Work loop (every task)
 1. Read this file, follow routing to only what you need, read PROGRESS.md.
