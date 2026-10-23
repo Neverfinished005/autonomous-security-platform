@@ -2,7 +2,7 @@
 
 These only help the model fill arguments correctly. The agents' code-side checks (allowlists, path
 containment, filename pattern, protected paths) remain the real defense and run regardless.
-Keyed by stage because `finish` takes different arguments in RED and BLUE.
+Keyed by stage because `finish` takes different arguments in RED, BLUE and ADVISOR.
 """
 
 from __future__ import annotations
@@ -57,6 +57,21 @@ TOOL_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
         ),
         "run_tests": _NO_ARGS,
         "finish": _obj({"root_cause": _STRING, "residual_concerns": _STRING}, ["root_cause"]),
+    },
+    "advisor": {  # Task 040: read-only; confidence/priority ceilings are applied in code
+        "read_file": _obj({"path": _PATH}, ["path"]),
+        "finish": _obj(
+            {
+                "what_is_wrong": _STRING,
+                "why_it_matters": _STRING,
+                "change": {
+                    "type": "string",
+                    "description": "The specific file or function and the approach to change",
+                },
+                "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+            },
+            ["what_is_wrong", "why_it_matters", "change", "confidence"],
+        ),
     },
 }
 

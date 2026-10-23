@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from autosp.agents.advisor import ADVISOR_TOOLS
 from autosp.agents.blue import BLUE_TOOLS
 from autosp.agents.model_client import Message, ModelRequest
 from autosp.agents.red import RED_TOOLS
@@ -16,7 +17,10 @@ from autosp.agents.transports import AnthropicTransport, GeminiTransport
 FIXTURES = Path(__file__).parent / "fixtures" / "providers"
 
 
-@pytest.mark.parametrize(("stage", "tools"), [("red", RED_TOOLS), ("blue", BLUE_TOOLS)])
+@pytest.mark.parametrize(
+    ("stage", "tools"),
+    [("red", RED_TOOLS), ("blue", BLUE_TOOLS), ("advisor", ADVISOR_TOOLS)],
+)
 def test_every_allowed_tool_has_a_closed_schema(stage: str, tools: tuple[str, ...]) -> None:
     assert set(TOOL_SCHEMAS[stage]) == set(tools)
     for tool in tools:
@@ -35,6 +39,7 @@ def test_required_arguments_match_the_proposal() -> None:
     assert req[("red", "finish")] == {"hypothesis", "confidence"}
     assert req[("blue", "write_file")] == {"path", "content"}
     assert req[("blue", "finish")] == {"root_cause"}
+    assert req[("advisor", "finish")] == {"what_is_wrong", "why_it_matters", "change", "confidence"}
 
 
 def test_filename_pattern_matches_red_code_side_check() -> None:
@@ -85,3 +90,11 @@ def test_anthropic_sends_schemas(stage: str) -> None:
     AnthropicTransport(model="m", api_key="k", http=post).send(req)
     sent = {t["name"]: t["input_schema"] for t in payloads[0]["tools"]}
     assert sent == {t: schema_for(stage, t) for t in tools}
+
+
+def test_every_model_stage_has_tool_schemas() -> None:
+    # Task 040 lesson: a stage without schemas gets closed empty objects, so a real model cannot
+    # pass any arguments (fake-model tests never notice). Every prompted stage must be covered.
+    from autosp.pipeline import PROMPT_VERSIONS
+
+    assert set(PROMPT_VERSIONS) <= set(TOOL_SCHEMAS)
