@@ -346,16 +346,21 @@ partner-readiness, allowed under the freeze, but most wait on a "mine" item firs
       want their rules.
 
 **Yours (Claude Code: code and ops)**
-- [ ] Re-check the 036 prices on AWS's own pricing pages; then deploy: VM + RDS, TLS (Caddy), secrets
-      outside the repo, backups with a test restore, firewall, `doctor` all PASS on the host.
-      Needs: AWS account.
+- [x] Re-check the 036 prices on AWS's own sources (2026-10-29): Lightsail 2 GB $12 + RDS
+      db.t4g.micro $11.68 + 20 GB gp3 $2.30, about $26/month (4 GB VM: about $38). Lightsail's
+      $15 database has no encryption, so it's out (D-002). See tasks/036.
+- [ ] Deploy: VM + RDS, TLS (Caddy), secrets outside the repo, backups with a test restore,
+      firewall, `doctor` all PASS on the host. Needs: AWS account.
 - [ ] Switch to the paid model and re-run the reliability baselines (SQLi, XSS, IDOR x5,
       dependency x1, recommendation review). Free-tier numbers are not product quality. Needs: key.
-- [ ] Exercise the retention loop (032) and the run-time token minting (035) end to end against live
-      GitHub on JA7M1N/autosp-test. Neither has run live yet.
-- [ ] Onboarding dry run: onboard a test tenant on autosp-test using only the runbook, through to a
-      verified PR and an evidence pack; fix every step that needed outside knowledge (035 acceptance,
-      not yet done).
+- [x] Run-time token minting (035) verified live, 2026-10-29: it works on autosp-test and is
+      refused for any other repo.
+- [ ] Retention loop (032) live on autosp-test. Blocked: main is already fixed (PR #3), so a
+      vulnerable baseline must be restored first (founder PR, like #2).
+- [ ] Onboarding dry run (2026-10-29), done through B2: 10 runbook gaps found, two serious (stale
+      checkout; no installation move/unmap procedure). See docs/onboarding-dryrun-2026-10-29.md.
+      Remaining: B3-B5 after the baseline is restored; then fix the gaps (runbook text, plus small
+      code changes for `doctor` checks and the stale-checkout guard, which need approval).
 - [ ] Put the production App's install link, A9 contacts and the hosting URL into the runbook once
       they exist.
 - [ ] State the known limits in partner material: Python only; built-in Semgrep coverage is 2 rules

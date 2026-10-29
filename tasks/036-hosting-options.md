@@ -52,6 +52,39 @@ tax, data transfer beyond the included allowance, or the model API.
 - **Logs:** the service already logs delivery id, event and outcome only. Ship them to CloudWatch
   or keep them on disk with rotation.
 
+## Prices re-checked on AWS's own sources (2026-10-29)
+Sources:
+- the Lightsail pricing page (aws.amazon.com/lightsail/pricing);
+- AWS's public RDS price list for us-east-1, published 2026-10-29T07:06:35Z
+  (pricing.us-east-1.amazonaws.com).
+
+Monthly figures assume 730 hours. US East (N. Virginia), on-demand, before tax.
+
+| Item | Price (AWS) | Monthly |
+|---|---|---|
+| Lightsail Linux 2 GB / 2 vCPU / 60 GB SSD / 3 TB transfer (public IPv4) | $12/month | **$12** |
+| Lightsail Linux 4 GB / 2 vCPU / 80 GB SSD / 4 TB | $24/month | $24 |
+| RDS PostgreSQL db.t4g.micro, Single-AZ | $0.016/hour | **$11.68** |
+| RDS PostgreSQL db.t4g.small, Single-AZ | $0.032/hour | $23.36 |
+| RDS gp3 storage | $0.115 per GB-month | 20 GB = **$2.30** |
+| RDS backup storage beyond the free allocation (equal to the DB size) | $0.095 per GB-month | ~$0 at pilot size |
+| T4g CPU credits, only if sustained use exceeds baseline | $0.075 per vCPU-hour | usually $0 |
+
+- **Recommended plan:** Lightsail 2 GB + RDS db.t4g.micro + 20 GB gp3 = **about $26/month**. That
+  falls inside the brief's $25-30 estimate.
+- **If the sandbox's Semgrep container (1 GB memory limit) proves tight on 2 GB:** the 4 GB plan
+  makes it **about $38/month**.
+- **Lightsail managed databases instead of RDS:** the $15/month plan has **no encryption** (the
+  page lists "Encryption: No"), which fails D-002's encryption-at-rest requirement. The cheapest
+  encrypted plan is $30/month (2 GB). RDS db.t4g.micro is cheaper and encrypted.
+- **Not priced:**
+  - the Lightsail-to-RDS connection (VPC peering, free to set up; small data-transfer charges are
+    possible);
+  - S3 for off-box dumps (cents);
+  - tax.
+
+  The Lightsail database plans weren't confirmed as PostgreSQL on that page.
+
 ## Recommendation
 **Option A on AWS: one Lightsail or EC2 instance in the region the later AWS deployment will use,
 with RDS for Postgres from day one** (about $25-30 a month in total).
