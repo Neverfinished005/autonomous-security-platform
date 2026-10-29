@@ -1,7 +1,7 @@
 # Task 042: compliance evidence mapping (Phase B1)
 
-Status: APPROVED to build (founder, 2026-10-29: "brief first, then build, then stop for my
-approval"). The freeze is lifted for B1 only. Depends on: 011, 012, 015, 024, 032, 034.
+Status: BUILT, awaiting founder approval (2026-10-29). Mapping stays pending compliance-advisor
+review. Dev-tenant bundle reviewed by hand (1 merged fix, PR #3).
 
 ## Goal
 Map each **verified, merged** fix and its audit trail to the SOC 2 and ISO/IEC 27001 controls it

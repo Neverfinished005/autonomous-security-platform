@@ -1,0 +1,55 @@
+# Compliance evidence mapping (Task 042, Phase B1). Read by src/autosp/compliance.py; no control
+# mapping lives in code. This is SUPPORTING EVIDENCE for a team preparing for an audit, never a
+# certification, attestation or audit opinion (AGENTS.md: "supports evidence for").
+#
+# status: "pending compliance-advisor review" until the founder confirms an advisor reviewed this
+# file. Then set status = "advisor-reviewed" and fill reviewed_by and reviewed_on. Exports print
+# the status prominently on every page.
+#
+# Control titles are short names, NOT quoted control text; exact wording is UNVERIFIED until the
+# advisor checks it. Evidence kinds must be one of:
+#   finding_detected  the scanner finding and its input hash (what was found, by which tool)
+#   reproduced        RED's executable reproduction (E2) and its test hash
+#   verified          the verifier's gate results for the exact patch hash
+#   human_approved    the human reviewer's approval, bound to the exact patch hash
+#   merged            the merge reported by GitHub for autosp's exact commit
+#   regression_test_retained  RED's test merged as a lasting regression test (retention loop)
+
+status = "pending compliance-advisor review"
+reviewed_by = ""
+reviewed_on = ""
+
+[[control]]
+id = "SOC2-CC7.1"
+framework = "SOC 2 (AICPA Trust Services Criteria, 2017, revised points of focus 2022)"
+title = "Detection and monitoring of vulnerabilities"
+evidence = ["finding_detected", "reproduced"]
+relates = "Shows a specific vulnerability was identified by a scanner and confirmed with an executable reproduction before any change."
+
+[[control]]
+id = "SOC2-CC8.1"
+framework = "SOC 2 (AICPA Trust Services Criteria, 2017, revised points of focus 2022)"
+title = "Change management"
+evidence = ["verified", "human_approved", "merged"]
+relates = "Shows the change was tested by independent checks, approved by a named human for the exact patch, and merged through the code host."
+
+[[control]]
+id = "ISO27001-A.8.8"
+framework = "ISO/IEC 27001:2022 Annex A"
+title = "Management of technical vulnerabilities"
+evidence = ["finding_detected", "reproduced", "verified", "merged"]
+relates = "Shows a technical vulnerability was identified, reproduced and remediated, and the remediation verified and merged into the main branch (merging is not deployment; autosp does not see deployments)."
+
+[[control]]
+id = "ISO27001-A.8.28"
+framework = "ISO/IEC 27001:2022 Annex A"
+title = "Secure coding"
+evidence = ["verified", "regression_test_retained"]
+relates = "Shows insecure code was corrected with checks that the fix holds against attack variants, and, where merged, a regression test was kept."
+
+[[control]]
+id = "ISO27001-A.8.32"
+framework = "ISO/IEC 27001:2022 Annex A"
+title = "Change management"
+evidence = ["human_approved", "merged"]
+relates = "Shows the code change was reviewed and approved by a named human before merge."

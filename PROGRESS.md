@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 042 (2026-10-29, Phase B1, freeze lifted for B1 only): `python -m autosp compliance-export`
+  (src/autosp/compliance.py, config/compliance_controls.toml). Verified, merged fixes only (COMPLETED),
+  mapped to SOC 2 CC7.1/CC8.1 and ISO 27001:2022 A.8.8/A.8.28/A.8.32 from config; evidence kinds per
+  exact job (a later run's verification record is never borrowed); excluded jobs and recommendations
+  counted with reasons; disclaimer in every file; "pending compliance-advisor review" banner; manifest
+  of hashes plus zip; broken chain exit 4; audited. Dev bundle: 1 fix (PR #3). **Awaiting founder
+  approval; stopped.**
 - Task 041 (2026-10-23, D0.2 follow-up, freeze lifted for this task only): unreadable referenced
   code -> confidence capped low, fixed sentence, `code_readable` recorded; the ADVISOR sees BLUE's
   attempted diff, must address the attempt (one nudge, then refusal), and a suggestion matching the

@@ -211,7 +211,11 @@ python -m autosp audit record --tenant <tenant id> --job <job id> --verdict fals
 ```
 python -m autosp evidence-pack --tenant <tenant id> [--since YYYY-MM-DD] [--until YYYY-MM-DD]
 python -m autosp export --tenant <tenant id> --assessment <id> --out <dir>    # one assessment, full trail
+python -m autosp compliance-export --tenant <tenant id> [--since ...] [--until ...]   # SOC 2 / ISO 27001 support
 ```
+- The compliance bundle is supporting evidence only, never a certification or audit opinion. Its
+  mappings stay "pending compliance-advisor review" until the founder confirms an advisor review
+  (config/compliance_controls.toml). Don't present it as reviewed before then.
 - The pack goes to `artifacts/evidence/<tenant>-<date>.md` and `.json`.
 - Exit 4 means the audit chain is broken: stop, and don't send anything.
 

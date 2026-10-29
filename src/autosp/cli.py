@@ -22,7 +22,16 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
 
-from autosp import discovery, doctor, envfile, evidence_pack, false_closure, recommend, tenant_admin
+from autosp import (
+    compliance,
+    discovery,
+    doctor,
+    envfile,
+    evidence_pack,
+    false_closure,
+    recommend,
+    tenant_admin,
+)
 from autosp.agents import providers
 from autosp.agents.advisor import advise
 from autosp.agents.model_client import ModelClient
@@ -112,6 +121,14 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--since", type=date.fromisoformat, help="YYYY-MM-DD (default: all)")
     ev.add_argument("--until", type=date.fromisoformat, help="YYYY-MM-DD (default: now)")
     ev.add_argument("--out", type=Path, default=Path("artifacts") / "evidence")
+    ce = sub.add_parser(
+        "compliance-export",
+        help="SOC 2 / ISO 27001 supporting-evidence bundle for verified, merged fixes (B1)",
+    )
+    ce.add_argument("--tenant", type=uuid.UUID, required=True)
+    ce.add_argument("--since", type=date.fromisoformat, help="YYYY-MM-DD (default: all)")
+    ce.add_argument("--until", type=date.fromisoformat, help="YYYY-MM-DD (default: now)")
+    ce.add_argument("--out", type=Path, default=Path("artifacts") / "compliance")
     sv = sub.add_parser("serve", help="run the GitHub webhook service")
     sv.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     sv.add_argument("--port", type=int, default=8080)
@@ -374,6 +391,20 @@ def _scan_advice(
     return out
 
 
+def _compliance_export(args: argparse.Namespace, dsn: str) -> int:
+    try:
+        result = compliance.export(dsn, args.tenant, args.out, args.since, args.until)
+    except compliance.MappingError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    print(f"wrote {result.directory} and {result.zip_path} (manifest {result.manifest_sha256})")
+    print("supporting evidence only; not a certification or audit opinion")
+    if not result.chain_ok:
+        print("AUDIT CHAIN BROKEN: see the bundle README for details", file=sys.stderr)
+        return 4
+    return 0
+
+
 def _evidence_pack(args: argparse.Namespace, dsn: str) -> int:
     result = evidence_pack.generate(dsn, args.tenant, args.out, args.since, args.until)
     print(f"wrote {result.md_path} and {result.json_path} (sha256 {result.content_sha256})")
@@ -400,6 +431,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export(args, dsn)
     if args.command == "evidence-pack":
         return _evidence_pack(args, dsn)
+    if args.command == "compliance-export":
+        return _compliance_export(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
     if args.command == "scan":

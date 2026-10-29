@@ -39,6 +39,11 @@ Source: blueprint Part C.5-C.11.
     the "advice, not a verified fix" label and discloses any failed fix attempt. Stored as
     `recommendation.created` audit entries; evidence pack counts them separately. Optional GitHub
     issue per tenant (`recommendation_issues`, off by default; needs Issues: write).
+  - Compliance evidence bundle (`compliance.py`, `python -m autosp compliance-export`, Task 042,
+    Phase B1): verified, merged fixes mapped to SOC 2 / ISO 27001 controls from
+    `config/compliance_controls.toml` (no mapping in code); every file carries the "supporting
+    evidence only, not a certification or audit opinion" disclaimer; mapping marked pending
+    compliance-advisor review until the founder confirms; manifest of file hashes; audited.
   - Pilot evidence pack across a tenant's assessments (`evidence_pack.py`,
     `python -m autosp evidence-pack`, Task 034); escalation reasons come from the
     `finding.closed` audit entry (state + notes, recorded since Task 034).
