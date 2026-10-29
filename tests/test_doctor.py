@@ -62,7 +62,8 @@ def render(checks: list[doctor.Check]) -> tuple[int, str]:
 
 
 def test_all_good_passes_with_model_skipped(good_env: None, gh: FakeGitHub) -> None:
-    checks = doctor.run_checks(api=gh.base_url)
+    local = [doctor.Check(n, "PASS", "ok") for n in ("docker", "osv database", "semgrep image")]
+    checks = doctor.run_checks(api=gh.base_url, local=lambda: local)
     s = statuses(checks)
     assert all(v == "PASS" for k, v in s.items() if k != "model provider"), s
     assert s["model provider"] == "SKIP"

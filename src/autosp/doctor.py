@@ -7,6 +7,7 @@ responses only by app slug and installation ids (not secrets).
 from __future__ import annotations
 
 import os
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,8 @@ from autosp.agents.providers import KEY_VARS, MODEL_VARS
 from autosp.agents.transports import TRANSPORTS
 from autosp.github.app_auth import make_app_jwt
 from autosp.github.client import GitHubClient, GitHubError
+from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
+from autosp.verifier.rescan import load_scanner
 
 GITHUB_API = "https://api.github.com"
 GITHUB_VARS = (
@@ -126,13 +129,62 @@ def check_model() -> Check:
     return Check("model provider", "SKIP", "transport present; live call not made by doctor")
 
 
-def run_checks(api: str = GITHUB_API) -> list[Check]:
+Docker = Callable[[list[str]], subprocess.CompletedProcess[str]]
+
+
+def _docker(args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["docker", *args], capture_output=True, text=True, timeout=30, check=False
+    )
+
+
+def check_local_tools(docker: Docker = _docker, osv: OsvConfig | None = None) -> list[Check]:
+    """Runbook B0 prerequisites (dry run, 2026-10-29): Docker, the OSV database's age, Semgrep."""
+    try:
+        up = docker(["info", "--format", "{{.ServerVersion}}"]).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        up = False
+    checks = [
+        Check(
+            "docker",
+            "PASS" if up else "FAIL",
+            "daemon running" if up else "not running (start Docker Desktop)",
+        )
+    ]
+    cfg = osv or load_osv()
+    downloaded, problem = db_status(cfg)
+    checks.append(
+        Check(
+            "osv database",
+            "FAIL" if problem else "PASS",
+            problem or f"downloaded {str(downloaded)[:10]}, within {cfg.max_db_age_days:g} days",
+        )
+    )
+    if not up:
+        checks.append(Check("semgrep image", "SKIP", "needs Docker"))
+        return checks
+    image = load_scanner().image
+    present = docker(["image", "inspect", "--format", "{{.Id}}", image]).returncode == 0
+    checks.append(
+        Check(
+            "semgrep image",
+            "PASS" if present else "FAIL",
+            "pinned image present" if present else "missing (run scripts/setup-scanners.sh)",
+        )
+    )
+    return checks
+
+
+def run_checks(
+    api: str = GITHUB_API, local: Callable[[], list[Check]] = check_local_tools
+) -> list[Check]:
     key_check, pem = check_private_key()
     return [
         *check_env(),
         check_database(),
         key_check,
         *check_github_app(pem, api),
+        *local(),
         check_model(),
     ]
 

@@ -359,8 +359,10 @@ partner-readiness, allowed under the freeze, but most wait on a "mine" item firs
       vulnerable baseline must be restored first (founder PR, like #2).
 - [ ] Onboarding dry run (2026-10-29), done through B2: 10 runbook gaps found, two serious (stale
       checkout; no installation move/unmap procedure). See docs/onboarding-dryrun-2026-10-29.md.
-      Remaining: B3-B5 after the baseline is restored; then fix the gaps (runbook text, plus small
-      code changes for `doctor` checks and the stale-checkout guard, which need approval).
+      All 10 gaps fixed (2026-10-29, founder-approved): runbook text; `doctor` now checks docker,
+      osv database age and the semgrep image; `run --github-repo` refuses a stale or modified
+      checkout. The orphan tenant is left in place (append-only audit; noted). Baseline restore
+      PR JA7M1N/autosp-test#4 opened for the founder to merge. Remaining: B3-B5 once #4 is merged.
 - [ ] Put the production App's install link, A9 contacts and the hosting URL into the runbook once
       they exist.
 - [ ] State the known limits in partner material: Python only; built-in Semgrep coverage is 2 rules

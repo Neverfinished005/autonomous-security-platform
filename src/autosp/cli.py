@@ -15,12 +15,14 @@ import importlib
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 from autosp import (
     compliance,
@@ -173,6 +175,37 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--since", type=datetime.fromisoformat)
     c.add_argument("--out", type=Path, required=True)
     return p
+
+
+def _git(repo: Path, *args: str) -> str | None:
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def checkout_mismatch(
+    repo: Path, client: GitHubClient, github_repo: str, base_branch: str, git: Any = _git
+) -> str | None:
+    """Onboarding dry run, 2026-10-29: patching a stale or modified checkout would open a PR whose
+    fix was made against code that isn't on the remote branch. None means the checkout matches."""
+    head = git(repo, "rev-parse", "HEAD")
+    if not head:
+        return f"--repo {repo} is not a git checkout; clone {github_repo} and pull {base_branch}"
+    remote = client.request("GET", f"/repos/{github_repo}/git/ref/heads/{base_branch}")
+    remote_sha = str((remote or {}).get("object", {}).get("sha", ""))
+    if head != remote_sha:
+        return (
+            f"checkout is not at {github_repo}'s {base_branch} head ({head[:7]} locally, "
+            f"{remote_sha[:7]} on GitHub). Run `git -C {repo} checkout {base_branch}` and "
+            f"`git -C {repo} pull`, then retry"
+        )
+    if git(repo, "status", "--porcelain"):
+        return f"checkout {repo} has uncommitted changes; commit, stash or discard them first"
+    return None
 
 
 def _run_client(dsn: str, tenant: uuid.UUID, repo: str) -> GitHubClient | None:
@@ -448,6 +481,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         github = _run_client(dsn, args.tenant, args.github_repo)
         if github is None:
             return 2
+        stale = checkout_mismatch(args.repo, github, args.github_repo, args.base_branch)
+        if stale:
+            print(f"rejected: {stale}", file=sys.stderr)
+            return 3
     try:
         cfg = PipelineConfig(
             tenant_id=args.tenant,

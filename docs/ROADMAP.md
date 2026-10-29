@@ -90,6 +90,11 @@ with an existing decision (notably D-010 wedge, D-015 own scanner, the sandbox n
 the existing decision wins until the founder records an amendment.
 
 ## Backlog (founder-approved 2026-10-15, not scheduled)
+- From the 2026-10-29 onboarding dry run:
+  - link `--authorization` to a stored, signed authorization record (the D0.3 table) instead of
+    free text;
+  - an audited operator procedure for an installation mapped to the wrong tenant (unmap/re-route);
+  - a `tenant show` view of a tenant's effective policies.
 - Counsel review of the Semgrep public rule-pack license (Semgrep Rules License) before autosp ever
   ships registry rules to customers. Until then, built-in scanning uses autosp's own committed rules
   only (founder, 2026-10-22).

@@ -53,3 +53,21 @@ dev model (free tier), and the dev database.
 ## Still not exercised live
 - The retention loop (Task 032) needs an autosp fix PR merged on autosp-test, which first needs a
   vulnerable baseline (gap 8).
+
+## Resolutions (founder-approved, same day)
+| Gap | Resolution |
+|---|---|
+| 1 doctor pass condition | Runbook B0: all PASS except "model provider", which is always SKIP |
+| 2 local prerequisites | `doctor` now checks docker, osv database age and the semgrep image (code) |
+| 3 installation move/unmap | Runbook B1: one installation per partner; mistakes go to the founder, never by hand; dry runs use the dev tenant. Backlog: an audited unmap/re-route procedure |
+| 4 stale checkout | `run --github-repo` refuses unless the checkout is at the remote default branch's head with no local changes (exit 3, with the pull command) (code). Runbook B2: "Pull first" |
+| 5 authorization value | Runbook B2: a free-text reference to the signed document, which the founder keeps outside autosp. Backlog: link to the D0.3 authorization record |
+| 6 free tier versus partners | Runbook B0: partners need the paid model; the free tier refuses partner repos |
+| 7 dev relay | Runbook B3: `scripts/dev-webhook.ps1` before hosting; it must be running at merge time |
+| 8 seeded target | Runbook B8a: autosp-test, and how to restore its baseline (PR #4 opened for this run) |
+| 9 policy view | Runbook B1: effective policies = defaults + the tenant's section. Backlog: `tenant show` |
+| 10 public repo | Noted in runbook B8a |
+
+**Orphan dry-run tenant `d84ed10e-...`:** not removed. Its only record is a `tenant.created`
+audit entry, and the audit log is append-only by design, so there is no safe deletion. It has no
+installation, jobs or data, and is left as is.

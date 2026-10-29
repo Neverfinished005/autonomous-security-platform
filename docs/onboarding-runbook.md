@@ -143,14 +143,19 @@ It's evidence that can support a security review. It is not a compliance attesta
     pipeline and the webhook service drop to the app role themselves.
   - `AUTOSP_GITHUB_APP_ID`, `AUTOSP_GITHUB_PRIVATE_KEY_PATH`, `AUTOSP_GITHUB_WEBHOOK_SECRET` and
     `AUTOSP_GITHUB_BOT_LOGIN`, all for autosp's own App.
-  - `MODEL_PROVIDER` and that provider's settings.
+  - `MODEL_PROVIDER` and that provider's settings. **For a partner, this must be the paid model**
+    (D-038). The free-tier provider (development only) refuses any repository outside testapps/
+    and the allowlisted test repo, autosp-test.
 - The App must be installable by other accounts ("Any account"). It can stay unlisted.
-- Run `python -m autosp doctor`: every line must be PASS before onboarding anyone. It reports
+- Run `python -m autosp doctor` before onboarding anyone. **Every line must be PASS except
+  "model provider", which is always SKIP:** doctor never makes a live model call. It reports
   set/missing only and never prints values.
-- Docker must be running. Docker Desktop has stopped on its own in development, so check it before
-  each run.
-- The OSV database must be refreshed within 7 days: `bash scripts/update-osv-db.sh`.
-- The Semgrep image must be present: `bash scripts/setup-scanners.sh`.
+- `doctor` also checks three local prerequisites, and tells you the fix for each:
+  - **docker:** the daemon must be running. Docker Desktop has stopped on its own in development,
+    so check before each run;
+  - **osv database:** must be refreshed within 7 days with `bash scripts/update-osv-db.sh`;
+  - **semgrep image:** the pinned image must be present; get it with
+    `bash scripts/setup-scanners.sh`.
 
 ### B1. Tenant setup
 ```
@@ -160,15 +165,38 @@ python -m autosp tenant list                                    # check: one ins
 ```
 - Duplicates are refused (exit 6) and nothing changes: the same tenant name in any letter case, the
   same id, or an installation already mapped. A mapping is never re-routed.
+- **One installation per partner, and map it once.**
+  - There is no command to move or unmap an installation, and a tenant can't be deleted, because
+    its audit history is append-only.
+  - If you map the wrong installation, stop and tell the founder. Don't edit the database by hand.
+  - Before mapping, check `tenant list` and that the installation number is the partner's.
+- **Dry runs:** use the existing dev tenant (its installation is already mapped), or a separate
+  test installation. Don't create a new tenant for an installation that's already mapped: it will
+  be refused, and the empty tenant stays behind.
 - Both steps are written to the tenant's audit log.
+- `tenant list` doesn't show policies. A tenant's effective policies are the `[default]` values in
+  `config/tenant_policies.toml`, plus its own `[tenant."<id>"]` section if it has one.
 - Per-tenant policies go in `config/tenant_policies.toml` under `[tenant."<tenant id>"]`:
   - `major_version_jumps = "allow"` (default) or `"review"`;
   - `retention = "follow_up_pr"` (default) or `"off"`.
   Unknown values are refused.
 
 ### B2. Running an assessment
+- **Pull first.** `--repo` is a local clone, and it must be at the remote default branch's head,
+  with no local changes:
+  ```
+  git -C <checkout> checkout main && git -C <checkout> pull
+  ```
+  With `--github-repo`, `run` refuses otherwise (exit 3, with the command to run). A stale clone
+  would be patched against old code and the PR opened against the new branch.
 - **Assessment id:** 1-64 characters (letters, digits, `.`, `_`, `-`), unique per run, e.g.
   `acme-2026-10-20-1`. It names the jobs and branches.
+- **`--authorization`:** a free-text reference to the signed scope/authorization document for this
+  partner, e.g. `acme-scope-2026-10-20-signed`. The founder keeps the signed document itself
+  **outside autosp**; autosp only records the reference in the assessment and the audit log.
+  (Follow-up: link this to a stored authorization record, the D0.3 table, once that exists.)
+- **`--project`:** free text naming the partner's repository, e.g. `acme-shop`. It groups
+  assessments.
 - **autosp's own scanners** (Task 038): replace `--sarif results.sarif` below with `--scan`.
   Default classes become CWE-89,CWE-79,SCA. Scanner errors exit 7. `python -m autosp scan --repo
   <checkout> --tenant <id> --authorization <doc id> [--out f.json]` lists findings without
@@ -188,7 +216,14 @@ python -m autosp tenant list                                    # check: one ins
 - **Defaults:** `--paths *` (authorized path globs) and `--max-cost-usd 25.0`.
 
 ### B3. The webhook service
-- Run `python -m autosp serve` behind TLS (Task 036). It binds to 127.0.0.1:8080 by default.
+- **Before hosting exists (dry runs, development):** run
+  `powershell -ExecutionPolicy Bypass -File scripts\dev-webhook.ps1 -Port 8080`.
+  - It runs `serve` and forwards the App's webhooks through a smee channel; `SMEE_URL` goes in
+    `.env`, and setup is in docs/GITHUB_APP_DEV_SETUP.md.
+  - **It must be running when the PR is merged,** or the merge is not processed. If it was down,
+    redeliver the webhook from the App's settings, under Advanced.
+- **Hosted:** run `python -m autosp serve` behind TLS (Task 036). It binds to 127.0.0.1:8080 by
+  default.
 - The App's webhook URL is `https://<autosp host>/github/webhook`, with the events
   `pull_request`, `pull_request_review` and `check_run`.
 - After a merge, the service completes the job and writes the report. In the background it then
@@ -241,12 +276,21 @@ python -m autosp compliance-export --tenant <tenant id> [--since ...] [--until .
 |---|---|---|
 | Webhook 401 in GitHub's delivery log | secret mismatch | B6; `doctor` |
 | `webhook.unknown_pr` / "unknown installation" | installation not mapped | `autosp tenant list`; B1 |
+| `run` exits 3: "checkout is not at ... head" or "uncommitted changes" | stale or modified clone | pull the default branch (B2) |
+| `run` "rejected: ... free-tier" (DevRepoRefused) | the free-tier model on a partner repo | configure the paid model (B0) |
+| A dry run finds nothing | the test repo's vulnerability was already fixed by an earlier run | restore its baseline (B8a) |
 | `run` exits 2 on `--github-repo` | no App credentials, or not exactly one installation mapped | B0, B1 |
 | Sandbox errors or every gate inconclusive | Docker stopped | start Docker; `doctor` |
 | Dependency job NEEDS_HUMAN_REVIEW, osv re-scan "database missing or stale" | OSV DB not refreshed | `bash scripts/update-osv-db.sh` |
 | Model rate-limit errors | free-tier quota (development only) | wait, or use a paid key (D-038) |
 | CLOSED_INCONCLUSIVE, RED tier E1 | RED never produced a failing test | the RED tool log in the report or `red.completed` audit entry |
 | No regression-test PR after a merge | policy off, re-run failed on the merged code, or no App credentials | the report's "Regression test" section; `retention.*` audit entries |
+
+### B8a. Dry-run target
+- **The target:** JA7M1N/autosp-test, a deliberately vulnerable test app (SQLi in
+  `app/db.py:find_user`). It is a **public** repository.
+- **Restoring it:** each successful run fixes it on main. Before the next dry run, open a PR that
+  restores the vulnerable `app/db.py` (as PRs #2 and #4 did) and have a human merge it.
 
 ### B8. Offboarding
 1. Ask the partner to uninstall the App. autosp stops receiving events immediately.
