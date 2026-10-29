@@ -301,6 +301,9 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
+- Founder (2026-10-29): **freeze lifted for Phase B1 only** (compliance evidence mapping, Task 042).
+  Brief, build, then stop for approval. Free tier and testapps only. D0.3/D0.4 and everything else
+  stay frozen.
 - D-044 (2026-10-22, founder): autosp now finds vulnerabilities itself, then fixes-with-proof or
   recommends (amends D-010, revisits D-015). **Freeze lifted for Phase D0.1 (built-in Semgrep +
   osv-scanner) and D0.2 (recommendation mode) only**, one brief at a time, free-tier on testapps,
