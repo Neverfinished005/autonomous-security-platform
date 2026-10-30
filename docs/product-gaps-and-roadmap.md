@@ -1,0 +1,391 @@
+# Product gaps and a roadmap to widen the ICP
+
+Status: ANALYSIS ONLY, 2026-10-30. Nothing here is approved, and it does not lift the freeze or
+change the Phase A order (A1, A4, A3, A2, A5). Where it conflicts with a decision, the decision
+wins until the founder records an amendment.
+
+Written by Claude Code from the code, PROGRESS.md, docs/decisions.md, docs/reliability/,
+docs/BLUEPRINT_V2.md, docs/stack-estimate.md and the onboarding dry run. **Every recommendation is
+mine and marked "Recommendation (mine)".** Effort figures are rough engineering estimates for one
+developer who knows the codebase. They are UNVERIFIED, not measured. S = up to 3 days, M = 1-2
+weeks, L = 3 weeks or more.
+
+## 1. The short version
+
+- **Today autosp cannot be used on any customer's code at all.** That isn't about features. Four
+  founder items block it: a paid model key (D-038), a counsel-reviewed authorization template, a
+  production GitHub App, and hosting (Task 036, not deployed). None of them needs much code.
+- **Once those exist, the biggest engineering limit is not language or vulnerability classes. It's
+  the test runner.** autosp only runs `python -m unittest discover -s tests` in a stdlib-only
+  `python:3.11.9-slim-bookworm` image with no network and no dependency install
+  (src/autosp/testing.py:27-28). If the customer's unpatched suite doesn't pass there, every job
+  ends INCONCLUSIVE ("baseline (unpatched) suite does not pass", testing.py:131-133). Most real
+  Python web repos use pytest and third-party packages (Flask, Django, FastAPI, SQLAlchemy), so
+  most of them fail before any fix is attempted. **My estimate is that this rules out most of the
+  Phase 1 ICP's Python repos, but it hasn't been measured.**
+- **The second biggest unknown is reproducibility on real code.** Every reliability number we have
+  is from four tiny stdlib test apps (testapps/), on the free model, 5 runs per class. Nobody knows
+  yet how often RED can write a failing unit test against a real Flask view or Django ORM call.
+- **So my recommendation is to fix the test runner and measure on real open-source Python apps
+  before adding languages or classes.** JS/TS is a big bet (about 26-29 days, stack-estimate.md),
+  and it would inherit the same test-runner problem in a harder form (npm installs).
+
+## 2. Current limitations
+
+Each entry gives where it comes from, who it rules out, effort, the risk it adds, and whether I
+think it's worth doing. Section 3 ranks them.
+
+### L1. No path to customer code yet (founder items)
+- **Where:** D-038 (free tier on testapps and autosp-test only; enforced by the free-tier guard in
+  src/autosp/agents/providers.py:178-196); PROGRESS "Pre-pilot checklist, Mine"; Task 036 (hosting
+  brief, nothing deployed); config/github_app.json is the dev App.
+- **Rules out:** everyone. No design partner can be onboarded until this is done.
+- **Effort:** founder time (counsel, accounts, key). Code: deploy is 1-2 days (036 option A), then
+  re-running the baselines on the paid model.
+- **Risk added:** low. Hosting adds an attack surface (one host with the DB, secrets and the
+  sandbox; 036 "main weakness").
+- **Worth it:** yes, it's the precondition for everything else.
+
+### L2. Test runner: unittest only, fixed path, no third-party packages
+- **Where:** src/autosp/testing.py:27-28 (`TEST_IMAGE`, `DEFAULT_TEST_COMMAND`), the same command in
+  agents/red.py:165, verifier/trigate.py:133, retention.py:174; parsing in unittest_output.py;
+  the RED prompt asks for "ONE Python unittest file" (agents/red.py:44); the runbook asks partners
+  for "a test suite that runs offline" (docs/onboarding-runbook.md:40-47).
+- **What it means:** no pytest-style tests (plain `def test_x()` functions and fixtures aren't found
+  by unittest discovery), tests must live under `tests/`, and nothing outside the standard library
+  can be imported, because the image has no packages and the sandbox has no network.
+- **Rules out:** most Python SaaS repos, by my estimate: anything that imports Flask, Django,
+  FastAPI, SQLAlchemy, requests, pydantic, and anything whose suite is pytest. That's the core of
+  the Phase 1 ICP (D-001).
+- **Effort:** M. Three parts: (a) a configurable test command, and pytest as a runner with a result
+  parser (S); (b) installing the repo's dependencies without giving the test sandbox network
+  (M, see the safety note); (c) the baseline guard and RED prompt for pytest (S).
+- **Risk added:** real. Installing packages is where the no-egress sandbox would be weakened if done
+  carelessly. A source distribution (sdist) runs arbitrary code at install time. Section 5 gives the
+  shape I'd accept.
+- **Worth it:** yes. Highest customer impact per day of work in this document, in my view.
+
+### L3. Tests that need services (Postgres, Redis) are unsupported
+- **Where:** sandbox network is `none` or an internal `autosp-int-*` network
+  (src/autosp/sandbox/docker_runner.py; architecture.md "Implemented today"); stack-estimate.md
+  "Risks": "unsupported today in every language, Python included".
+- **Rules out:** SaaS repos whose test suites need a real database (common with Postgres-backed
+  apps, which is most of the ICP).
+- **Effort:** M. The sandbox already supports internal-only networks, so a pinned Postgres sidecar
+  on an internal network needs no egress.
+- **Risk added:** moderate: more containers per job, more cost, and a sidecar must get the same
+  controls (non-root where possible, limits, no host mounts, removed after the job).
+- **Worth it:** yes, after L2. It also unlocks L9.
+
+### L4. Reproducibility on real code is unmeasured
+- **Where:** all reliability notes (docs/reliability/) use testapps/ only: functions like
+  `find_user(conn, name)` that a unit test can call directly. Gate 1 needs RED's test to fail on the
+  original and pass on the patch (architecture.md, Tri-Gate).
+- **What it means:** real vulnerabilities sit inside route handlers, ORMs, templates, middleware and
+  app factories. RED must build an app context or test client inside a unit test, within 8 steps
+  (agents/red.py:184). Free-tier RED already stops at E1 about 1 run in 5 on toy apps.
+- **Rules out:** unknown. That is the problem: we can't say who it rules out.
+- **Effort:** S to measure (a run set on 3-5 public, deliberately vulnerable or real OSS Python apps,
+  after L1's paid key and L2's runner); M-L to improve, depending on what the measurement shows.
+- **Risk added:** none from measuring. Running public repos is fine under D-038 only with a paid
+  model or with the repos added to the dev allowlist as our own test copies.
+- **Worth it:** yes, and before any big bet. It's the number that says whether the product works
+  outside our test apps.
+
+### L5. Python only
+- **Where:** evidence_pack.py:29 (`LANGUAGE_NOTE`); docs/stack-estimate.md lists the 8
+  Python-specific parts (sandbox image, runner, RED/BLUE rules, Gate 2 substitution via `ast`, Gate 3
+  diff audit via `ast`, dependency planner, test apps).
+- **Rules out:** every team whose app isn't Python. For web SaaS that's most of the market; JS/TS
+  alone is the largest web codebase population (stack-estimate.md).
+- **Effort:** L. About 5 days for a language-pack interface, then about 26-29 days for JS/TS or
+  21-23 for Go, including a 30% unknowns margin (stack-estimate.md). Its biggest item is offline
+  npm installs, the same problem as L2, only harder.
+- **Risk added:** moderate. A second language doubles the verifier surface where a weak rule could
+  pass a bad fix. Each language's Gate 2 rules need known-bad fix tables, as 031/033 have.
+- **Worth it:** yes, eventually, but only after L2 and L4. Building JS/TS before we know Python
+  works on real repos risks doing the expensive thing twice.
+
+### L6. Python version pinned to 3.11.9
+- **Where:** testing.py:27 and the same image elsewhere.
+- **Rules out:** repos using 3.12+ only syntax or behaviour; some older repos with 3.11
+  incompatibilities.
+- **Effort:** S: pick a pinned image (by digest) per minor version from `requires-python` or
+  `.python-version`, refuse unknown versions.
+- **Risk added:** low, if every image is pinned by digest.
+- **Worth it:** yes, as part of L2.
+
+### L7. Four fixable classes; everything else is "unsupported class", advice only
+- **Where:** triage rule 3 `unsupported_class` (src/autosp/triage.py:13, 78-79);
+  `enabled_cwes` defaults to CWE-89 only (pipeline.py:97, triage.py:32; CLI `_cwes`, cli.py:348);
+  with `--scan` the default is CWE-89, CWE-79, SCA (discovery.py:40). IDOR is opt-in. Other findings
+  are recommended, never fixed (pipeline.py:410, recommend.py:34, D0.2).
+- **What it means:** command injection, path traversal, SSRF, unsafe deserialization, secrets, auth
+  misconfiguration, crypto misuse, and so on can only get a recommendation, never a verified fix.
+  A customer's Semgrep or Snyk backlog will be mostly in these classes.
+- **Rules out:** no one outright, but it lowers the value for anyone with a real backlog: most of
+  their findings become advice.
+- **Effort:** M per class (C1 in BLUEPRINT_V2: test app, corpus, code-owned Gate 2 rule, known-bad
+  fixes, baseline). Command injection and path traversal look like the cheapest, because their
+  Gate 2 can be structural (argv shape unchanged; resolved path stays inside the root).
+- **Risk added:** each class is a new place where a weak Gate 2 could pass a bad fix. The hollow
+  Gate 2 incident (D-045, 6 records) shows how that happens.
+- **Worth it:** yes, 2 classes after L2/L4; more only when partner backlogs show which ones matter.
+
+### L8. Built-in detection is narrow
+- **Where:** discovery.py:45-49 coverage statement ("Semgrep runs 2 autosp rules for Python
+  only"); src/autosp/verifier/rules/cwe89.yml and cwe79.yml; no CWE-639 rule on purpose
+  (rules/README.md); registry packs not shipped until counsel reviews the Semgrep Rules License
+  (ROADMAP backlog, founder 2026-10-22).
+- **What it means:** a customer without their own scanner gets SQLi via string-built `execute`,
+  XSS via HTML string concatenation, and PyPI dependency advisories. Template XSS (`|safe`,
+  `Markup`, autoescape off), ORM `.raw()`/`extra()` patterns not matching the rule, and every other
+  class are not found. IDOR is not detectable by autosp at all, so in practice IDOR fixes need a
+  finding the customer brings, and most scanners don't report IDOR either.
+- **Rules out:** teams with no scanner, which is a large part of the Phase 1 ICP ("no AppSec
+  headcount").
+- **Effort:** S for the counsel question (founder); M to write and test 10-20 more autosp-owned rules
+  feeding recommendation mode.
+- **Risk added:** noise. More rules mean more false positives, which costs trust. Every rule needs
+  a test app hit and a known-safe miss.
+- **Worth it:** yes. Detection that only feeds recommendations doesn't touch the verifier, so it's
+  low risk for the trust promise.
+
+### L9. SQLi Gate 2 observes `sqlite3` only
+- **Where:** D-042; verifier/sqli_oracle.py; ROADMAP backlog "psycopg/SQLAlchemy SQL observation".
+- **What it means:** for Postgres or MySQL apps, Gate 2 falls back to RED's own assertions, labelled
+  `red-assertions (no observable SQL)`, or under D-045 goes to NEEDS_HUMAN_REVIEW when SQL is seen
+  but the marker isn't in it. Either way the strongest SQLi check doesn't apply to most production
+  SaaS stacks.
+- **Rules out:** no one, but it weakens the SQLi promise for most of the ICP (labelled honestly).
+- **Effort:** M: psycopg 3 and SQLAlchemy `before_cursor_execute` capture. Needs L3 (a database to
+  run against) for psycopg.
+- **Risk added:** low, it strengthens a gate. The known-bad tables must pass for each driver.
+- **Worth it:** yes, together with L3.
+
+### L10. IDOR's check is weaker than the others
+- **Where:** D-041 ("SQLi and IDOR keep RED-assertion variants", SQLi since moved to D-042); 
+  reliability 2026-10-22-hollow-gate2-recheck.md "Limit"; no CWE-639 Semgrep rule (rules/README.md).
+- **What it means:** IDOR Gate 2 swaps ids through `PAYLOAD` and judges them with RED's assertions.
+  D-045 makes sure the variants reach the code; it can't make RED's assertion strong. There's no
+  scanner re-scan either. An IDOR "verified fix" is weaker evidence than an SQLi or XSS one.
+- **Rules out:** nobody, but IDOR is where a false closure is most likely.
+- **Effort:** L for a real code-owned rule (it needs a model of who owns what, which is app-specific).
+  S for the honest version: keep stating the limit (already on the PROGRESS checklist) and, my
+  suggestion, sample IDOR fixes at a higher false-closure audit rate than other classes.
+- **Risk added:** none from the honest version.
+- **Worth it:** the labelling and extra audit sampling, yes. A full IDOR oracle, not now.
+
+### L11. Dependency upgrades: exact pins in requirements files, PyPI only
+- **Where:** remediate_deps.py:3-8 and the `_PIN` regex (line 20): `name==X` only, refuses ranges
+  and markers; scripts/update-osv-db.sh downloads the PyPI database only; D-012a needs a test that
+  imports the package, else NEEDS_HUMAN_REVIEW and no PR.
+- **What it means:** projects using uv.lock, poetry.lock, Pipfile.lock or ranges in pyproject.toml
+  get no upgrade PRs. Packages used only indirectly (no test imports them) escalate. No
+  reachability (C2).
+- **Rules out:** many modern Python repos for the dependency class, by my estimate.
+- **Effort:** M. Regenerating a lockfile needs the package registry, so it meets the same egress
+  question as L2.
+- **Risk added:** moderate (egress, supply-chain); see section 5.
+- **Worth it:** yes, after L2's dependency-fetch design exists, since it can reuse it.
+
+### L12. GitHub only; a local git checkout is required
+- **Where:** src/autosp/github/ (App, webhooks, PR flow), D-033, D-035; `run --github-repo` needs
+  `--repo` to be a local git checkout at the remote head (cli.py:191-206); `AUTOSP_GITHUB_API` can
+  point elsewhere (cli.py:213), but GitHub Enterprise Server has never been tried.
+- **Rules out:** GitLab and Bitbucket shops, and probably GHES until tested.
+- **Effort:** L for GitLab (code-host abstraction plus MR approval binding with the same exact-sha
+  rules, D2 in BLUEPRINT_V2); S to try GHES.
+- **Risk added:** the merge gate binding (D-033: non-bot approval on the exact commit, merge with
+  the same head sha) must be re-proven on each host. GitLab approval rules differ.
+- **Worth it:** not yet. GitHub covers most of the Series A-C ICP, by my estimate (UNVERIFIED).
+  Do it when a real prospect needs it.
+
+### L13. Operator-run from a laptop: CLI, local checkout, no queue, no UI
+- **Where:** `autosp run --repo <local checkout>` (cli.py:93); 036 "Pipeline runs ... today they
+  run on a laptop"; runbook B2/B3 (smee relay before hosting); no dashboard (D-022).
+- **What it means:** every assessment needs the founder to clone the customer's repo, run the CLI
+  and keep the relay up. It doesn't scale past a few partners, and **customer code would sit on a
+  laptop**, which a security-minded customer will ask about.
+- **Rules out:** self-serve customers; anyone whose vendor review asks where code is processed.
+- **Effort:** M: a hosted worker that fetches the repo with the installation token into a disposable
+  workspace (the tarball path from retention.py already exists), plus a simple job queue.
+- **Risk added:** it lowers risk (no customer code on a laptop), as long as the worker keeps the
+  sandbox controls.
+- **Worth it:** yes. **Recommendation (mine): no customer code on a laptop at all; the first partner
+  run happens on the hosted worker.**
+
+### L14. One finding per job; no grouping, no backlog mode
+- **Where:** job id `job-{assessment}-{finding}` (Task 023); A3 root-cause grouping (Phase A, in the
+  approved order) and B2 backlog burn-down (not approved).
+- **What it means:** 30 SQLi findings from one helper become 30 PRs. That's noise for exactly the
+  customer with a real backlog.
+- **Effort:** M (A3), M (B2).
+- **Worth it:** A3 is already approved. B2 after a partner has a backlog.
+
+### L15. autosp's own vendor trust
+- **Where:** product.md (no SOC 2 for autosp yet; "SOC 2 readiness after launch", D-002);
+  offboarding data deletion waits on counsel (PROGRESS); no DPA template.
+- **What it means:** the ICP's buying trigger is a SOC 2 audit or a questionnaire. Their own vendor
+  review will ask autosp the same questions about a tool that reads their source code.
+- **Rules out:** by my estimate, many buyers past a first friendly design partner.
+- **Effort:** L for SOC 2 (time and money, founder). S for an honest one-page security overview of
+  the controls that already exist (RLS, hash-chained audit log, sandbox controls, no customer code
+  on free-tier models, never merges).
+- **Worth it:** the overview now; SOC 2 when revenue justifies it.
+
+### L16. Model: no paid model, free-tier numbers only, one provider path
+- **Where:** D-038, D-036, D-003; every reliability note is labelled "dev model".
+- **What it means:** we don't know paid-model quality or cost per fix. Customers who forbid
+  sending code to any third-party model can't use autosp at all; AWS Bedrock (D-003 option B) would
+  keep calls inside AWS, which some will accept.
+- **Effort:** S once a key exists (the transport is built and contract-tested). S-M for Bedrock.
+- **Worth it:** the paid key, yes (L1). Bedrock when a prospect asks.
+
+### L17. Authorization is free text
+- **Where:** `--authorization` is a required free-text argument (cli.py:97, 142); the runbook says it
+  references a signed document kept outside autosp; backlog: link to a stored, signed record.
+- **What it means:** the code checks that an authorization is named, not that it covers this repo.
+- **Effort:** S-M (a migration, so its own STOP).
+- **Risk added:** none; it's a safety gain.
+- **Worth it:** yes, before the first partner run. It's also the table D0.3 needs later.
+
+### L18. Smaller operational gaps
+- One installation per tenant and no audited unmap or re-route (dry run gap 3; backlog). S.
+- No `tenant show` for effective policies (dry run gap 9; backlog). S.
+- No notifications (A2, approved, Slack only). M.
+- Repo size, monorepos and custom build scripts: untested; the workspace copies the whole tree
+  (workspace.py) and RED reads files through its tools. Unknown.
+- No re-run of retained regression tests on later assessments (backlog). M.
+
+### Not limitations to remove
+- **Human merge gate** (D-011, state_machine.py): intentional, non-configurable in v1.
+- **No DAST or AI pentesting** (D-044 freeze): widens the product, but carries legal risk and
+  needs its own decisions. Treated as a big bet below, not a gap.
+- **No runtime response** (BLUEPRINT_V2 section 2): out of scope by design.
+
+## 3. Ranking: customer impact against effort
+
+Impact is my judgement of how many Phase 1 ICP customers it unlocks or keeps. Effort as above.
+**This ranking is mine.**
+
+| Rank | Item | Impact | Effort | Risk added | Worth it now? |
+|---|---|---|---|---|---|
+| 1 | L1 founder items + deploy | Total (blocks everyone) | Founder + S | Low | Yes |
+| 2 | L2 + L6 pytest, dependencies, Python version | Very high | M | Real (egress), manageable | Yes |
+| 3 | L4 measure on real OSS Python apps | Very high (unknown) | S | None | Yes, right after 1-2 |
+| 4 | L13 hosted worker, no laptop | High (trust, scale) | M | Lowers risk | Yes |
+| 5 | L17 stored authorization record | Medium (safety) | S-M | None | Yes |
+| 6 | L8 more detection rules (advice only) / Semgrep license | High for no-scanner teams | S-M | Noise | Yes |
+| 7 | L15 security overview (SOC 2 later) | High past first partner | S (L) | None | Overview yes |
+| 8 | L3 + L9 Postgres sidecar, psycopg/SQLAlchemy capture | High for Postgres shops | M | Moderate | Yes, phase 2 |
+| 9 | L11 lockfile upgrades | Medium-high | M | Moderate | Phase 2 |
+| 10 | L14 grouping (A3, approved), backlog mode | Medium-high | M | Low | A3 yes |
+| 11 | L7 two more classes (CWE-78, CWE-22) | Medium | M each | Moderate | Phase 2 |
+| 12 | L10 IDOR labelling + higher audit rate | Low-medium (trust) | S | None | Yes |
+| 13 | L5 JS/TS | Very high reach | L | Moderate | After 2-3 prove out |
+| 14 | L12 GitLab | Medium | L | Merge-gate re-proof | When a prospect needs it |
+| 15 | DAST (D0.3) | Medium-high | L | High (legal) | Not until a partner asks and counsel signs off |
+
+## 4. Phased plan (Recommendation, mine)
+
+This sits alongside the approved Phase A order and doesn't replace it. Each item would still go
+through a brief, approval, and its own STOP for migrations or decisions.
+
+### Phase 0: unblock (founder, almost no code)
+- Paid model key with a spend limit; counsel template; production GitHub App; AWS account.
+- Deploy per Task 036 (Lightsail + RDS, about $26/month at the 2026-10-29 prices).
+- Re-run all baselines on the paid model.
+- **Unlocks:** the first design partner, in principle. In practice only one whose repo already
+  passes a stdlib-only unittest suite, which is rare.
+
+### Phase 1: cheap wins (about 3-5 weeks of engineering, UNVERIFIED)
+1. **Test runner widening (L2, L6).** Configurable test command per tenant/repo; pytest runner and
+   result parser; Python version picked from the repo; dependencies installed from a hash-checked
+   wheelhouse (section 5). Needs a decision record, since it touches the sandbox egress policy.
+2. **Real-repo measurement (L4).** 3-5 public Python apps (Flask, Django, FastAPI) with seeded or
+   known findings, paid model, 5 runs each. Publish the numbers the same way as the testapp notes,
+   including the failures. **This decides whether Phase 2 or a rethink comes next.**
+3. **Hosted worker (L13).** Fetch by installation token, no local checkout, no laptop runs.
+4. **Stored authorization record (L17).** A run refuses unless a record covers that repo.
+5. **Detection rules for recommendations (L8).** 10-20 autosp-owned Semgrep rules for common
+   Python issues, each with a hit and a safe miss in a test app; or the counsel answer on registry
+   packs. Coverage statement updated honestly.
+6. **Partner-facing limits sheet and security overview (L15, PROGRESS checklist item).**
+7. **IDOR: higher false-closure sampling and clear labelling (L10).**
+- **Unlocks, if step 2 goes well:** Python teams on GitHub with a pytest or unittest suite that runs
+  without services, with or without their own scanner. That's a real slice of the Phase 1 ICP.
+
+### Phase 2: medium bets (about 6-10 weeks, UNVERIFIED)
+- Postgres sidecar on an internal network, plus psycopg and SQLAlchemy SQL capture (L3, L9).
+- Lockfile upgrades for uv, poetry and pip-tools, reusing the wheelhouse fetch path (L11).
+- Root-cause grouping (A3, already approved) and backlog mode (B2) (L14).
+- Two more classes, command injection and path traversal, each with a code-owned Gate 2 rule (L7).
+- **Unlocks:** Postgres-backed Python SaaS (most of the Python ICP) and teams with real backlogs.
+
+### Phase 3: big bets (each a founder decision)
+- **JS/TS** (L5): language-pack refactor, then JS/TS for SQLi and XSS first. Biggest reach.
+  Start only when Python works on real repos and a JS/TS partner is likely.
+- **GitLab** (L12): only for a named prospect.
+- **DAST on an authorized staging copy** (D0.3): needs the egress-mode decision, the signed
+  authorization table, counsel, and a named staging target (D-044). Highest legal risk here.
+- **autosp's own SOC 2** (L15): when revenue supports it.
+- **Not recommended at all for now:** see section 5.
+
+## 5. Safety, security and privacy
+
+### Non-negotiables (must hold through every change)
+1. **Human merge gate** bound to the exact patch hash and head sha (D-011, D-033;
+   state_machine.py; merge_approvals append-only). autosp never merges.
+2. **No customer code on a free-tier or training-enabled model** (D-038, D-044; the free-tier guard
+   in providers.py).
+3. **Authorization before any action on a target**, and before any active testing a signed record
+   naming exact targets (AGENTS.md hard rules; BLUEPRINT_V2 section 2a).
+4. **Tamper-evident audit:** per-tenant hash chain, append-only, verified in every export (db/audit.py).
+5. **Isolation:** sandbox controls (non-root, cap-drop ALL, read-only, no Docker socket, no host
+   credentials, no metadata egress; docker_runner.py) and tenant RLS (D-032).
+6. **Independent verifier and honest outcomes:** BLUE can't certify itself; INCONCLUSIVE and
+   NEEDS_HUMAN_REVIEW are never forced into a pass; a recommendation is never a fix.
+
+### Per change
+| Change | Safety / security / privacy effect | What must hold |
+|---|---|---|
+| L1 hosting | One host holds the DB, secrets and sandbox. TLS, encrypted RDS, firewall, secrets outside the repo (036). | Docker probes from verify.sh re-run on the host; metadata egress blocked there too. |
+| L2 dependency install | **The biggest risk in this plan.** Installing packages needs a registry, and sdists run code at install time. | Fetch only in a separate step that runs no customer code: wheels only (`--only-binary :all:`), hash-checked against the repo's lock or a pinned resolution, through an allowlisted proxy to PyPI only. The test sandbox then gets the wheelhouse read-only and keeps network `none`. No sdists, or build them inside a no-network sandbox. Needs its own decision record amending the sandbox policy, and a STOP. **Never give the test sandbox internet access.** |
+| L2 pytest | pytest plugins and conftest.py are customer code that runs in the sandbox. That's already true of unittest test files, so no new class of risk. | Same sandbox. BLUE still can't touch tests or conftest.py (already protected in policy.py, D-028/D-029); add `pytest.ini` to the protected list (pyproject.toml, setup.cfg and tox.ini already are). |
+| L3 service sidecar | More containers per job. | Internal network only, removed with the job, limits applied, no host mounts. |
+| L4 real-repo runs | Public repos only; no customer code. | Paid model, or our own copies added to the dev allowlist. Results labelled with model and sample size. |
+| L8 more rules | No effect on the verifier; more false positives. | Advice only; coverage statement stays honest; no "clean" or "secure". |
+| L9 SQL capture | Strengthens a gate. | Known-bad fix tables per driver; version recorded per verification. |
+| L11 lockfile upgrades | Supply-chain exposure, same as L2. | Same fetch path as L2; one upgrade per package (D-040a); osv re-scan unchanged. |
+| L13 hosted worker | Removes customer code from laptops: a privacy gain. | Installation token per repo, short-lived; disposable workspace deleted after the job; no code in logs. |
+| L17 authorization record | A safety gain. | Signed record, append-only, checked in code before any run. |
+| L7 new classes | Each new Gate 2 can be hollow or weak (D-045 history). | Code-owned rule, known-bad fixes rejected, D-045 "must exercise the code" applies. |
+| L5 JS/TS | Doubles the verifier surface; npm install scripts are a known attack vector. | `--ignore-scripts`, offline cache, same gate structure, Python behaviour unchanged. |
+| L12 GitLab | The merge gate must be re-proven on a new host. | Non-bot approval on the exact commit; merge with the same head sha; tests like 012's. |
+| DAST (D0.3) | Active attack on a running system: legal exposure (IT Act ss. 43/66, CFAA). | Signed record naming exact targets, staging by default, rate limits, hard stop, every request audited, counsel-reviewed template. |
+
+### Things I recommend NOT doing
+- **Auto-merge (E1), even opt-in, for now.** It removes the one promise every other control
+  depends on, and there's no paid-model false-closure data to set a threshold from. Revisit only
+  with 50+ audited fixes per tenant and class, as BLUEPRINT_V2 already says.
+- **Opening the test sandbox to the internet** to make dependency installs easy. The wheelhouse
+  approach gets the same customers with much less exposure.
+- **Running customer code through the free tier** to "try a partner's repo quickly". D-038 exists for
+  this.
+- **Counting IDOR (or any class without a code-owned Gate 2) as equal to SQLi/XSS** in marketing or
+  headline numbers. Keep the limit stated.
+- **Shipping registry Semgrep rules before the license answer**, or adding rules without a hit and a
+  safe-miss test.
+- **Running pipeline jobs on a laptop for a real partner** once hosting exists.
+- **Starting D0.4 (AI pentesting agent)** before D0.3 is solid and has its own limits decision.
+- **Quoting free-tier or testapp numbers as product quality** in partner material.
+
+## 6. What I'd decide first (Recommendation, mine)
+
+1. Finish the Phase 0 founder items; they cost the least and unblock everything.
+2. Approve a brief for the test-runner widening (L2/L6), with the wheelhouse design as its own
+   decision, after Phase A's current item.
+3. Run the real-repo measurement (L4) straight after. If RED can't reproduce on real Flask/Django
+   code at a useful rate, that's the problem to solve next, ahead of languages, classes or DAST.
+4. Hold JS/TS, GitLab and DAST until those numbers exist.
