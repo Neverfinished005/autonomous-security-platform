@@ -355,14 +355,15 @@ partner-readiness, allowed under the freeze, but most wait on a "mine" item firs
       dependency x1, recommendation review). Free-tier numbers are not product quality. Needs: key.
 - [x] Run-time token minting (035) verified live, 2026-10-29: it works on autosp-test and is
       refused for any other repo.
-- [ ] Retention loop (032) live on autosp-test. Blocked: main is already fixed (PR #3), so a
-      vulnerable baseline must be restored first (founder PR, like #2).
-- [ ] Onboarding dry run (2026-10-29), done through B2: 10 runbook gaps found, two serious (stale
+- [x] Retention loop (032) live on autosp-test, 2026-10-30: fix PR #5 approved and merged by the
+      founder, job COMPLETED, follow-up regression-test PR #6 opened (awaiting founder review).
+- [x] Onboarding dry run (2026-10-29/30): 10 runbook gaps found, two serious (stale
       checkout; no installation move/unmap procedure). See docs/onboarding-dryrun-2026-10-29.md.
       All 10 gaps fixed (2026-10-29, founder-approved): runbook text; `doctor` now checks docker,
       osv database age and the semgrep image; `run --github-repo` refuses a stale or modified
       checkout. The orphan tenant is left in place (append-only audit; noted). Baseline restore
-      PR JA7M1N/autosp-test#4 opened for the founder to merge. Remaining: B3-B5 once #4 is merged.
+      PR JA7M1N/autosp-test#4 merged; dry run completed end to end on 2026-10-30 (fix PR #5,
+      retention PR #6). See docs/onboarding-dryrun-2026-10-29.md.
 - [ ] Put the production App's install link, A9 contacts and the hosting URL into the runbook once
       they exist.
 - [ ] State the known limits in partner material: Python only; built-in Semgrep coverage is 2 rules

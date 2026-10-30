@@ -71,3 +71,18 @@ dev model (free tier), and the dev database.
 **Orphan dry-run tenant `d84ed10e-...`:** not removed. Its only record is a `tenant.created`
 audit entry, and the audit log is append-only by design, so there is no safe deletion. It has no
 installation, jobs or data, and is left as is.
+
+## Completed end to end (2026-10-30)
+After the baseline restore (autosp-test#4, merged by the founder), the remaining runbook steps
+were followed literally:
+| Step | Result |
+|---|---|
+| B2 pull | the clone is at main's head and clean; the new stale-checkout guard let the run through |
+| B0 doctor | 15 PASS, model SKIP (as the runbook now says) |
+| B3 dev relay | `scripts/dev-webhook.ps1` started detached (logs in `%LOCALAPPDATA%\autosp\`); it received every webhook |
+| B2 `run --scan --github-repo` (token minted automatically) | Semgrep found the CWE-89 finding; RED reached E2 first try; Gates 1-3 passed (Gate 2 `sqli-queryshape-v1`, 18/18 variants); Semgrep re-scan passed; **fix PR autosp-test#5** |
+| Founder approval and merge | the review was on autosp's exact commit `ec2c343`; job **COMPLETED**; report written (`artifacts/reports/job-dryrun-20261030-1-f-d842f0e9dabbf9ea7bd3.md`, which includes the retention section); false-closure sampling recorded; audit chain verifies (1817 rows) |
+| Retention loop (Task 032) | RED's test re-run on the merge commit passed; **follow-up PR autosp-test#6** contains only `tests/autosp/__init__.py` and `tests/autosp/test_f_d842f0e9dabbf9ea7bd3.py`. Awaiting founder review |
+
+The **retention loop has now run live for the first time**. Its approval and merge are recorded as
+`retention.*` audit entries when the founder acts on #6.
