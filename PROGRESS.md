@@ -308,6 +308,11 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
+- Founder (2026-10-30): **freeze lifted for Phase A only** (BLUEPRINT_V2), in this order: A1 speed
+  metrics, A4 rollback, A3 root-cause grouping, A2 notifications (Slack adapter only; interface
+  ready for WhatsApp, not built), A5 evidence-pack polish. One brief at a time, each approved before
+  build. A4 is tested live on autosp-test, stopping at the revert PR; A2 needs the founder's Slack
+  test setup first. Free tier and testapps only. D0.3/D0.4 and C1 stay frozen/parked.
 - Founder (2026-10-29): **freeze lifted for Phase B1 only** (compliance evidence mapping, Task 042).
   Brief, build, then stop for approval. Free tier and testapps only. D0.3/D0.4 and everything else
   stay frozen.
