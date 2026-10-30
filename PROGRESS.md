@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 044 (2026-10-30, Phase A1): speed metrics (src/autosp/speed.py, `python -m autosp speed`).
+  Measured from audit-log timestamps only: autosp time (ingest -> verified fix -> PR) and human time
+  (PR -> approval -> merge) are kept apart everywhere, plus total time to close. Wall-clock time,
+  stated. Nearest-rank median and p90 only at n >= 10, otherwise "sample too small"; per class,
+  dependency upgrades on their own row; jobs not completed and incomplete timelines are counted,
+  never guessed. Any range with a free-tier run carries the dev-model label. Wired into the
+  per-job report, evidence pack and cost report. Dev data: 2 completed jobs, so no median yet.
 - Task 042 (2026-10-29, Phase B1, freeze lifted for B1 only): `python -m autosp compliance-export`
   (src/autosp/compliance.py, config/compliance_controls.toml). Verified, merged fixes only (COMPLETED),
   mapped to SOC 2 CC7.1/CC8.1 and ISO 27001:2022 A.8.8/A.8.28/A.8.32 from config; evidence kinds per

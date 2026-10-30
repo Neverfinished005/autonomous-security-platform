@@ -106,6 +106,8 @@ def render_markdown(data: dict[str, Any]) -> str:
             lines.append("- Not offered: tenant policy: retention = off.")
         else:
             lines.append(f"- No regression-test PR: {retention.get('reason')}")
+    if data.get("speed"):  # Task 044: completed jobs, from audit-log timestamps
+        lines += ["", "## Speed", f"- {data['speed']}"]
     rec = data.get("recommendation")
     if rec:  # Task 040: advice, never a verified fix
         lines += ["", "## Recommendation (advice, not a verified fix)"]

@@ -48,6 +48,9 @@ Source: blueprint Part C.5-C.11.
     `python -m autosp evidence-pack`, Task 034); escalation reasons come from the
     `finding.closed` audit entry (state + notes, recorded since Task 034).
   - Cost ledger and cost report (`cost.py`, `cost_report.py`; dev-model usage unpriced).
+  - Speed metrics (`speed.py`, `python -m autosp speed`, Task 044, Phase A1): stage durations from
+    audit-log timestamps, autosp time and human-waiting time reported separately; median/p90 only
+    at n >= 10; shown in the job report, evidence pack and cost report.
   - False-closure sampling and human verdicts (`false_closure.py`, Task 024).
 - **Not built yet:** a dashboard, DAST/Snyk OSS adapters, durable workflows,
   hosted deployment (see ROADMAP "Post-launch").

@@ -1,6 +1,6 @@
 # Task 044: speed metrics (Phase A1)
 
-Status: NOT STARTED (brief, awaiting founder approval).
+Status: DONE (2026-10-30). Approved with: n >= 10 before a median or p90, wall-clock time (stated), dependency upgrades on their own row.
 Window: Phase A (docs/BLUEPRINT_V2.md). The freeze is lifted for Phase A only. Depends on: 011,
 023, 024, 034. (Task 043 is reserved for the parked C1 command-injection class.)
 

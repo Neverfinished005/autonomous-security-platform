@@ -34,6 +34,7 @@ from autosp import (
     recommend,
     tenant_admin,
 )
+from autosp import speed as speed_metrics
 from autosp.agents import providers
 from autosp.agents.advisor import advise
 from autosp.agents.model_client import ModelClient
@@ -170,6 +171,10 @@ def build_parser() -> argparse.ArgumentParser:
     ar.add_argument("--corrects", type=int, help="id of the verdict this one corrects")
     asm = asub.add_parser("summary", help="false-closure rate with its sample size")
     asm.add_argument("--tenant", type=uuid.UUID, required=True)
+    sp = sub.add_parser("speed", help="time to close, measured from the audit log (A1)")
+    sp.add_argument("--tenant", type=uuid.UUID, required=True)
+    sp.add_argument("--since", type=date.fromisoformat, help="YYYY-MM-DD (default: all)")
+    sp.add_argument("--until", type=date.fromisoformat, help="YYYY-MM-DD (default: now)")
     c = sub.add_parser("costs", help="cost report across runs")
     c.add_argument("--tenant", type=uuid.UUID, required=True)
     c.add_argument("--since", type=datetime.fromisoformat)
@@ -277,6 +282,12 @@ def _serve(args: argparse.Namespace, dsn: str, stop: threading.Event | None = No
         if on_main:
             signal.signal(signal.SIGINT, previous)
     print("stopped", flush=True)
+    return 0
+
+
+def _speed(args: argparse.Namespace, dsn: str) -> int:
+    report = speed_metrics.tenant_report(dsn, args.tenant, args.since, args.until)
+    print("\n".join(report.lines()))
     return 0
 
 
@@ -466,6 +477,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _evidence_pack(args, dsn)
     if args.command == "compliance-export":
         return _compliance_export(args, dsn)
+    if args.command == "speed":
+        return _speed(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
     if args.command == "scan":

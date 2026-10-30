@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from autosp import speed as speed_metrics
 from autosp.cost import DEV_MODEL_LABEL
 from autosp.db import tenant_session
 from autosp.false_closure import load_policy, summary
@@ -61,6 +62,7 @@ class CostReport:
     verified_fixes: int
     cost_per_verified_fix: float | None
     false_closure: list[str] = field(default_factory=list)  # Summary.lines(), Task 024
+    speed: list[str] = field(default_factory=list)  # SpeedReport.lines(), Task 044
 
 
 def _stats(values: list[float]) -> Stats:
@@ -87,6 +89,7 @@ def build_report(dsn: str, tenant_id: uuid.UUID, since: datetime | None = None) 
             (since, since),
         ).fetchall()
         false_closure = summary(conn, load_policy()).lines()
+        speed = speed_metrics.collect(conn, since.date() if since else None).lines()  # Task 044
     per: dict[str, FindingCost] = {}
     for finding_id, stage, usd, state, detail in rows:
         fc = per.setdefault(
@@ -118,6 +121,7 @@ def build_report(dsn: str, tenant_id: uuid.UUID, since: datetime | None = None) 
         verified_fixes=verified,
         cost_per_verified_fix=(total / verified) if verified else None,
         false_closure=false_closure,
+        speed=speed,
     )
 
 
@@ -150,6 +154,9 @@ def render_markdown(r: CostReport) -> str:
         "",
         "## False-closure audit",
         *r.false_closure,
+        "",
+        "## Speed (measured from the audit log)",
+        *r.speed,
     ]
     return "\n".join(lines) + "\n"
 

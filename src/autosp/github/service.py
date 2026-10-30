@@ -58,6 +58,7 @@ from autosp.retention import (
 )
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
+from autosp.speed import job_line
 from autosp.tenant_policy import DEFAULT_PATH as TENANT_POLICY_PATH
 from autosp.tenant_policy import load_tenant_policy
 from autosp.usage import UsageLog
@@ -229,9 +230,11 @@ class WebhookService:
             )
             sampled = decide(conn, tenant, job_id, finding_id, self.cfg.false_closure)
             audited = audit_summary(conn, self.cfg.false_closure).audited
+            speed = job_line(conn, job_id, finding_id, finding.category)  # Task 044
         record = json.loads(finding.verification_record or "{}")
         discovery = found[0] if found else None
         data: dict[str, Any] = {
+            "speed": speed,
             "discovery": (
                 {"scanners": discovery["scanners"], "coverage": discovery["coverage"]}
                 if discovery

@@ -18,6 +18,7 @@ from typing import Any
 
 import psycopg
 
+from autosp import speed as speed_metrics
 from autosp.cost import DEV_MODEL_LABEL
 from autosp.db import append_audit, tenant_session, verify_chain
 from autosp.false_closure import load_policy, pending, summary, verdict_for
@@ -194,6 +195,7 @@ def collect(
     fc_policy = load_policy()
     fc = summary(conn, fc_policy).as_dict()
     fc["pending_jobs"] = pending(conn)
+    speed = speed_metrics.collect(conn, since, until)  # Task 044
     head = conn.execute("SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
     chain = verify_chain(conn, tenant_id)
 
@@ -305,6 +307,7 @@ def collect(
         "not_fixed": not_fixed,
         "in_progress": in_progress,
         "recommendations": recommendations,
+        "speed": {**speed.as_dict(), "lines": speed.lines()},
         "false_closure": fc,
         "cost": {
             "priced_usd": sum(c["usd"] for c in cost_by_job.values() if not c["unpriced"]),
@@ -460,6 +463,7 @@ def render_markdown(data: dict[str, Any]) -> str:
     if fc["pending_jobs"]:
         lines.append("- Not yet audited: " + ", ".join(f"`{j}`" for j in fc["pending_jobs"]))
     cost = data["cost"]
+    lines += ["", "## Speed (measured from the audit log)", *data["speed"]["lines"]]
     lines += ["", "## Cost", f"- Total for fully priced jobs: ${cost['priced_usd']:.4f}"]
     if cost["jobs_with_unpriced_usage"]:
         label = " (dev model, not for pricing)" if cost["dev_model"] else ""
