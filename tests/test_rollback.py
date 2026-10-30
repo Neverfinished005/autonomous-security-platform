@@ -47,7 +47,7 @@ def test_plan_restores_modified_and_deletes_added_files() -> None:
         "tests/autosp/__init__.py": None,
     }
     assert actions["app/db.py"] == "restored to before the fix"
-    assert actions[TEST] == "deleted (added by the fix)"
+    assert actions[TEST] == "deleted (added by the regression-test PR)"  # PR #6, not the fix
 
 
 def test_plan_leaves_unrelated_later_changes_alone() -> None:

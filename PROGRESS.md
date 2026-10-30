@@ -10,7 +10,11 @@ Resume from: AGENTS.md, then this file.
   An open regression-test PR is left open with a "do not merge" comment. Human merge of the exact
   revert: job COMPLETED -> ROLLED_BACK (new terminal state), finding back to `confirmed` with
   reason "rolled back"; bot merge or changed head is audited and refused. Compliance export, cost
-  report, speed and evidence pack stop counting it as a verified fix.
+  report, speed and evidence pack stop counting it as a verified fix. Live on autosp-test: revert
+  PR #7 (app/db.py byte-identical to the pre-fix version, regression test removed), founder
+  merged it; job ROLLED_BACK, finding `confirmed` ("rolled back"), chain verified (1828 rows).
+  autosp-test is back on the vulnerable baseline. Per-file labels now name the PR that made each
+  change (the fix or the regression-test PR); PR #7's body was corrected by hand.
 - Task 044 (2026-10-30, Phase A1): speed metrics (src/autosp/speed.py, `python -m autosp speed`).
   Measured from audit-log timestamps only: autosp time (ingest -> verified fix -> PR) and human time
   (PR -> approval -> merge) are kept apart everywhere, plus total time to close. Wall-clock time,

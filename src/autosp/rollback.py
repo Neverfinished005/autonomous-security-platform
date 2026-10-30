@@ -78,20 +78,25 @@ def rollback_branch(fix_branch: str) -> str:
 
 
 def plan_revert(
-    changes: list[tuple[Tree, Tree]], now: Tree
+    changes: list[tuple[Tree, Tree]], now: Tree, labels: list[str] | None = None
 ) -> tuple[list[dict[str, Any]], list[str], dict[str, str]]:
     """(tree items, conflicting paths, what happens to each path) for undoing `changes`.
 
     `changes` are (before, after) trees of each merged PR, oldest first. A path is restored to its
     state before the first change that touched it, and only if the default branch still holds
-    exactly what the last change left there."""
+    exactly what the last change left there. `labels` name each change in the per-file actions
+    (default: the fix, then its regression-test PR)."""
+    names = labels or ["the fix", "the regression-test PR"]
     restore: dict[str, tuple[str, str] | None] = {}
+    origin: dict[str, str] = {}  # which change first touched the path
     expected: dict[str, tuple[str, str] | None] = {}
-    for before, after in changes:
+    for i, (before, after) in enumerate(changes):
         for path in sorted(set(before) | set(after)):
             if before.get(path) == after.get(path):
                 continue
-            restore.setdefault(path, before.get(path))
+            if path not in restore:
+                restore[path] = before.get(path)
+                origin[path] = names[i] if i < len(names) else f"change {i + 1}"
             expected[path] = after.get(path)
     conflicts = [p for p in sorted(expected) if now.get(p) != expected[p]]
     items: list[dict[str, Any]] = []
@@ -102,12 +107,14 @@ def plan_revert(
             continue
         if orig is None:
             items.append({"path": path, "mode": "100644", "type": "blob", "sha": None})
-            actions[path] = "deleted (added by the fix)"
+            actions[path] = f"deleted (added by {origin[path]})"
         else:
             kind = "commit" if orig[0] == SUBMODULE_MODE else "blob"
             items.append({"path": path, "mode": orig[0], "type": kind, "sha": orig[1]})
             actions[path] = (
-                "restored to before the fix" if now.get(path) else "re-added (deleted by the fix)"
+                f"restored to before {origin[path]}"
+                if now.get(path)
+                else f"re-added (deleted by {origin[path]})"
             )
     return items, conflicts, actions
 
@@ -239,7 +246,8 @@ def request_rollback(
         head = client.request("GET", f"/repos/{repo}/git/ref/heads/{base_branch}")
         head_sha = str(head["object"]["sha"])
         head_tree, _ = _commit_tree(client, repo, head_sha)
-        items, conflicts, actions = plan_revert(changes, flat_tree(client, repo, head_tree))
+        labels = ["the fix" if p is fix else "the regression-test PR" for p in merged]
+        items, conflicts, actions = plan_revert(changes, flat_tree(client, repo, head_tree), labels)
         if conflicts:
             return refuse(
                 f"{len(conflicts)} file(s) changed on {base_branch} since the merge; "
