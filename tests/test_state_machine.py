@@ -8,7 +8,8 @@ from autosp.models import VerificationOutcome
 from autosp.state_machine import HumanApproval, Job, State, TransitionError, transition
 
 S = State
-TERMINAL = {S.COMPLETED, S.FAILED, S.CANCELLED, S.REJECTED, S.CLOSED_INCONCLUSIVE, S.ESCALATED}
+TERMINAL = {S.COMPLETED, S.FAILED, S.CANCELLED, S.REJECTED, S.CLOSED_INCONCLUSIVE, S.ESCALATED,
+            S.ROLLED_BACK}  # fmt: skip
 
 DOC_TABLE: dict[State, set[State]] = {
     S.CREATED: {S.SCOPE_VALIDATION},
@@ -25,6 +26,8 @@ DOC_TABLE: dict[State, set[State]] = {
 
 
 def legal(frm: State, to: State) -> bool:
+    if (frm, to) == (S.COMPLETED, S.ROLLED_BACK):  # Task 045: a human merged the revert
+        return True
     if frm in TERMINAL:
         return False
     return to in DOC_TABLE.get(frm, set()) or to in (S.FAILED, S.CANCELLED)
@@ -46,6 +49,14 @@ def test_every_state_pair(frm: State, to: State) -> None:
         with pytest.raises(TransitionError):
             transition(job, to, approval)
         assert job.state is frm
+
+
+@pytest.mark.parametrize("approval", [None, HumanApproval(approver="  ")])
+def test_rollback_needs_the_human_who_merged_the_revert(approval: HumanApproval | None) -> None:
+    job = Job("t", state=S.COMPLETED)
+    with pytest.raises(TransitionError):
+        transition(job, S.ROLLED_BACK, approval)
+    assert job.state is S.COMPLETED
 
 
 def test_merge_review_is_only_path_from_verification_to_completed() -> None:

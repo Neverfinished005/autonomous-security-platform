@@ -219,6 +219,7 @@ def collect(
     fixes: list[dict[str, Any]] = []
     awaiting: list[dict[str, Any]] = []
     not_fixed: list[dict[str, Any]] = []
+    rolled_back: list[dict[str, Any]] = []
     in_progress: list[dict[str, Any]] = []
     for j in jobs:
         f = finding_by_key.get((j["assessment_id"], j["finding_id"])) or {}
@@ -259,6 +260,13 @@ def collect(
                     "red_tool_log": red[-1].get("tool_log") if red else None,
                 }
             )
+        elif j["state"] == "ROLLED_BACK":  # Task 045: a human merged autosp's revert
+            opened = (audits.get("rollback.opened") or [{}])[-1]
+            merged = (audits.get("rollback.merged") or [{}])[-1]
+            rolled_back.append(
+                {**base, "reason": opened.get("reason"), "revert_pr": opened.get("pr"),
+                 "merged_by": merged.get("by")}
+            )  # fmt: skip
         else:  # still running, or interrupted before reaching a final state
             in_progress.append(base)
 
@@ -278,8 +286,9 @@ def collect(
             "escalated": sum(j["state"] == "ESCALATED" for j in cls_jobs),
             "closed_inconclusive": sum(j["state"] == "CLOSED_INCONCLUSIVE" for j in cls_jobs),
             "rejected": sum(j["state"] == "REJECTED" for j in cls_jobs),
+            "rolled_back": sum(j["state"] == "ROLLED_BACK" for j in cls_jobs),
             "in_progress": sum(
-                j["state"] not in ("COMPLETED", "MERGE_REVIEW", *TERMINAL_NOT_FIXED)
+                j["state"] not in ("COMPLETED", "MERGE_REVIEW", "ROLLED_BACK", *TERMINAL_NOT_FIXED)
                 for j in cls_jobs
             ),
         }
@@ -305,6 +314,7 @@ def collect(
         "fixes_verified": fixes,
         "verified_awaiting_review": awaiting,
         "not_fixed": not_fixed,
+        "rolled_back": rolled_back,
         "in_progress": in_progress,
         "recommendations": recommendations,
         "speed": {**speed.as_dict(), "lines": speed.lines()},
@@ -398,8 +408,8 @@ def render_markdown(data: dict[str, Any]) -> str:
         "",
         "## Headline numbers",
         "| Class | Findings | Suppressed | Attempted | Verified + merged | Verified, awaiting "
-        "review | Escalated | Closed inconclusive | Rejected | In progress |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "review | Escalated | Closed inconclusive | Rejected | Rolled back | In progress |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for cls, h in data["headline"].items():
         a = h["attempted"]
@@ -407,7 +417,8 @@ def render_markdown(data: dict[str, Any]) -> str:
             f"| {cls} | {h['ingested']} | {_pct(h['suppressed'], h['ingested'])} | {a} | "
             f"{_pct(h['verified_merged'], a)} | {_pct(h['verified_awaiting_review'], a)} | "
             f"{_pct(h['escalated'], a)} | {_pct(h['closed_inconclusive'], a)} | "
-            f"{_pct(h['rejected'], a)} | {_pct(h['in_progress'], a)} |"
+            f"{_pct(h['rejected'], a)} | {_pct(h.get('rolled_back', 0), a)} | "
+            f"{_pct(h['in_progress'], a)} |"
         )
     lines += ["", "## Fixes verified and merged"]
     lines += _fix_table(data["fixes_verified"])
@@ -425,6 +436,13 @@ def render_markdown(data: dict[str, Any]) -> str:
         for n in items:
             lines.append(f"- `{n['job_id']}` ({n['class']}, `{n['location']}`, {n['state']})")
             lines.extend(f"  - {r}" for r in n["reasons"])
+    if data.get("rolled_back"):
+        lines += ["", "## Rolled back (fix undone by a human-merged revert; not counted as fixed)"]
+        lines += [
+            f"- `{n['job_id']}` ({n['class']}, `{n['location']}`): {n['reason']}; revert PR "
+            f"#{n['revert_pr']} merged by {n['merged_by']}"
+            for n in data["rolled_back"]
+        ]
     if data["in_progress"]:
         lines += ["", "## In progress or interrupted (no final state yet)"]
         lines += [

@@ -237,9 +237,10 @@ def collect(
         "fixes": fixes,
         "excluded": {
             "jobs_not_completed_by_state": excluded,
+            "rolled_back": [j["job_id"] for j in jobs if j["state"] == "ROLLED_BACK"],  # Task 045
             "recommendations": int(recs[0]) if recs else 0,
             "reason": "only verified, human-approved and merged fixes (COMPLETED) are evidence "
-            "here; recommendations are advice, not fixes",
+            "here; a rolled-back fix was undone and is not; recommendations are advice, not fixes",
         },
         "controls": controls,
         "integrity": {
@@ -288,6 +289,8 @@ def render_readme(data: dict[str, Any]) -> str:
         "patch hash, and merged)",
         f"- Excluded, not evidence here: jobs not completed ({states or 'none'}); "
         f"{ex['recommendations']} recommendation(s), which are advice, not fixes",
+        f"- Rolled back (the fix was undone, not evidence): "
+        f"{', '.join(ex.get('rolled_back') or []) or 'none'}",
         f"- Audit chain: {'verified' if i['chain_ok'] else 'BROKEN'} ({i['chain_rows']} rows, "
         f"head {i['chain_head_sha256']})",
         f"- Generated: {data['generated_at']}",

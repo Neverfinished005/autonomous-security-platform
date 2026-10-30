@@ -32,6 +32,7 @@ from autosp import (
     evidence_pack,
     false_closure,
     recommend,
+    rollback,
     tenant_admin,
 )
 from autosp import speed as speed_metrics
@@ -175,6 +176,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--tenant", type=uuid.UUID, required=True)
     sp.add_argument("--since", type=date.fromisoformat, help="YYYY-MM-DD (default: all)")
     sp.add_argument("--until", type=date.fromisoformat, help="YYYY-MM-DD (default: now)")
+    rb = sub.add_parser("rollback", help="open a revert PR for a merged autosp fix (A4)")
+    rb.add_argument("--tenant", type=uuid.UUID, required=True)
+    rb.add_argument("--job", required=True)
+    rb.add_argument("--reason", required=True, help="why it is being undone (audited)")
     c = sub.add_parser("costs", help="cost report across runs")
     c.add_argument("--tenant", type=uuid.UUID, required=True)
     c.add_argument("--since", type=datetime.fromisoformat)
@@ -289,6 +294,24 @@ def _speed(args: argparse.Namespace, dsn: str) -> int:
     report = speed_metrics.tenant_report(dsn, args.tenant, args.since, args.until)
     print("\n".join(report.lines()))
     return 0
+
+
+def _rollback(args: argparse.Namespace, dsn: str) -> int:
+    repo = rollback.fix_repo(dsn, args.tenant, args.job)
+    if repo is None:
+        print(f"no autosp fix PR recorded for job {args.job}", file=sys.stderr)
+        return 1
+    client = _run_client(dsn, args.tenant, repo)
+    if client is None:
+        return 2
+    result = rollback.request_rollback(dsn, args.tenant, client, args.job, args.reason)
+    print(f"rollback {result.status}: {result.reason}")
+    for path in result.files:
+        print(f"  {path}")
+    if result.pr_url:
+        print(result.pr_url)
+        print("autosp never merges: review and merge (or close) the revert PR yourself.")
+    return 0 if result.status in ("opened", "existing") else 1
 
 
 def _costs(args: argparse.Namespace, dsn: str) -> int:
@@ -479,6 +502,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _compliance_export(args, dsn)
     if args.command == "speed":
         return _speed(args, dsn)
+    if args.command == "rollback":
+        return _rollback(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
     if args.command == "scan":

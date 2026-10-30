@@ -2,7 +2,9 @@
 
 Policy lives here, in code, never in a prompt. Two invariants are enforced:
   * verification must be VERIFIED_FIXED before a job may enter MERGE_REVIEW;
-  * leaving MERGE_REVIEW for COMPLETED requires explicit human approval.
+  * leaving MERGE_REVIEW for COMPLETED requires explicit human approval;
+  * COMPLETED -> ROLLED_BACK (Task 045) is the only move out of a terminal state, and only with the
+    human who merged autosp's revert PR.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ class State(StrEnum):
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
     REJECTED = "REJECTED"
+    ROLLED_BACK = "ROLLED_BACK"
 
 
 TERMINAL: frozenset[State] = frozenset(
@@ -40,6 +43,7 @@ TERMINAL: frozenset[State] = frozenset(
         State.REJECTED,
         State.CLOSED_INCONCLUSIVE,
         State.ESCALATED,
+        State.ROLLED_BACK,
     }
 )
 
@@ -80,6 +84,12 @@ class Job:
 def transition(job: Job, to: State, approval: HumanApproval | None = None) -> Job:
     """Move ``job`` to ``to`` or raise TransitionError. Never forces a pass."""
     frm = job.state
+    if frm is State.COMPLETED and to is State.ROLLED_BACK:
+        if approval is None or not approval.approver.strip():
+            raise TransitionError("ROLLED_BACK requires the human who merged the revert")
+        job.history.append((frm, to))
+        job.state = to
+        return job
     if frm in TERMINAL:
         raise TransitionError(f"{frm} is terminal")
 

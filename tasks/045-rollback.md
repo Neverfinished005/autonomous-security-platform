@@ -1,6 +1,8 @@
 # Task 045: rollback after merge (Phase A4)
 
-Status: NOT STARTED (brief, awaiting founder approval).
+Status: BUILT (2026-10-30), live test on autosp-test pending the founder's merge of the revert PR.
+Approved with all three defaults: finding back to `confirmed` (reason "rolled back"); an open
+retention PR stays open with a "do not merge" comment; any changed file refuses the whole rollback.
 Window: Phase A (docs/BLUEPRINT_V2.md), freeze lifted for Phase A only. Depends on: 012-015
 (GitHub App, PR flow, merge gate), 032 (retention loop), 044. (043 stays reserved for parked C1.)
 

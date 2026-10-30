@@ -1,9 +1,9 @@
 """Cost report across runs (Task 018): the numbers pricing decisions need (D-014).
 
 Outcome per finding comes from its job's final state: COMPLETED -> verified, ESCALATED ->
-escalated, CLOSED_INCONCLUSIVE -> inconclusive, REJECTED/FAILED/CANCELLED -> unresolved, anything
-else -> in_progress. Findings with any unpriced entry are reported separately and excluded from the
-statistics; they are never treated as $0.
+escalated, CLOSED_INCONCLUSIVE -> inconclusive, REJECTED/FAILED/CANCELLED -> unresolved,
+ROLLED_BACK -> rolled_back, anything else -> in_progress. Findings with any unpriced entry are
+reported separately and excluded from the statistics; they are never treated as $0.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ OUTCOME_BY_STATE = {
     "REJECTED": "unresolved",
     "FAILED": "unresolved",
     "CANCELLED": "unresolved",
+    "ROLLED_BACK": "rolled_back",  # Task 045: spend counts, never a verified fix
 }
 
 

@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 045 (2026-10-30, Phase A4): rollback after merge (src/autosp/rollback.py,
+  `python -m autosp rollback --tenant --job --reason`). Revert built from the fix's (and merged
+  regression test's) recorded trees; any file changed since the merge refuses the whole rollback
+  (no half reverts); new `autosp/rollback/...` branch, creates only, never force-pushes or merges.
+  An open regression-test PR is left open with a "do not merge" comment. Human merge of the exact
+  revert: job COMPLETED -> ROLLED_BACK (new terminal state), finding back to `confirmed` with
+  reason "rolled back"; bot merge or changed head is audited and refused. Compliance export, cost
+  report, speed and evidence pack stop counting it as a verified fix.
 - Task 044 (2026-10-30, Phase A1): speed metrics (src/autosp/speed.py, `python -m autosp speed`).
   Measured from audit-log timestamps only: autosp time (ingest -> verified fix -> PR) and human time
   (PR -> approval -> merge) are kept apart everywhere, plus total time to close. Wall-clock time,

@@ -51,6 +51,11 @@ Source: blueprint Part C.5-C.11.
   - Speed metrics (`speed.py`, `python -m autosp speed`, Task 044, Phase A1): stage durations from
     audit-log timestamps, autosp time and human-waiting time reported separately; median/p90 only
     at n >= 10; shown in the job report, evidence pack and cost report.
+  - Rollback (`rollback.py`, `python -m autosp rollback`, Task 045, Phase A4): a revert PR for a
+    merged fix (and its merged regression test) built from GitHub's recorded trees; refuses the
+    whole rollback if any file changed since; creates refs only, never merges. A human merge of
+    the exact revert makes the job ROLLED_BACK and reopens the finding (`confirmed`, reason
+    "rolled back"); reports stop counting it as a verified fix.
   - False-closure sampling and human verdicts (`false_closure.py`, Task 024).
 - **Not built yet:** a dashboard, DAST/Snyk OSS adapters, durable workflows,
   hosted deployment (see ROADMAP "Post-launch").
@@ -116,11 +121,13 @@ CREATED -> SCOPE_VALIDATION (-> INGESTION | REJECTED) -> INGESTION -> TRIAGE (->
 -> INVESTIGATION (-> REMEDIATION | CLOSED_INCONCLUSIVE) -> REMEDIATION (-> TESTING | ESCALATED) -> TESTING (-> RETEST | REMEDIATION | ESCALATED)
 -> RETEST -> VERIFICATION (-> MERGE_REVIEW | REMEDIATION | ESCALATED) -> MERGE_REVIEW (-> COMPLETED | REJECTED).
 FAILED and CANCELLED are reachable from any non-terminal state. Terminal: COMPLETED, FAILED, CANCELLED,
-REJECTED, CLOSED_INCONCLUSIVE, ESCALATED.
+REJECTED, CLOSED_INCONCLUSIVE, ESCALATED, ROLLED_BACK. The one exit from a terminal state is
+COMPLETED -> ROLLED_BACK (Task 045), only with the human who merged autosp's revert PR.
 
 Enforced in code and covered by tests:
 - MERGE_REVIEW requires verification == VERIFIED_FIXED.
 - MERGE_REVIEW -> COMPLETED requires a HumanApproval with a non-blank approver.
+- COMPLETED -> ROLLED_BACK requires a HumanApproval (the login that merged the revert PR).
 - VERIFICATION cannot jump to COMPLETED.
 - Remediation attempts are capped (default 3); exhaustion means escalate, never a fabricated pass.
 

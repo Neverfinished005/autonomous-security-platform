@@ -4,7 +4,8 @@ POST /github/webhook. Order of checks: signature (before any parsing) -> persist
 installation -> tenant -> stored PR record -> job -> github.pr_flow.handle_event. On COMPLETED the
 finding is finalized from database state, then the retention loop (Task 032) runs in the background
 (after the reply, so GitHub's 10 s timeout is never at risk). Regression-test PRs are routed to
-retention.handle_regression_event and never touch the fix job. Logs carry delivery id, event and
+retention.handle_regression_event and never touch the fix job; revert PRs (Task 045) go to
+rollback.handle_rollback_event. Logs carry delivery id, event and
 outcome only - never tokens, secrets or payload bodies. stdlib http.server only (no web framework
 in v1).
 """
@@ -56,6 +57,7 @@ from autosp.retention import (
     prepare,
     regression_branch,
 )
+from autosp.rollback import handle_rollback_event, is_rollback_branch
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.speed import job_line
@@ -156,6 +158,13 @@ class WebhookService:
                 patch_sha256=pr_row["patch_sha256"],
                 check_run_id=pr_row["check_run_id"],
             )
+            if is_rollback_branch(record.branch):  # Task 045
+                rolled = handle_rollback_event(
+                    conn, tenant, record, pr_row["job_id"], pr_row["finding_id"], event, payload,
+                    bot_login=self.cfg.bot_login,
+                )  # fmt: skip
+                log.info("delivery=%s event=%s outcome=%s", delivery, event, rolled.value)
+                return 200, rolled.value
             if is_regression_branch(record.branch):
                 retained = handle_regression_event(
                     conn, tenant, record, pr_row["job_id"], event, payload,
