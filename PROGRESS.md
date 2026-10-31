@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 047 (2026-10-31, Phase A2): notifications (src/autosp/notify.py), built and tested, live test
+  waiting for the founder's Slack webhook in .env. Off for every tenant, dev included, until then;
+  to test, set `notifications = "slack"` and `slack_webhook_env` on the dev tenant.
+- verify.sh (2026-10-31): fails if Docker is down, and Docker-dependent tests fail rather than skip
+  under it (AUTOSP_REQUIRE_DOCKER=1), so a run with Docker stopped can't pass. By hand they still
+  skip.
 - Task 046 (2026-10-31, Phase A3): root-cause grouping (src/autosp/grouping.py, migration 0006
   `job_groups`, pg_dump taken first: artifacts/backups/pre-0006-20261031.dump). Off by default, on
   for the dev tenant only. Same class in the same function share BLUE and regression; RED and the
@@ -337,6 +343,11 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
+- Found 2026-10-31, **not fixed, waiting for the founder:** the `findings` row is one per finding_id
+  and every assessment overwrites it. A later assessment can blank or change the record a held PR
+  relies on. The merge gate is unaffected, but the report loses its gates and hash, and retention
+  fails for the whole group. No open PR is affected today. Brief 048 (provider failures) is written
+  and should follow this fix.
 - Founder (2026-10-30): **freeze lifted for Phase A only** (BLUEPRINT_V2), in this order: A1 speed
   metrics, A4 rollback, A3 root-cause grouping, A2 notifications (Slack adapter only; interface
   ready for WhatsApp, not built), A5 evidence-pack polish. One brief at a time, each approved before

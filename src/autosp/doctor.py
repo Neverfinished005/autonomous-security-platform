@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Callable
+import tomllib
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from autosp.agents.providers import KEY_VARS, MODEL_VARS
 from autosp.agents.transports import TRANSPORTS
 from autosp.github.app_auth import make_app_jwt
 from autosp.github.client import GitHubClient, GitHubError
+from autosp.tenant_policy import DEFAULT_PATH as TENANT_POLICIES
 from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
 from autosp.verifier.rescan import load_scanner
 
@@ -175,6 +177,24 @@ def check_local_tools(docker: Docker = _docker, osv: OsvConfig | None = None) ->
     return checks
 
 
+def check_notifications(
+    path: Path = TENANT_POLICIES, environ: Mapping[str, str] = os.environ
+) -> list[Check]:
+    """Task 047: for each opted-in tenant, is its webhook variable set? Never the value."""
+    data = tomllib.loads(path.read_text("utf-8")) if path.is_file() else {}
+    default = data.get("default", {})
+    checks = []
+    for tenant, overrides in data.get("tenant", {}).items():
+        merged = {**default, **overrides}
+        if merged.get("notifications", "off") == "off":
+            continue
+        name = str(merged.get("slack_webhook_env", ""))
+        ok = bool(name and environ.get(name))
+        detail = f"{name or 'slack_webhook_env'} {'set' if ok else 'missing'}"
+        checks.append(Check(f"notifications {tenant[:8]}", "PASS" if ok else "FAIL", detail))
+    return checks or [Check("notifications", "SKIP", "no tenant has opted in")]
+
+
 def run_checks(
     api: str = GITHUB_API, local: Callable[[], list[Check]] = check_local_tools
 ) -> list[Check]:
@@ -185,6 +205,7 @@ def run_checks(
         key_check,
         *check_github_app(pem, api),
         *local(),
+        *check_notifications(),
         check_model(),
     ]
 

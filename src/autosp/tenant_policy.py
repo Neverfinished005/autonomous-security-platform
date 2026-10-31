@@ -3,6 +3,7 @@ tenant without an override; unknown values are refused rather than guessed."""
 
 from __future__ import annotations
 
+import re
 import tomllib
 import uuid
 from dataclasses import dataclass
@@ -13,6 +14,8 @@ MAJOR_JUMP_POLICIES = frozenset({"allow", "review"})
 RETENTION_POLICIES = frozenset({"follow_up_pr", "off"})
 ISSUE_POLICIES = frozenset({"off", "on"})
 GROUPING_POLICIES = frozenset({"off", "same_function"})
+NOTIFICATION_POLICIES = frozenset({"off", "slack"})
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 
 
 @dataclass(frozen=True)
@@ -21,6 +24,8 @@ class TenantPolicy:
     retention: str = "follow_up_pr"  # Task 032: offer RED's test back as a regression test
     recommendation_issues: str = "off"  # Task 040: needs the App's Issues: write when "on"
     grouping: str = "off"  # Task 046: "same_function" sends one fix for one root cause
+    notifications: str = "off"  # Task 047: "slack" needs slack_webhook_env
+    slack_webhook_env: str = ""  # the NAME of the variable holding the URL, never the URL
 
 
 def load_tenant_policy(tenant_id: uuid.UUID, path: Path = DEFAULT_PATH) -> TenantPolicy:
@@ -35,6 +40,14 @@ def load_tenant_policy(tenant_id: uuid.UUID, path: Path = DEFAULT_PATH) -> Tenan
     if policy.recommendation_issues not in ISSUE_POLICIES:
         raise ValueError(
             f"tenant_policies.toml: recommendation_issues must be one of {sorted(ISSUE_POLICIES)}"
+        )
+    if policy.notifications not in NOTIFICATION_POLICIES:
+        raise ValueError(
+            f"tenant_policies.toml: notifications must be one of {sorted(NOTIFICATION_POLICIES)}"
+        )
+    if policy.notifications == "slack" and not ENV_NAME.fullmatch(policy.slack_webhook_env):
+        raise ValueError(
+            "tenant_policies.toml: slack_webhook_env must name an environment variable"
         )
     if policy.grouping not in GROUPING_POLICIES:
         raise ValueError(

@@ -14,7 +14,14 @@ step() { printf '\n==> %s\n' "$1"; }
 step "lint (ruff check)";   uv run ruff check .
 step "format (ruff format --check)"; uv run ruff format --check .
 step "typecheck (mypy)";    uv run mypy
-step "tests (pytest)";      uv run pytest -q
+# Docker-dependent tests skip when run by hand with Docker down. Here they must run: a stopped
+# daemon fails this script instead of passing with those tests skipped.
+step "docker daemon"
+if ! docker info >/dev/null 2>&1; then
+  echo "verify: Docker is not running; start it and retry (sandbox and database tests need it)" >&2
+  exit 1
+fi
+step "tests (pytest)";      AUTOSP_REQUIRE_DOCKER=1 uv run pytest -q
 step "build check (byte-compile src)"; uv run python -m compileall -q src
 
 printf '\nverify: ALL CHECKS PASSED\n'

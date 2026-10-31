@@ -43,6 +43,7 @@ from autosp.github.pr_flow import GROUP_PREFIX, PullRequestRecord, open_fix_pr, 
 from autosp.ingest import parse_sarif
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
+from autosp.notify import Event, Notification, dispatch
 from autosp.recommend import (
     ADVISED_RULE,
     Evidence,
@@ -67,6 +68,7 @@ from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
 
 PROMPT_VERSIONS = {"red": "red-v1", "blue": "blue-v1", "advisor": "advisor-v1"}
+CLOSED_EVENTS = {State.ESCALATED: Event.ESCALATED, State.CLOSED_INCONCLUSIVE: Event.INCONCLUSIVE}
 
 
 def current_state(job: Job) -> State:
@@ -226,7 +228,26 @@ def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSumm
         report_data(run, summary, None, cfg.prices.dev_providers, cfg.discovery),
         cfg.artifact_dir / "reports",
     )
+    if event := CLOSED_EVENTS.get(run.job.state):  # Task 047, after the state is saved
+        _notify(cfg, deps, event, run.finding.category, 1, run.job.job_id, None)
     return summary
+
+
+def _notify(
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+    event: Event,
+    category: str,
+    count: int,
+    ref: str,
+    pr_url: str | None,
+) -> None:
+    dispatch(
+        deps.dsn,
+        cfg.tenant_id,
+        Notification(event, category, count, ref, pr_url),
+        policy=cfg.tenant_policy,
+    )
 
 
 def report_data(
@@ -803,6 +824,8 @@ def _finish_group(
     for run in verified:
         run.pr = pr
         _persist(cfg, deps, run, "pr.opened", {"url": pr.url, "head": pr.head_sha})
+    category = lead.finding.category  # one message per PR, with the finding count
+    _notify(cfg, deps, Event.PR_OPENED, category, len(verified), group_id, pr.url)
 
 
 def _investigate(run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> str | None:
@@ -1009,6 +1032,7 @@ def _finish(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> Finding
                     check_run_id=run.pr.check_run_id,
                 )
             _persist(cfg, deps, run, "pr.opened", {"url": run.pr.url, "head": run.pr.head_sha})
+            _notify(cfg, deps, Event.PR_OPENED, finding.category, 1, job.job_id, run.pr.url)
         else:
             run.notes.append("No GitHub connection configured; patch awaits manual review.")
             _persist(cfg, deps, run)

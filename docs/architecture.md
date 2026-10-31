@@ -51,6 +51,10 @@ Source: blueprint Part C.5-C.11.
   - Speed metrics (`speed.py`, `python -m autosp speed`, Task 044, Phase A1): stage durations from
     audit-log timestamps, autosp time and human-waiting time reported separately; median/p90 only
     at n >= 10; shown in the job report, evidence pack and cost report.
+  - Notifications (`notify.py`, Task 047, Phase A2): per-tenant opt-in, off by default. Fixed
+    templates only, every value pattern-checked, no action links. `Notifier` interface with one
+    adapter, Slack incoming webhooks (https://hooks.slack.com only, no redirects, one retry). Sent
+    after state is saved; failures are audited and never block. One message per PR.
   - Root-cause grouping (`grouping.py`, Task 046, Phase A3): per-tenant `grouping`, off by
     default. Findings of one class in one enclosing function share BLUE and regression; RED and the
     Tri-Gate stay per finding. Members the patch doesn't verify are split with reasons and re-run

@@ -15,6 +15,9 @@ recommendation_issues = "off"
 # of one class in one function; each finding is still reproduced and verified on its own. Off for
 # every tenant until the testapp run set shows it works (founder, 2026-10-31).
 grouping = "off"
+# notifications (Task 047): "off" (default) or "slack". "slack" also needs slack_webhook_env, the NAME
+# of the environment variable holding that tenant's webhook URL. The URL never goes in this file.
+notifications = "off"
 
 # Dev tenant only (autosp-test and testapps).
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376"]

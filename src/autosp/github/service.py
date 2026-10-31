@@ -53,6 +53,7 @@ from autosp.github.pr_flow import (
 )
 from autosp.github.webhooks import WebhookRejected, verify_signature
 from autosp.models import FindingStatus
+from autosp.notify import Event, Notification, dispatch
 from autosp.report import audit_status, cost_block, write_report
 from autosp.retention import (
     RetentionRequest,
@@ -64,7 +65,7 @@ from autosp.retention import (
     prepare_group,
     regression_branch,
 )
-from autosp.rollback import handle_rollback_event, is_rollback_branch
+from autosp.rollback import RollbackOutcome, handle_rollback_event, is_rollback_branch
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.speed import job_line
@@ -168,7 +169,8 @@ class WebhookService:
             group = group_of_branch(record.branch)  # Task 046: one PR, every member's job
             members = group_members(conn, group) if group else []
             members = members or [(pr_row["job_id"], pr_row["finding_id"])]
-            if is_rollback_branch(record.branch):  # Task 045
+        if is_rollback_branch(record.branch):  # Task 045
+            with tenant_session(self.cfg.dsn, tenant) as conn:
                 rolled = [
                     handle_rollback_event(
                         conn, tenant, record, job_id, finding_id, event, payload,
@@ -176,8 +178,13 @@ class WebhookService:
                     )
                     for job_id, finding_id in members
                 ]  # fmt: skip
-                log.info("delivery=%s event=%s outcome=%s", delivery, event, rolled[0].value)
-                return 200, rolled[0].value
+            log.info("delivery=%s event=%s outcome=%s", delivery, event, rolled[0].value)
+            if (
+                rolled[0] is RollbackOutcome.MERGED
+            ):  # after the commit: it audits in its own session
+                self._notify(tenant, Event.ROLLED_BACK, len(members), members, record)
+            return 200, rolled[0].value
+        with tenant_session(self.cfg.dsn, tenant) as conn:
             if is_regression_branch(record.branch):
                 kept = [
                     handle_regression_event(
@@ -213,6 +220,7 @@ class WebhookService:
         if completed:
             reports = [self.finalize(tenant, j, f, record.url) for j, f in completed]
             report = reports[0]
+            self._notify(tenant, Event.COMPLETED, len(completed), completed, record)
             pr_payload = payload.get("pull_request") or {}
             merge_sha = str(pr_payload.get("merge_commit_sha") or "")
             base = str((pr_payload.get("base") or {}).get("ref") or "main")
@@ -232,6 +240,24 @@ class WebhookService:
             )
         log.info("delivery=%s event=%s outcome=%s", delivery, event, outcome.value)
         return 200, outcome.value
+
+    def _notify(
+        self,
+        tenant: uuid.UUID,
+        event: Event,
+        count: int,
+        members: list[tuple[str, str]],
+        pr: PullRequestRecord,
+    ) -> None:
+        """Task 047: one message per PR, off the webhook's reply path (GitHub allows 10 s)."""
+        job_id, finding_id = members[0]
+        ref = group_of_branch(pr.branch) or job_id
+        with tenant_session(self.cfg.dsn, tenant) as conn:
+            finding = load_finding(conn, finding_id)
+        category = finding.category if finding else ""
+        note = Notification(event, category, count, ref, pr.url)
+        path = self.cfg.tenant_policy_path
+        self.background(lambda: dispatch(self.cfg.dsn, tenant, note, policy_path=path))
 
     def finalize(
         self, tenant: uuid.UUID, job_id: str, finding_id: str, pr_url: str

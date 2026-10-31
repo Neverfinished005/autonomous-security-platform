@@ -1,6 +1,10 @@
 # Task 047: notifications, Slack adapter (Phase A2)
 
-Status: NOT STARTED (brief, awaiting founder approval).
+Status: BUILT (2026-10-31), live test waits for the founder's Slack webhook. Approved with: one
+message per PR with the count; no path:line; revert opened and rolled back included; env var per
+tenant, no migration (revisit encrypted storage before a second real tenant).
+As built: every tenant is off, the dev tenant included, until the webhook exists. Refs must be a
+generated group or job id, not just any safe-looking string.
 Window: Phase A (docs/BLUEPRINT_V2.md), freeze lifted for Phase A only. Depends on: 012, 013, 019,
 045, 046. WhatsApp: the interface allows it; the adapter is not built.
 

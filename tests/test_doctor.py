@@ -65,7 +65,7 @@ def test_all_good_passes_with_model_skipped(good_env: None, gh: FakeGitHub) -> N
     local = [doctor.Check(n, "PASS", "ok") for n in ("docker", "osv database", "semgrep image")]
     checks = doctor.run_checks(api=gh.base_url, local=lambda: local)
     s = statuses(checks)
-    assert all(v == "PASS" for k, v in s.items() if k != "model provider"), s
+    assert all(v == "PASS" for k, v in s.items() if k not in ("model provider", "notifications")), s
     assert s["model provider"] == "SKIP"
     model = next(c for c in checks if c.name == "model provider")
     assert model.detail == "transport present; live call not made by doctor"

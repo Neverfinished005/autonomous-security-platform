@@ -33,8 +33,9 @@ from autosp.db import (
     transition_and_persist,
 )
 from autosp.github.client import GitHubClient, GitHubError
-from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord
+from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord, group_of_branch
 from autosp.models import FindingStatus
+from autosp.notify import Event, Notification, dispatch
 from autosp.retention import REGRESSION_BRANCH_PREFIX
 from autosp.state_machine import HumanApproval, State
 
@@ -322,6 +323,7 @@ def request_rollback(
     except RollbackRefused as exc:
         return refuse(str(exc))
     with tenant_session(dsn, tenant_id) as conn:
+        finding = load_finding(conn, finding_id)
         save_pull_request(
             conn,
             tenant_id,
@@ -368,6 +370,17 @@ def request_rollback(
                     "reason": reason,
                 },
             )
+    dispatch(  # Task 047: after the audit entry, and it can't fail the rollback
+        dsn,
+        tenant_id,
+        Notification(
+            Event.REVERT_OPENED,
+            str(finding.category) if finding else "",
+            len(member_ids),
+            group_of_branch(branch) or job_id,
+            str(pr["html_url"]),
+        ),
+    )
     return RollbackResult("opened", "revert PR opened", str(pr["html_url"]), sorted(actions))
 
 

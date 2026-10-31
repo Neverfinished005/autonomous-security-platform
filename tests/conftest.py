@@ -20,13 +20,13 @@ def _docker_available() -> bool:
 
 @pytest.fixture(scope="session")
 def docker() -> None:
-    """Require a Docker daemon. Skips locally when absent; fails in CI (CI=true)."""
+    """Require a Docker daemon. Skips when run by hand; fails in CI and under scripts/verify.sh."""
     if _docker_available():
         for image in SANDBOX_IMAGES:
             subprocess.run(["docker", "pull", "-q", image], capture_output=True, check=False)
         return
-    if os.environ.get("CI") == "true":
-        pytest.fail("Docker is required in CI for sandbox integration tests")
+    if os.environ.get("CI") == "true" or os.environ.get("AUTOSP_REQUIRE_DOCKER") == "1":
+        pytest.fail("Docker is required here for sandbox integration tests")
     pytest.skip("Docker daemon not available; sandbox integration tests not run")
 
 
