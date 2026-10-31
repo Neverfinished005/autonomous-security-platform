@@ -1,6 +1,7 @@
 # Task 046: root-cause grouping (Phase A3)
 
-Status: BUILT (2026-10-31), run set pending. Approved with all five defaults: same class and
+Status: DONE (2026-10-31). Run set: 13 of 15 findings verified across 5 groups, see
+docs/reliability/2026-10-31-grouping.md. Approved with all five defaults: same class and
 function; verified members keep the PR, the rest re-run alone once; shared cost split equally;
 off for every tenant except the dev tenant; no live GitHub run.
 Window: Phase A (docs/BLUEPRINT_V2.md), freeze lifted for Phase A only. Depends on: 023 (job ids),

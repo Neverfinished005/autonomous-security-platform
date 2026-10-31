@@ -3,6 +3,16 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 046 (2026-10-31, Phase A3): root-cause grouping (src/autosp/grouping.py, migration 0006
+  `job_groups`, pg_dump taken first: artifacts/backups/pre-0006-20261031.dump). Off by default, on
+  for the dev tenant only. Same class in the same function share BLUE and regression; RED and the
+  Tri-Gate stay per finding. Members the patch doesn't verify split with reasons and re-run alone
+  once; a protected-path edit escalates all. One PR, approval and merge per group; retention and
+  rollback act on the group; shared cost split equally, marked "shared". Corrections to the brief
+  are listed in tasks/046. Run set: 13/15 verified across 5 groups (dev model); the split path did
+  not fire live; 6 of 11 attempts were interrupted by provider failures, cause not established
+  (docs/reliability/2026-10-31-grouping.md). Also fixed: evidence pack and compliance export could
+  read an abandoned rollback PR as the fix PR (Task 045).
 - Task 045 (2026-10-30, Phase A4): rollback after merge (src/autosp/rollback.py,
   `python -m autosp rollback --tenant --job --reason`). Revert built from the fix's (and merged
   regression test's) recorded trees; any file changed since the merge refuses the whole rollback
