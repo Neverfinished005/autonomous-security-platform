@@ -133,7 +133,7 @@ def test_0005_backfills_from_the_audit_log_only(pre_0005_db: str) -> None:
         old_ingest(conn, tenant, "B", [("f-1", "duplicate", False)])
     before = snapshot(pre_0005_db)
 
-    assert migrate(pre_0005_db) == ["0005_triage_assessment"]
+    assert migrate(pre_0005_db)[0] == "0005_triage_assessment"  # later migrations may follow
 
     assert snapshot(pre_0005_db) == before  # no other column or row changed
     with tenant_session(pre_0005_db, tenant) as conn:
