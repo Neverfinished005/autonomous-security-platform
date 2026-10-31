@@ -1,0 +1,49 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep OSS",
+          "semanticVersion": "1.90.0",
+          "rules": [
+            {
+              "id": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+              "shortDescription": {"text": "Detected possible formatted SQL query"},
+              "defaultConfiguration": {"level": "warning"},
+              "properties": {
+                "precision": "very-high",
+                "security-severity": "7.5",
+                "tags": ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command", "OWASP-A03:2021 - Injection", "security"]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+          "level": "warning",
+          "message": {"text": "Detected possible formatted SQL query in the user branch of lookup."},
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/db.py"}, "region": {"startLine": 29}}}],
+          "fingerprints": {"matchBasedId/v1": "4a10c0de00000029"}
+        },
+        {
+          "ruleId": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+          "level": "warning",
+          "message": {"text": "Detected possible formatted SQL query in the order branch of lookup."},
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/db.py"}, "region": {"startLine": 31}}}],
+          "fingerprints": {"matchBasedId/v1": "4a10c0de00000031"}
+        },
+        {
+          "ruleId": "python.lang.security.audit.formatted-sql-query.formatted-sql-query",
+          "level": "warning",
+          "message": {"text": "Detected possible formatted SQL query in the coupon branch of lookup."},
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/db.py"}, "region": {"startLine": 33}}}],
+          "fingerprints": {"matchBasedId/v1": "4a10c0de00000033"}
+        }
+      ]
+    }
+  ]
+}

@@ -30,6 +30,7 @@ from autosp.state_machine import Job, State
 
 CHECK_NAME = "autosp verification"
 BRANCH_PREFIX = "autosp/fix/"
+GROUP_PREFIX = "g-"  # finding ids start with "f-", so a branch's last segment tells them apart
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,99 @@ def open_fix_pr(
 ) -> PullRequestRecord:
     if verification is not VerificationOutcome.VERIFIED_FIXED:
         raise ValueError("only VERIFIED_FIXED patches are delivered as pull requests")
+    return _deliver(
+        client,
+        repo,
+        base_branch,
+        f"{BRANCH_PREFIX}{assessment_id}/{finding.finding_id}",  # one per assessment
+        patch,
+        f"autosp: fix {finding.category} in {finding.location}\n\n"
+        f"Finding {finding.finding_id}; patch sha256 {patch.digest()}",
+        f"autosp: verified fix for {finding.category} ({finding.finding_id})",
+        pr_body(finding, patch, verification_json, cost_usd),
+    )
+
+
+def group_of_branch(branch: str) -> str | None:
+    """Task 046: the group id ending a fix, regression-test or rollback branch, else None."""
+    tail = branch.rsplit("/", 1)[-1]
+    return tail if tail.startswith(GROUP_PREFIX) else None
+
+
+def group_pr_body(
+    group_id: str, findings: list[Finding], patch: BluePatch, cost_usd: float | None
+) -> str:
+    """Task 046: one row per verified finding, each with its own gates. Only verified members."""
+    cost = f"${cost_usd:.4f} so far" if cost_usd is not None else "not yet complete"
+    rows = []
+    for f in findings:
+        gates = (json.loads(f.verification_record or "{}")).get("gates") or []
+        status = ", ".join(f"{g['gate']} {g['status']}" for g in gates) or "none recorded"
+        rows.append(f"| `{f.finding_id}` | {f.category} | `{f.location}` | {status} |")
+    return "\n".join(
+        [
+            f"## autosp verified fix for {len(findings)} finding(s) with one root cause",
+            "",
+            f"- Group: `{group_id}`",
+            f"- Files changed: {', '.join(f'`{p}`' for p in patch.affected_files)}",
+            f"- Patch sha256: `{patch.digest()}`",
+            f"- Measured cost: {cost}",
+            "",
+            "### Verification, per finding",
+            "Each finding was reproduced by its own test and verified separately against this "
+            "one patch. Findings that did not verify are not listed here.",
+            "",
+            "| Finding | Class | Location | Checks |",
+            "|---|---|---|---|",
+            *rows,
+            "",
+            "### Limitations",
+            "- Verification covers the tested scope only; it is not a guarantee that the "
+            "application is secure.",
+            "- This change must be reviewed and approved by a human before merging. One approval "
+            "of autosp's exact commit covers every finding listed; a later commit does not count.",
+            "- Rolling this back rolls back every finding listed, since they share one patch.",
+            "",
+            f"Rollback: {patch.rollback_instructions}",
+        ]
+    )
+
+
+def open_group_pr(
+    client: GitHubClient,
+    repo: str,
+    base_branch: str,
+    group_id: str,
+    findings: list[Finding],
+    patch: BluePatch,
+    cost_usd: float | None = None,
+    *,
+    assessment_id: str,
+) -> PullRequestRecord:
+    """One PR for the members verified against one patch (Task 046). Same gate as open_fix_pr."""
+    return _deliver(
+        client,
+        repo,
+        base_branch,
+        f"{BRANCH_PREFIX}{assessment_id}/{group_id}",
+        patch,
+        f"autosp: fix {findings[0].category} root cause ({len(findings)} findings)\n\n"
+        f"Group {group_id}; patch sha256 {patch.digest()}",
+        f"autosp: verified fix for {len(findings)} {findings[0].category} findings ({group_id})",
+        group_pr_body(group_id, findings, patch, cost_usd),
+    )
+
+
+def _deliver(
+    client: GitHubClient,
+    repo: str,
+    base_branch: str,
+    branch: str,
+    patch: BluePatch,
+    message: str,
+    title: str,
+    body: str,
+) -> PullRequestRecord:
     base = client.request("GET", f"/repos/{repo}/git/ref/heads/{base_branch}")
     base_sha = base["object"]["sha"]
     base_commit = client.request("GET", f"/repos/{repo}/git/commits/{base_sha}")
@@ -133,13 +227,11 @@ def open_fix_pr(
         "POST",
         f"/repos/{repo}/git/commits",
         {
-            "message": f"autosp: fix {finding.category} in {finding.location}\n\n"
-            f"Finding {finding.finding_id}; patch sha256 {patch.digest()}",
+            "message": message,
             "tree": tree["sha"],
             "parents": [base_sha],
         },
     )
-    branch = f"{BRANCH_PREFIX}{assessment_id}/{finding.finding_id}"  # one per assessment
     client.request(
         "POST", f"/repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]}
     )
@@ -147,10 +239,10 @@ def open_fix_pr(
         "POST",
         f"/repos/{repo}/pulls",
         {
-            "title": f"autosp: verified fix for {finding.category} ({finding.finding_id})",
+            "title": title,
             "head": branch,
             "base": base_branch,
-            "body": pr_body(finding, patch, verification_json, cost_usd),
+            "body": body,
         },
     )
     check = client.request(

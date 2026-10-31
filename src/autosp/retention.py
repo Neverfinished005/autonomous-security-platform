@@ -183,12 +183,13 @@ def rerun_on_tree(
     return parse_unittest(result)
 
 
-def pr_body(req: RetentionRequest, path: str, test_sha: str, run: UnitTestRun) -> str:
+def pr_body(req: RetentionRequest, paths: list[str], test_sha: str, run: UnitTestRun) -> str:
+    named = ", ".join(f"`{p}`" for p in paths)
     return "\n".join(
         [
             f"## autosp regression test for `{req.finding_id}`",
             "",
-            f"Follow-up to the merged fix {req.fix_pr_url}. This PR adds only `{path}`.",
+            f"Follow-up to the merged fix {req.fix_pr_url}. This PR adds only {named}.",
             "",
             "### What this test proves",
             "- It is the reproduction test autosp's RED agent wrote for this finding. autosp's "
@@ -234,7 +235,8 @@ def open_regression_pr(
         },
     )
     digest = files_digest(files)
-    path = regression_test_path(req.finding_id)
+    paths = sorted(p for p in files if not p.endswith("__init__.py"))
+    test_sha = hashlib.sha256(files[paths[0]].encode()).hexdigest() if len(paths) == 1 else digest
     commit = client.request(
         "POST",
         f"/repos/{req.repo}/git/commits",
@@ -255,7 +257,7 @@ def open_regression_pr(
             "title": f"autosp: regression test for {req.finding_id}",
             "head": branch,
             "base": req.base_branch,
-            "body": pr_body(req, path, hashlib.sha256(files[path].encode()).hexdigest(), run),
+            "body": pr_body(req, paths, test_sha, run),
         },
     )
     check = client.request(
@@ -291,23 +293,39 @@ def prepare(
     usage: UsageLog,
 ) -> tuple[dict[str, str] | None, UnitTestRun | None, str]:
     """(files to add, re-run result, reason). Files are None when no PR may be opened."""
-    red_src = load_red_test(artifact_dir, req.red_test_sha256)
-    if red_src is None:
-        return None, None, "RED test artifact missing or its content no longer matches its hash"
-    if not re.fullmatch(r"[0-9a-f]{40}", req.merge_commit_sha or ""):
+    return prepare_group([req], client, artifact_dir, runner, usage)
+
+
+def prepare_group(
+    reqs: list[RetentionRequest],
+    client: GitHubClient,
+    artifact_dir: Path,
+    runner: Runner,
+    usage: UsageLog,
+) -> tuple[dict[str, str] | None, UnitTestRun | None, str]:
+    """Task 046: one test file per member, all re-run together on the one merged tree."""
+    first = reqs[0]
+    sources: dict[str, tuple[str, RetentionRequest]] = {}
+    for req in reqs:
+        red_src = load_red_test(artifact_dir, req.red_test_sha256)
+        if red_src is None:
+            reason = "RED test artifact missing or its content no longer matches its hash"
+            return None, None, reason if len(reqs) == 1 else f"{req.finding_id}: {reason}"
+        sources[regression_test_path(req.finding_id)] = (red_src, req)
+    if not re.fullmatch(r"[0-9a-f]{40}", first.merge_commit_sha or ""):
         return None, None, "GitHub did not report a merge commit for the fix PR"
-    path = regression_test_path(req.finding_id)
-    files = {path: build_test_file(red_src, req)}
+    files = {path: build_test_file(src, req) for path, (src, req) in sources.items()}
     tarball = client.download(
-        f"/repos/{req.repo}/tarball/{req.merge_commit_sha}", MAX_TARBALL_BYTES
+        f"/repos/{first.repo}/tarball/{first.merge_commit_sha}", MAX_TARBALL_BYTES
     )
     with job_workspace(prefix="autosp-retain-") as ws:
         extract_tarball(tarball, ws)
-        if (ws / path).exists():
-            return None, None, f"{path} already exists in the merged tree"
+        for path in sources:
+            if (ws / path).exists():
+                return None, None, f"{path} already exists in the merged tree"
         if not (ws / TEST_DIR / "__init__.py").exists():
             files[f"{TEST_DIR}/__init__.py"] = ""
-        run = rerun_on_tree(ws, files, runner, usage, req)
+        run = rerun_on_tree(ws, files, runner, usage, first)
     if not run.all_passed:
         return (
             None,

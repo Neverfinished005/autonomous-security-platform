@@ -9,7 +9,7 @@ with any unpriced entry gets no `cost_to_close` (an understated cost is worse th
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -135,6 +135,24 @@ class CostLedger:
     def add_usage_log(self, events: list[UsageEvent]) -> None:
         for event in events:
             self.add_usage(event)
+
+    def add_shared(
+        self, events: list[UsageEvent], finding_id: str, job_id: str, members: int, group_id: str
+    ) -> None:
+        """Task 046: one member's equal share of a group's BLUE and regression work, marked
+        "shared". An unpriced event stays unpriced; it is never split into a number."""
+        scratch = CostLedger(self.prices)
+        for event in events:
+            e = scratch.add_usage(event)
+            self.entries.append(
+                replace(
+                    e,
+                    finding_id=finding_id,
+                    job_id=job_id,
+                    usd=None if e.usd is None else e.usd / members,
+                    detail=f"{e.detail} (shared 1/{members} of {group_id})",
+                )
+            )
 
     def add_human_review(
         self, finding_id: str, job_id: str, stage: str, minutes: float

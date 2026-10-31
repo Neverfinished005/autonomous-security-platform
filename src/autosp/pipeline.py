@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from autosp import grouping
 from autosp.agents.advisor import advise
 from autosp.agents.blue import BluePatch, remediate
 from autosp.agents.model_client import ModelClient
@@ -28,6 +29,7 @@ from autosp.db import (
     link_findings,
     persist_history,
     record_cost_entries,
+    record_group_role,
     record_triage,
     record_usage,
     save_finding,
@@ -37,7 +39,7 @@ from autosp.db import (
 from autosp.discovery import Discovery
 from autosp.false_closure import SamplingPolicy, decide, load_policy, summary
 from autosp.github.client import GitHubClient, GitHubError
-from autosp.github.pr_flow import PullRequestRecord, open_fix_pr
+from autosp.github.pr_flow import GROUP_PREFIX, PullRequestRecord, open_fix_pr, open_group_pr
 from autosp.ingest import parse_sarif
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
@@ -57,9 +59,9 @@ from autosp.sandbox import run as sandbox_run
 from autosp.speed import job_line
 from autosp.state_machine import Job, State, transition
 from autosp.tenant_policy import TenantPolicy, load_tenant_policy
-from autosp.testing import DEFAULT_TEST_COMMAND, Baseline, run_regression
+from autosp.testing import DEFAULT_TEST_COMMAND, Baseline, RegressionReport, run_regression
 from autosp.triage import TriagePolicy, TriageResult, triage
-from autosp.usage import LlmUsage, UsageLog
+from autosp.usage import LlmUsage, UsageEvent, UsageLog
 from autosp.verifier import VerificationResult, verify
 from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
@@ -138,6 +140,7 @@ class FindingRun:
     recommendation: Recommendation | None = None
     persisted_history: int = 0
     persisted_usage: int = 0
+    shared: tuple[str, int, tuple[UsageEvent, ...]] | None = None  # Task 046: group, members, work
 
 
 @dataclass
@@ -174,6 +177,9 @@ def _persist(
 def _ledger(cfg: PipelineConfig, run: FindingRun) -> CostLedger:
     ledger = CostLedger(cfg.prices)
     ledger.add_usage_log(run.usage.events)
+    if run.shared is not None:  # Task 046: this member's equal share of the group's work
+        group_id, members, events = run.shared
+        ledger.add_shared(list(events), run.finding.finding_id, run.job.job_id, members, group_id)
     return ledger
 
 
@@ -234,6 +240,7 @@ def report_data(
     v = run.verification
     return {
         "speed": speed,
+        "group": {"id": run.shared[0], "findings": run.shared[1]} if run.shared else None,
         "discovery": discovery,
         "recommendation": run.recommendation.as_dict() if run.recommendation else None,
         "job_id": run.job.job_id,
@@ -278,7 +285,7 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
     result = _record_assessment(
         cfg, deps, ingest.raw_sha256, len(sarif), ingest.findings, ingest.warnings
     )
-    runs = [_process(f, cfg, deps) for f in result.proceed]
+    runs = _process_all(result.proceed, cfg, deps)
     if cfg.advise:
         _recommend_unsupported(cfg, deps, result)
     return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
@@ -515,14 +522,295 @@ def _record_assessment(
     return result
 
 
+def _new_run(finding: Finding, cfg: PipelineConfig) -> FindingRun:
+    job = Job(job_id_for(cfg.assessment_id, finding.finding_id))
+    return FindingRun(finding=finding, job=job, usage=UsageLog())
+
+
 def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> FindingRun:
-    job_id = job_id_for(cfg.assessment_id, finding.finding_id)
-    run = FindingRun(finding=finding, job=Job(job_id), usage=UsageLog())
-    job = run.job
+    run = _new_run(finding, cfg)
+    started = time.monotonic()
+    red_test_ref = _investigate(run, cfg, deps)
+    return run if red_test_ref is None else _fix(run, red_test_ref, started, cfg, deps)
+
+
+def _process_all(
+    findings: list[Finding], cfg: PipelineConfig, deps: PipelineDeps
+) -> list[FindingRun]:
+    """Task 046: group by root cause when the tenant opted in; otherwise exactly as before."""
+    policy = cfg.tenant_policy or load_tenant_policy(cfg.tenant_id)
+    if policy.grouping == "off":
+        return [_process(f, cfg, deps) for f in findings]
+    runs: list[FindingRun] = []
+    for item in grouping.plan(findings, cfg.repo):
+        if item.key is None:
+            runs.append(_process(item.findings[0], cfg, deps))
+        else:
+            runs.extend(_process_group(list(item.findings), item.key, cfg, deps))
+    return runs
+
+
+def _group_note(
+    cfg: PipelineConfig, deps: PipelineDeps, group_id: str, run: FindingRun, role: str, why: str
+) -> None:
+    """Record that a member left the group, why, and leave the reason on its own report."""
+    run.notes.append(f"Taken out of group {group_id}: {why}")
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        record_group_role(
+            conn, cfg.tenant_id, group_id, run.job.job_id, run.finding.finding_id, role
+        )
+        append_audit(
+            conn,
+            cfg.tenant_id,
+            f"group.{role}",
+            {
+                "group_id": group_id,
+                "job_id": run.job.job_id,
+                "finding_id": run.finding.finding_id,
+                "reason": why,
+            },
+        )
+
+
+def _process_group(
+    findings: list[Finding], key: str, cfg: PipelineConfig, deps: PipelineDeps
+) -> list[FindingRun]:
+    """One fix for one root cause (Task 046). RED and the Tri-Gate stay per finding; only BLUE and
+    regression are shared. A finding the patch does not verify never appears on the group's PR."""
+    group_id = f"{GROUP_PREFIX}{uuid.uuid4().hex[:16]}"
+    runs = [_new_run(f, cfg) for f in findings]
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        for run in runs:
+            record_group_role(
+                conn, cfg.tenant_id, group_id, run.job.job_id, run.finding.finding_id, "member"
+            )
+        append_audit(
+            conn,
+            cfg.tenant_id,
+            "group.formed",
+            {
+                "group_id": group_id,
+                "assessment_id": cfg.assessment_id,
+                "key": key,
+                "reason": "same class in the same enclosing function",
+                "job_ids": [r.job.job_id for r in runs],
+                "finding_ids": [r.finding.finding_id for r in runs],
+            },
+        )
+    started = time.monotonic()
+    refs: dict[str, str] = {}
+    for run in runs:
+        ref = _investigate(run, cfg, deps)
+        if ref is None:
+            _group_note(cfg, deps, group_id, run, "left", "no executable reproduction")
+        else:
+            refs[run.finding.finding_id] = ref
+    alive = [r for r in runs if r.finding.finding_id in refs]
+    if len(alive) < 2:
+        for run in alive:
+            _group_note(cfg, deps, group_id, run, "left", "fewer than 2 findings reproduced")
+            _fix(run, refs[run.finding.finding_id], time.monotonic(), cfg, deps)
+        return runs
+
+    shared = UsageLog()
+    attempt = _group_attempt(alive, group_id, shared, started, cfg, deps)
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        record_usage(conn, cfg.tenant_id, shared.events)
+    for run in alive:
+        run.shared = (group_id, len(alive), tuple(shared.events))
+
+    verified: list[FindingRun] = []
+    failed: dict[str, str] = {}
+    if attempt.escalate:
+        for run in alive:
+            transition(run.job, State.ESCALATED)
+            _group_note(cfg, deps, group_id, run, "split", attempt.reason)
+            _finish(cfg, deps, run)
+    elif attempt.patch is None or attempt.regression is None:
+        failed = {r.finding.finding_id: attempt.reason for r in alive}
+    else:
+        for run in alive:
+            reason = _verify_member(run, attempt, refs, group_id, cfg, deps)
+            if reason is None:
+                verified.append(run)
+            else:
+                failed[run.finding.finding_id] = reason
+
+    retry = [r for r in alive if r.finding.finding_id in failed]
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        outcome = "VERIFIED_FIXED" if verified and not retry else "SPLIT"
+        append_audit(
+            conn,
+            cfg.tenant_id,
+            "group.completed",
+            {
+                "group_id": group_id,
+                "outcome": outcome if not attempt.escalate else "ESCALATED",
+                "verified": [r.finding.finding_id for r in verified],
+                "split": sorted(failed),
+            },
+        )
+    if verified and attempt.patch is not None:
+        _finish_group(verified, group_id, attempt.patch, cfg, deps)
+    for run in retry:  # Task 046: re-run alone once, with the reason recorded
+        _group_note(cfg, deps, group_id, run, "split", failed[run.finding.finding_id])
+        run.verification = None
+        run.finding.verification_record = None
+        _fix(run, refs[run.finding.finding_id], time.monotonic(), cfg, deps)
+    return runs
+
+
+@dataclass
+class _GroupAttempt:
+    patch: BluePatch | None = None
+    regression: RegressionReport | None = None
+    reason: str = ""
+    escalate: bool = False  # a policy violation goes to a human, never to a re-run
+
+
+def _group_attempt(
+    alive: list[FindingRun],
+    group_id: str,
+    shared: UsageLog,
+    started: float,
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+) -> _GroupAttempt:
+    """BLUE and regression once for the group. The stages drive a throwaway job, so every member's
+    real job stays in REMEDIATION until its own verification result is known."""
+    leader = alive[0]
+    job = Job(group_id, state=State.REMEDIATION, remediation_attempts=1)
+    pseudo = FindingRun(finding=leader.finding, job=job, usage=shared)
+    baseline: Baseline | None = None
+    reason = "BLUE produced no patch for the group"
+    while job.state is State.REMEDIATION:
+        if over := _over_budget(cfg, pseudo, started):
+            return _GroupAttempt(reason=over)
+        blue = remediate(
+            leader.finding,
+            job,
+            cfg.repo,
+            client=deps.model_factory("blue"),
+            usage=shared,
+            runner=deps.runner,
+            test_command=cfg.test_command,
+            also=tuple(r.finding for r in alive[1:]),
+        )
+        with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+            entry = {"group_id": group_id, "escalation": blue.escalation_reason}
+            append_audit(conn, cfg.tenant_id, "group.blue_completed", entry)
+        if blue.patch is None:
+            why = f"BLUE produced no acceptable patch for the group: {blue.escalation_reason}"
+            return _GroupAttempt(reason=why, escalate=blue.needs_human_review)
+        regression = run_regression(
+            cfg.repo,
+            blue.patch,
+            job,
+            finding_id=leader.finding.finding_id,
+            usage=shared,
+            runner=deps.runner,
+            command=cfg.test_command,
+            baseline=baseline,
+        )
+        baseline = regression.baseline
+        if current_state(job) is State.RETEST:
+            return _GroupAttempt(blue.patch, regression)
+        reason = "group patch failed regression: " + "; ".join(regression.reasons)
+    return _GroupAttempt(reason=reason)
+
+
+def _verify_member(
+    run: FindingRun,
+    attempt: _GroupAttempt,
+    refs: dict[str, str],
+    group_id: str,
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+) -> str | None:
+    """The Tri-Gate for one member, on its own RED test. None if verified, else the reason."""
+    assert attempt.patch is not None and attempt.regression is not None
+    trial = Job(run.job.job_id, state=State.RETEST)
+    result = verify(
+        run.finding,
+        trial,
+        cfg.repo,
+        attempt.patch,
+        attempt.regression,
+        red_test_ref=refs[run.finding.finding_id],
+        artifact_dir=cfg.artifact_dir,
+        usage=run.usage,
+        runner=deps.runner,
+    )
+    run.verification = result
+    detail = {"outcome": result.outcome.value, "group_id": group_id}
+    if result.outcome is VerificationOutcome.VERIFIED_FIXED:
+        for state in (State.TESTING, State.RETEST, State.VERIFICATION):
+            transition(run.job, state)
+        run.job.verification = result.outcome
+        transition(run.job, State.MERGE_REVIEW)
+        run.patch = attempt.patch
+        run.finding.patch_ref = (
+            "diff:sha256:" + hashlib.sha256(attempt.patch.diff.encode()).hexdigest()
+        )
+        _persist(cfg, deps, run, "verification.completed", detail)
+        return None
+    _persist(cfg, deps, run, "verification.completed", detail)
+    failing = [f"{g.gate} {g.status}" for g in result.gates if g.status != "pass"]
+    return f"{result.outcome.value} on the group patch ({', '.join(failing)})"
+
+
+def _finish_group(
+    verified: list[FindingRun],
+    group_id: str,
+    patch: BluePatch,
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+) -> None:
+    """One PR naming only the verified members; each job waits in MERGE_REVIEW on one patch."""
+    for run in verified:
+        run.finding.status = FindingStatus.REMEDIATION_READY
+    if deps.github is None or not cfg.github_repo:
+        for run in verified:
+            run.notes.append("No GitHub connection configured; patch awaits manual review.")
+            _persist(cfg, deps, run)
+        return
+    costs = [_ledger(cfg, r).summary(r.finding.finding_id) for r in verified]
+    pr = open_group_pr(
+        deps.github,
+        cfg.github_repo,
+        cfg.base_branch,
+        group_id,
+        [r.finding for r in verified],
+        patch,
+        sum(c.total_usd for c in costs) if all(c.complete for c in costs) else None,
+        assessment_id=cfg.assessment_id,
+    )
+    lead = verified[0]
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        save_pull_request(
+            conn,
+            cfg.tenant_id,
+            repo=pr.repo,
+            number=pr.number,
+            job_id=lead.job.job_id,
+            finding_id=lead.finding.finding_id,
+            url=pr.url,
+            branch=pr.branch,
+            head_sha=pr.head_sha,
+            patch_sha256=pr.patch_sha256,
+            check_run_id=pr.check_run_id,
+        )
+    for run in verified:
+        run.pr = pr
+        _persist(cfg, deps, run, "pr.opened", {"url": pr.url, "head": pr.head_sha})
+
+
+def _investigate(run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> str | None:
+    """RED. Returns the reproduction test's ref with the job in REMEDIATION; None if it closed."""
+    finding, job = run.finding, run.job
     for state in (State.SCOPE_VALIDATION, State.INGESTION, State.TRIAGE, State.INVESTIGATION):
         transition(job, state)
     _persist(cfg, deps, run, "finding.investigation_started")
-    started = time.monotonic()
 
     run.red = reproduce(
         finding,
@@ -551,10 +839,16 @@ def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> Findi
         finding.status = FindingStatus.INCONCLUSIVE
         run.notes.append(f"No executable reproduction (tier {tier.value}); not remediated.")
         _close(cfg, deps, run)
-        return run
-    red_test_ref = run.red.report.evidence_refs[0]
-
+        return None
     transition(job, State.REMEDIATION)
+    return run.red.report.evidence_refs[0]
+
+
+def _fix(
+    run: FindingRun, red_test_ref: str, started: float, cfg: PipelineConfig, deps: PipelineDeps
+) -> FindingRun:
+    """BLUE -> regression -> Tri-Gate, with retries, for one finding."""
+    finding, job = run.finding, run.job
     baseline: Baseline | None = None
     while job.state is State.REMEDIATION:
         if reason := _over_budget(cfg, run, started):

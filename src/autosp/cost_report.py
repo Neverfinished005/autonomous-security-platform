@@ -63,6 +63,7 @@ class CostReport:
     verified_fixes: int
     cost_per_verified_fix: float | None
     false_closure: list[str] = field(default_factory=list)  # Summary.lines(), Task 024
+    shared_entries: int = 0  # Task 046: ledger entries that are a share of a group's work
     speed: list[str] = field(default_factory=list)  # SpeedReport.lines(), Task 044
 
 
@@ -123,6 +124,7 @@ def build_report(dsn: str, tenant_id: uuid.UUID, since: datetime | None = None) 
         cost_per_verified_fix=(total / verified) if verified else None,
         false_closure=false_closure,
         speed=speed,
+        shared_entries=sum(" (shared 1/" in str(r[4]) for r in rows),
     )
 
 
@@ -141,6 +143,7 @@ def render_markdown(r: CostReport) -> str:
         f"- Cost per verified fix (all priced spend incl. failed attempts / verified fixes): {cpv}",
         f"- Verified fixes: {r.verified_fixes}",
         f"- Findings run on a {DEV_MODEL_LABEL} (excluded): {len(r.dev_model_findings)}",
+        f"- Entries that are an equal share of a group's work (marked shared): {r.shared_entries}",
         f"- Findings excluded for unpriced usage: {len(r.unpriced_findings)}"
         + (f" ({', '.join(r.unpriced_findings)})" if r.unpriced_findings else ""),
         "",

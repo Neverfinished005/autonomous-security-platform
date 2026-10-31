@@ -106,6 +106,16 @@ def render_markdown(data: dict[str, Any]) -> str:
             lines.append("- Not offered: tenant policy: retention = off.")
         else:
             lines.append(f"- No regression-test PR: {retention.get('reason')}")
+    group = data.get("group")
+    if group:  # Task 046: the gates above are this finding's own; the fix work was shared
+        lines += [
+            "",
+            "## Group",
+            f"- Fixed with one shared root-cause attempt: group `{group['id']}` "
+            f"({group['findings']} findings). This finding's checks are its own.",
+            "- Its cost includes an equal share of the group's BLUE and regression work, marked "
+            '"shared" in the cost ledger.',
+        ]
     if data.get("speed"):  # Task 044: completed jobs, from audit-log timestamps
         lines += ["", "## Speed", f"- {data['speed']}"]
     rec = data.get("recommendation")

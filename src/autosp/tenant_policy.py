@@ -12,6 +12,7 @@ DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "tenant_policies
 MAJOR_JUMP_POLICIES = frozenset({"allow", "review"})
 RETENTION_POLICIES = frozenset({"follow_up_pr", "off"})
 ISSUE_POLICIES = frozenset({"off", "on"})
+GROUPING_POLICIES = frozenset({"off", "same_function"})
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class TenantPolicy:
     major_version_jumps: str = "allow"
     retention: str = "follow_up_pr"  # Task 032: offer RED's test back as a regression test
     recommendation_issues: str = "off"  # Task 040: needs the App's Issues: write when "on"
+    grouping: str = "off"  # Task 046: "same_function" sends one fix for one root cause
 
 
 def load_tenant_policy(tenant_id: uuid.UUID, path: Path = DEFAULT_PATH) -> TenantPolicy:
@@ -33,6 +35,10 @@ def load_tenant_policy(tenant_id: uuid.UUID, path: Path = DEFAULT_PATH) -> Tenan
     if policy.recommendation_issues not in ISSUE_POLICIES:
         raise ValueError(
             f"tenant_policies.toml: recommendation_issues must be one of {sorted(ISSUE_POLICIES)}"
+        )
+    if policy.grouping not in GROUPING_POLICIES:
+        raise ValueError(
+            f"tenant_policies.toml: grouping must be one of {sorted(GROUPING_POLICIES)}"
         )
     if policy.retention not in RETENTION_POLICIES:
         raise ValueError(

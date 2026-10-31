@@ -17,7 +17,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -28,6 +28,8 @@ import psycopg
 from autosp.cost import CostLedger, PriceTable
 from autosp.db import (
     append_audit,
+    group_members,
+    job_group,
     load_evidence_tier,
     load_finding,
     load_job,
@@ -43,7 +45,12 @@ from autosp.db import (
 from autosp.false_closure import SamplingPolicy, decide, load_policy
 from autosp.false_closure import summary as audit_summary
 from autosp.github.client import GitHubClient
-from autosp.github.pr_flow import PullRequestRecord, WebhookOutcome, handle_event
+from autosp.github.pr_flow import (
+    PullRequestRecord,
+    WebhookOutcome,
+    group_of_branch,
+    handle_event,
+)
 from autosp.github.webhooks import WebhookRejected, verify_signature
 from autosp.models import FindingStatus
 from autosp.report import audit_status, cost_block, write_report
@@ -54,7 +61,7 @@ from autosp.retention import (
     handle_regression_event,
     is_regression_branch,
     open_regression_pr,
-    prepare,
+    prepare_group,
     regression_branch,
 )
 from autosp.rollback import handle_rollback_event, is_rollback_branch
@@ -158,35 +165,54 @@ class WebhookService:
                 patch_sha256=pr_row["patch_sha256"],
                 check_run_id=pr_row["check_run_id"],
             )
+            group = group_of_branch(record.branch)  # Task 046: one PR, every member's job
+            members = group_members(conn, group) if group else []
+            members = members or [(pr_row["job_id"], pr_row["finding_id"])]
             if is_rollback_branch(record.branch):  # Task 045
-                rolled = handle_rollback_event(
-                    conn, tenant, record, pr_row["job_id"], pr_row["finding_id"], event, payload,
-                    bot_login=self.cfg.bot_login,
-                )  # fmt: skip
-                log.info("delivery=%s event=%s outcome=%s", delivery, event, rolled.value)
-                return 200, rolled.value
+                rolled = [
+                    handle_rollback_event(
+                        conn, tenant, record, job_id, finding_id, event, payload,
+                        bot_login=self.cfg.bot_login,
+                    )
+                    for job_id, finding_id in members
+                ]  # fmt: skip
+                log.info("delivery=%s event=%s outcome=%s", delivery, event, rolled[0].value)
+                return 200, rolled[0].value
             if is_regression_branch(record.branch):
-                retained = handle_regression_event(
-                    conn, tenant, record, pr_row["job_id"], event, payload,
+                kept = [
+                    handle_regression_event(
+                        conn, tenant, record, job_id, event, payload,
+                        bot_login=self.cfg.bot_login,
+                    )
+                    for job_id, _ in members
+                ]  # fmt: skip
+                log.info("delivery=%s event=%s outcome=%s", delivery, event, kept[0].value)
+                return 200, kept[0].value
+            outcomes: list[tuple[str, str, WebhookOutcome]] = []
+            for job_id, finding_id in members:
+                job = load_job(conn, job_id)
+                if job is None:
+                    continue
+                result = handle_event(
+                    conn,
+                    tenant,
+                    job,
+                    finding_id,
+                    record,
+                    event,
+                    payload,
                     bot_login=self.cfg.bot_login,
-                )  # fmt: skip
-                log.info("delivery=%s event=%s outcome=%s", delivery, event, retained.value)
-                return 200, retained.value
-            job = load_job(conn, pr_row["job_id"])
-            if job is None:
+                )
+                outcomes.append((job_id, finding_id, result))
+            if not outcomes:
                 return 202, "ignored"
-            outcome = handle_event(
-                conn,
-                tenant,
-                job,
-                pr_row["finding_id"],
-                record,
-                event,
-                payload,
-                bot_login=self.cfg.bot_login,
-            )
-        if outcome is WebhookOutcome.COMPLETED:
-            report = self.finalize(tenant, pr_row["job_id"], pr_row["finding_id"], record.url)
+        completed = [(j, f) for j, f, o in outcomes if o is WebhookOutcome.COMPLETED]
+        outcome = outcomes[0][2]
+        if len(completed) != len(outcomes):  # a group never reads as done unless every member is
+            outcome = next(o for _, _, o in outcomes if o is not WebhookOutcome.COMPLETED)
+        if completed:
+            reports = [self.finalize(tenant, j, f, record.url) for j, f in completed]
+            report = reports[0]
             pr_payload = payload.get("pull_request") or {}
             merge_sha = str(pr_payload.get("merge_commit_sha") or "")
             base = str((pr_payload.get("base") or {}).get("ref") or "main")
@@ -200,6 +226,8 @@ class WebhookService:
                     base,
                     report,
                     job_id=pr_row["job_id"],
+                    members=completed,
+                    more_reports=reports[1:],
                 )  # fmt: skip
             )
         log.info("delivery=%s event=%s outcome=%s", delivery, event, outcome.value)
@@ -215,6 +243,10 @@ class WebhookService:
             job = load_job(conn, job_id)
             usage = load_usage(conn, job_id)
             evidence_tier = load_evidence_tier(conn, job_id)
+            group = job_group(conn, job_id)  # Task 046
+            shared = load_usage(conn, group) if group else []
+            sharers = len(group_members(conn, group, include_split=True)) if group else 0
+            covered = len(group_members(conn, group)) if group else 0
             row = conn.execute(
                 "SELECT approver FROM merge_approvals WHERE job_id = %s ORDER BY id DESC LIMIT 1",
                 (job_id,),
@@ -230,6 +262,8 @@ class WebhookService:
         finding.status = FindingStatus.VERIFIED
         ledger = CostLedger(self.cfg.prices)
         ledger.add_usage_log(usage)
+        if group:
+            ledger.add_shared(shared, finding_id, job_id, sharers, group)
         summary = ledger.close_finding(finding)
         with tenant_session(self.cfg.dsn, tenant) as conn:
             record_cost_entries(conn, tenant, ledger.entries)
@@ -244,6 +278,7 @@ class WebhookService:
         discovery = found[0] if found else None
         data: dict[str, Any] = {
             "speed": speed,
+            "group": {"id": group, "findings": covered} if group else None,
             "discovery": (
                 {"scanners": discovery["scanners"], "coverage": discovery["coverage"]}
                 if discovery
@@ -286,12 +321,16 @@ class WebhookService:
         report: dict[str, Any] | None,
         *,
         job_id: str,
+        members: list[tuple[str, str]] | None = None,
+        more_reports: list[dict[str, Any] | None] | None = None,
     ) -> RetentionResult:
-        """Task 032: offer RED's test as a regression test. Never raises; every outcome audited."""
+        """Task 032: offer RED's test as a regression test. Never raises; every outcome audited.
+        Task 046: a group's members all go in one follow-up PR."""
         try:
             result = self._retain(
-                tenant, installation, finding_id, fix_pr, merge_commit_sha, base_branch, job_id
-            )
+                tenant, installation, finding_id, fix_pr, merge_commit_sha, base_branch, job_id,
+                members or [(job_id, finding_id)],
+            )  # fmt: skip
         except Exception as exc:  # GitHub, tarball or sandbox failure: record it, never crash
             result = RetentionResult("skipped", f"error while preparing: {type(exc).__name__}")
             with tenant_session(self.cfg.dsn, tenant) as conn:
@@ -299,9 +338,10 @@ class WebhookService:
                     conn, tenant, "retention.skipped", {"job_id": job_id, "reason": result.reason}
                 )
         log.info("retention job=%s outcome=%s", job_id, result.status)
-        if report is not None:
-            report["retention"] = result.as_dict()
-            write_report(report, self.cfg.artifact_dir / "reports")
+        for data in [report, *(more_reports or [])]:
+            if data is not None:
+                data["retention"] = result.as_dict()
+                write_report(data, self.cfg.artifact_dir / "reports")
         return result
 
     def _retain(
@@ -313,6 +353,7 @@ class WebhookService:
         merge_commit_sha: str,
         base_branch: str,
         job_id: str,
+        members: list[tuple[str, str]],
     ) -> RetentionResult:
         policy = load_tenant_policy(tenant, self.cfg.tenant_policy_path).retention
         with tenant_session(self.cfg.dsn, tenant) as conn:
@@ -323,25 +364,32 @@ class WebhookService:
             if existing is not None:
                 append_audit(conn, tenant, "retention.duplicate_ignored", {"job_id": job_id})
                 return RetentionResult("opened", "regression-test PR already opened", existing)
-            finding = load_finding(conn, finding_id)
-        record = json.loads((finding.verification_record if finding else None) or "{}")
-        req = RetentionRequest(
-            job_id=job_id,
-            finding_id=finding_id,
-            repo=fix_pr.repo,
-            base_branch=base_branch,
-            merge_commit_sha=merge_commit_sha,
-            fix_pr_url=fix_pr.url,
-            red_test_sha256=str(record.get("red_test_sha256") or ""),
-            patch_sha256=fix_pr.patch_sha256,
-        )
+            found = [load_finding(conn, f) for _, f in members]
+        reqs = [
+            RetentionRequest(
+                job_id=member_job,
+                finding_id=member_finding,
+                repo=fix_pr.repo,
+                base_branch=base_branch,
+                merge_commit_sha=merge_commit_sha,
+                fix_pr_url=fix_pr.url,
+                red_test_sha256=str(
+                    json.loads((f.verification_record if f else None) or "{}").get(
+                        "red_test_sha256"
+                    )
+                    or ""
+                ),
+                patch_sha256=fix_pr.patch_sha256,
+            )
+            for (member_job, member_finding), f in zip(members, found, strict=True)
+        ]
         if self.cfg.github is None:
             reason = "no GitHub App credentials configured for the webhook service"
             files = run = None
         else:
             client = self.cfg.github(installation, fix_pr.repo)
-            files, run, reason = prepare(
-                req, client, self.cfg.artifact_dir, self.cfg.runner, UsageLog()
+            files, run, reason = prepare_group(
+                reqs, client, self.cfg.artifact_dir, self.cfg.runner, UsageLog()
             )
         if files is None or run is None:
             with tenant_session(self.cfg.dsn, tenant) as conn:
@@ -349,6 +397,8 @@ class WebhookService:
                     conn, tenant, "retention.skipped", {"job_id": job_id, "reason": reason}
                 )
             return RetentionResult("skipped", reason)
+        group = group_of_branch(fix_pr.branch)
+        req = replace(reqs[0], job_id=job_id, finding_id=group or finding_id)
         pr = open_regression_pr(client, req, regression_branch(fix_pr.branch), files, run)
         with tenant_session(self.cfg.dsn, tenant) as conn:
             save_pull_request(
@@ -377,7 +427,7 @@ class WebhookService:
                     "rerun": f"ran={run.ran} failures={run.failures} errors={run.errors}",
                 },
             )
-        path = sorted(p for p in files if not p.endswith("__init__.py"))[0]
+        path = ", ".join(sorted(p for p in files if not p.endswith("__init__.py")))
         return RetentionResult("opened", reason, pr.url, path, pr.patch_sha256)
 
 

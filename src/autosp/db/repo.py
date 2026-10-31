@@ -371,6 +371,55 @@ def load_pull_request(conn: psycopg.Connection, repo: str, number: int) -> dict[
     return dict(zip([c.name for c in cur.description or []], row, strict=True))
 
 
+def record_group_role(
+    conn: psycopg.Connection,
+    tenant_id: uuid.UUID,
+    group_id: str,
+    job_id: str,
+    finding_id: str,
+    role: str,
+) -> None:
+    """Task 046: append one membership row (`member`, then at most `left` or `split`)."""
+    conn.execute(
+        "INSERT INTO job_groups (tenant_id, group_id, job_id, finding_id, role) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        (str(tenant_id), group_id, job_id, finding_id, role),
+    )
+
+
+def group_members(
+    conn: psycopg.Connection, group_id: str, *, include_split: bool = False
+) -> list[tuple[str, str]]:
+    """(job_id, finding_id) of a group, in join order. By default only the members its PR covers;
+    `include_split` adds those that shared the fix attempt but were not verified by it."""
+    gone = ("left",) if include_split else ("left", "split")
+    rows = conn.execute(
+        "SELECT job_id, finding_id FROM job_groups g WHERE group_id = %s AND role = 'member' "
+        "AND NOT EXISTS (SELECT 1 FROM job_groups x WHERE x.group_id = g.group_id "
+        "AND x.job_id = g.job_id AND x.role = ANY(%s)) ORDER BY created_at, job_id",
+        (group_id, list(gone)),
+    ).fetchall()
+    return [(str(r[0]), str(r[1])) for r in rows]
+
+
+def job_group(conn: psycopg.Connection, job_id: str, *, include_split: bool = False) -> str | None:
+    """The job's latest group, or None. Split members count only with `include_split`."""
+    gone = ("left",) if include_split else ("left", "split")
+    row = conn.execute(
+        "SELECT group_id FROM job_groups g WHERE job_id = %s AND role = 'member' "
+        "AND NOT EXISTS (SELECT 1 FROM job_groups x WHERE x.group_id = g.group_id "
+        "AND x.job_id = g.job_id AND x.role = ANY(%s)) ORDER BY created_at DESC LIMIT 1",
+        (job_id, list(gone)),
+    ).fetchone()
+    return str(row[0]) if row else None
+
+
+def group_job_ids(conn: psycopg.Connection, job_id: str) -> list[str]:
+    """Every job covered by the same fix as `job_id`: just itself unless it is in a group."""
+    group = job_group(conn, job_id)
+    return [j for j, _ in group_members(conn, group)] if group else [job_id]
+
+
 def tenant_for_installation(conn: psycopg.Connection, installation_id: int) -> uuid.UUID | None:
     row = conn.execute(
         "SELECT tenant_id FROM github_installations WHERE installation_id = %s",

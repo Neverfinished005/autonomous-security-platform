@@ -21,7 +21,7 @@ from typing import Any
 
 import psycopg
 
-from autosp.db import append_audit, tenant_session, verify_chain
+from autosp.db import append_audit, group_job_ids, tenant_session, verify_chain
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "compliance_controls.toml"
 EVIDENCE_KINDS = frozenset(
@@ -128,10 +128,10 @@ def _fix_evidence(conn: psycopg.Connection, job: dict[str, Any]) -> dict[str, An
         "WHERE job_id = %s ORDER BY id",
         (job_id,),
     )
-    pr = conn.execute(
-        "SELECT url, head_sha FROM pull_requests WHERE job_id = %s AND branch "
-        "NOT LIKE 'autosp/regression-test/%%' LIMIT 1",
-        (job_id,),
+    pr = conn.execute(  # the fix PR only; a group's is recorded under one member (Task 046)
+        "SELECT url, head_sha FROM pull_requests WHERE job_id = ANY(%s) "
+        "AND branch LIKE 'autosp/fix/%%' ORDER BY created_at DESC LIMIT 1",
+        (group_job_ids(conn, job_id),),
     ).fetchone()
     ingested = _rows(
         conn,

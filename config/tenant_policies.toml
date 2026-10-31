@@ -11,6 +11,14 @@ retention = "follow_up_pr"
 # recommendation (never a code PR) and needs the App's Issues: write permission, which autosp does
 # not request today; without it the attempt is recorded as an error.
 recommendation_issues = "off"
+# grouping (Task 046): "off" (default) or "same_function". "same_function" sends one fix for findings
+# of one class in one function; each finding is still reproduced and verified on its own. Off for
+# every tenant until the testapp run set shows it works (founder, 2026-10-31).
+grouping = "off"
+
+# Dev tenant only (autosp-test and testapps).
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376"]
+grouping = "same_function"
 
 # [tenant."<tenant uuid>"]
 # major_version_jumps = "review"

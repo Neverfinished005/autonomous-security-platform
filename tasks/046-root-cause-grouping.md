@@ -1,9 +1,28 @@
 # Task 046: root-cause grouping (Phase A3)
 
-Status: NOT STARTED (brief, awaiting founder approval).
+Status: BUILT (2026-10-31), run set pending. Approved with all five defaults: same class and
+function; verified members keep the PR, the rest re-run alone once; shared cost split equally;
+off for every tenant except the dev tenant; no live GitHub run.
 Window: Phase A (docs/BLUEPRINT_V2.md), freeze lifted for Phase A only. Depends on: 023 (job ids),
 030 (one upgrade per package), 032 (retention), 044, 045. Includes migration 0006 (below); approving
 this brief approves that migration.
+
+## Corrections made while building (brief text below is the original)
+- **Same file:line never reaches grouping.** Triage already suppresses the second finding as a
+  duplicate, with its reason recorded (rule 2). So a group is always different lines in one
+  function, and `sqli_group_app` has three sinks in one helper rather than one sink reported three
+  times.
+- **BLUE does not see RED's tests.** The brief said it would; that breaks BLUE's rule of never
+  seeing RED's exploit payload. BLUE gets every member's class and location only.
+- **`job_groups` also stores `finding_id`**, which the webhook needs to complete each member, and
+  uses three append-only roles: `member`, `left` (no reproduction), `split` (not verified).
+- **A protected-path edit by BLUE escalates every member** to a human, with no re-run. It is a
+  policy violation, not a partial result.
+- **A partial fix usually splits everyone.** Gate 3's re-scan keys hits by rule, file and function,
+  so one fixed sink beside an unfixed one in the same function still reads as reported. The result
+  errs safe: no member verifies and all re-run alone.
+- **Known limit:** a split member's solo PR touches the same function as the group's PR, so the
+  second to merge can conflict. A human resolves it; autosp never merges.
 
 ## Goal
 Fewer, better PRs: when several findings share one root cause (the same vulnerable helper), one

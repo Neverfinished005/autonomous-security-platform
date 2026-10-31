@@ -51,6 +51,12 @@ Source: blueprint Part C.5-C.11.
   - Speed metrics (`speed.py`, `python -m autosp speed`, Task 044, Phase A1): stage durations from
     audit-log timestamps, autosp time and human-waiting time reported separately; median/p90 only
     at n >= 10; shown in the job report, evidence pack and cost report.
+  - Root-cause grouping (`grouping.py`, Task 046, Phase A3): per-tenant `grouping`, off by
+    default. Findings of one class in one enclosing function share BLUE and regression; RED and the
+    Tri-Gate stay per finding. Members the patch doesn't verify are split with reasons and re-run
+    alone once. One PR, one approval, one merge per group (`job_groups`, migration 0006); retention
+    and rollback act on the whole group. Shared work is recorded under the group id and split
+    equally in the ledger, marked "shared".
   - Rollback (`rollback.py`, `python -m autosp rollback`, Task 045, Phase A4): a revert PR for a
     merged fix (and its merged regression test) built from GitHub's recorded trees; refuses the
     whole rollback if any file changed since; creates refs only, never merges. A human merge of

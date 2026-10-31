@@ -20,10 +20,10 @@ import psycopg
 
 from autosp import speed as speed_metrics
 from autosp.cost import DEV_MODEL_LABEL
-from autosp.db import append_audit, tenant_session, verify_chain
+from autosp.db import append_audit, group_members, tenant_session, verify_chain
 from autosp.false_closure import load_policy, pending, summary, verdict_for
+from autosp.github.pr_flow import BRANCH_PREFIX
 from autosp.report import LIMITATIONS, scanner_summary
-from autosp.retention import REGRESSION_BRANCH_PREFIX
 
 CLASS_NAMES = {"CWE-89": "SQLi", "CWE-79": "XSS", "CWE-639": "IDOR", "SCA": "Dependency"}
 SQL_FALLBACK = "red-assertions (no observable SQL)"
@@ -182,6 +182,9 @@ def collect(
         "SELECT job_id, url, branch, head_sha FROM pull_requests WHERE job_id = ANY(%s)",
         (jids,),
     )
+    group_rows = _rows(
+        conn, "SELECT DISTINCT group_id FROM job_groups WHERE job_id = ANY(%s)", (jids,)
+    )
     approvals = _rows(
         conn,
         "SELECT job_id, approver FROM merge_approvals WHERE job_id = ANY(%s) ORDER BY id",
@@ -205,7 +208,14 @@ def collect(
             row["entry"]
         )
     finding_by_key = {(f["assessment_id"], f["finding_id"]): f for f in links}
-    fix_pr = {p["job_id"]: p for p in prs if not p["branch"].startswith(REGRESSION_BRANCH_PREFIX)}
+    fix_pr = {p["job_id"]: p for p in prs if p["branch"].startswith(BRANCH_PREFIX)}
+    group_of: dict[str, str] = {}  # Task 046: one PR recorded under one member, shared by all
+    for row in group_rows:
+        members = {j for j, _ in group_members(conn, row["group_id"])}
+        group_of.update(dict.fromkeys(members, row["group_id"]))
+        shared_pr = next((fix_pr[j] for j in sorted(members) if j in fix_pr), None)
+        if shared_pr:
+            fix_pr.update(dict.fromkeys(members, shared_pr))
     approver = {a["job_id"]: a["approver"] for a in approvals}
     cost_by_job: dict[str, dict[str, Any]] = {}
     for c in costs:
@@ -239,6 +249,7 @@ def collect(
             row = {
                 **base,
                 "pr_url": (fix_pr.get(j["job_id"]) or {}).get("url"),
+                "group": group_of.get(j["job_id"]),
                 "merged_head": (fix_pr.get(j["job_id"]) or {}).get("head_sha"),
                 "approver": approver.get(j["job_id"]),
                 "gates": {g["gate"]: g["status"] for g in record.get("gates", [])},
@@ -293,6 +304,7 @@ def collect(
             ),
         }
     verified = fixes + awaiting
+    prs_opened = len({f["pr_url"] for f in verified if f["pr_url"]})
     return {
         "tenant_id": str(tenant_id),
         "range": {"since": str(since) if since else None, "until": str(until) if until else None},
@@ -311,6 +323,7 @@ def collect(
         ],
         "headline": headline,
         "suppressed": suppressed,
+        "prs_vs_findings": {"prs_opened": prs_opened, "findings_fixed": len(verified)},
         "fixes_verified": fixes,
         "verified_awaiting_review": awaiting,
         "not_fixed": not_fixed,
@@ -420,7 +433,12 @@ def render_markdown(data: dict[str, Any]) -> str:
             f"{_pct(h['rejected'], a)} | {_pct(h.get('rolled_back', 0), a)} | "
             f"{_pct(h['in_progress'], a)} |"
         )
+    pf = data.get("prs_vs_findings") or {}
     lines += ["", "## Fixes verified and merged"]
+    lines.append(
+        f"Verified fixes: {pf.get('findings_fixed', 0)} finding(s) in {pf.get('prs_opened', 0)} "
+        "PR(s). Findings in a group share one PR and are each verified on their own."
+    )
     lines += _fix_table(data["fixes_verified"])
     if data["verified_awaiting_review"]:
         lines += ["", "## Verified, awaiting human review (not merged)"]

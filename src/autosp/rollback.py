@@ -24,6 +24,7 @@ import psycopg
 
 from autosp.db import (
     append_audit,
+    group_job_ids,
     load_finding,
     load_job,
     save_finding,
@@ -147,10 +148,11 @@ def merged_change(client: GitHubClient, repo: str, pr: dict[str, Any]) -> tuple[
 
 
 def job_prs(conn: psycopg.Connection, job_id: str) -> list[dict[str, Any]]:
+    """The job's PRs; for a group member (Task 046), the group's, recorded under one member."""
     cur = conn.execute(
-        "SELECT repo, number, finding_id, url, branch FROM pull_requests WHERE job_id = %s "
+        "SELECT repo, number, finding_id, url, branch FROM pull_requests WHERE job_id = ANY(%s) "
         "ORDER BY created_at",
-        (job_id,),
+        (group_job_ids(conn, job_id),),
     )
     names = [c.name for c in cur.description or []]
     return [dict(zip(names, row, strict=True)) for row in cur.fetchall()]
@@ -169,6 +171,7 @@ def pr_body(
     fix: dict[str, Any],
     retention: dict[str, Any] | None,
     actions: dict[str, str],
+    members: int = 1,
 ) -> str:
     lines = [
         f"## autosp rollback of the verified fix for `{finding_id}`",
@@ -179,6 +182,8 @@ def pr_body(
         f"- Reason given: {reason}",
         f"- Fix being undone: {fix['html_url']} (merge commit `{fix['merge_commit_sha']}`)",
     ]
+    if members > 1:
+        lines.append(f"- This fix closed {members} findings as one group; all of them reopen.")
     if retention is not None:
         lines.append(f"- Regression test also removed: {retention['html_url']}")
     lines += ["", "### Files", *(f"- `{p}`: {a}" for p, a in sorted(actions.items()))]
@@ -201,7 +206,9 @@ def request_rollback(
     """Open a revert PR for a merged autosp fix, or say exactly why not. Every outcome audited."""
     base = {"job_id": job_id}
     with tenant_session(dsn, tenant_id) as conn:
-        job = load_job(conn, job_id)
+        jobs = [load_job(conn, j) for j in group_job_ids(conn, job_id)]
+        job = next((j for j in jobs if j is not None and j.job_id == job_id), None)
+        member_ids = [j.job_id for j in jobs if j is not None]
         prs = job_prs(conn, job_id)
         append_audit(conn, tenant_id, "rollback.requested", {**base, "reason": reason})
 
@@ -216,6 +223,8 @@ def request_rollback(
     if job is None or job.state is not State.COMPLETED:
         state = job.state.value if job else "unknown"
         return refuse(f"job is {state}; only a COMPLETED (merged) fix can be rolled back")
+    if any(j is None or j.state is not State.COMPLETED for j in jobs):
+        return refuse("not every job in the fix's group is COMPLETED; revert by hand")
     fix_rows = [p for p in prs if p["branch"].startswith(BRANCH_PREFIX)]
     if len(fix_rows) != 1:
         return refuse(f"expected one fix PR for the job, found {len(fix_rows)}")
@@ -305,7 +314,9 @@ def request_rollback(
                 "title": f"autosp: roll back fix for {finding_id}",
                 "head": branch,
                 "base": base_branch,
-                "body": pr_body(job_id, finding_id, reason, fix, retention, actions),
+                "body": pr_body(
+                    job_id, finding_id, reason, fix, retention, actions, len(member_ids)
+                ),
             },
         )
     except RollbackRefused as exc:
@@ -337,23 +348,26 @@ def request_rollback(
         except GitHubError:
             commented = False  # recorded below; the revert PR itself is already open
     with tenant_session(dsn, tenant_id) as conn:
-        append_audit(
-            conn,
-            tenant_id,
-            "rollback.opened",
-            {
-                **base,
-                "pr": int(pr["number"]),
-                "branch": branch,
-                "revert_sha256": digest,
-                "files": actions,
-                "fix_pr": fix["html_url"],
-                "retention_pr_removed": retention["html_url"] if retention else None,
-                "retention_pr_left_open": open_retention["html_url"] if open_retention else None,
-                "do_not_merge_comment": commented,
-                "reason": reason,
-            },
-        )
+        for member in member_ids:  # a group's one patch: every member records the same revert
+            append_audit(
+                conn,
+                tenant_id,
+                "rollback.opened",
+                {
+                    "job_id": member,
+                    "pr": int(pr["number"]),
+                    "branch": branch,
+                    "revert_sha256": digest,
+                    "files": actions,
+                    "fix_pr": fix["html_url"],
+                    "retention_pr_removed": retention["html_url"] if retention else None,
+                    "retention_pr_left_open": (
+                        open_retention["html_url"] if open_retention else None
+                    ),
+                    "do_not_merge_comment": commented,
+                    "reason": reason,
+                },
+            )
     return RollbackResult("opened", "revert PR opened", str(pr["html_url"]), sorted(actions))
 
 

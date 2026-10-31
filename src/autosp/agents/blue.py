@@ -92,6 +92,17 @@ def _location_path(finding: Finding) -> str:
     return (head if sep and tail.isdigit() else finding.location).replace("\\", "/")
 
 
+def _also_block(also: tuple[Finding, ...]) -> str:
+    if not also:
+        return ""
+    listed = "\n".join(f"{f.category} at {f.location}" for f in also)
+    return (
+        "\nThese findings have the same root cause. Fix the shared code so that one change "
+        "resolves all of them; each one is verified separately.\n"
+        + untrusted_block("scanner.locations", listed)
+    )
+
+
 def _added_lines(diff: str) -> str:
     return "\n".join(
         line[1:]
@@ -119,6 +130,7 @@ def remediate(
         "-t",
         ".",
     ),
+    also: tuple[Finding, ...] = (),  # Task 046: same root cause; locations only, never RED's tests
 ) -> BlueRun:
     if finding.status is not FindingStatus.CONFIRMED:
         raise ValueError("BLUE only remediates CONFIRMED (E2) findings")
@@ -156,7 +168,8 @@ def remediate(
                 "user",
                 f"Finding {finding.finding_id}: {finding.category} at {location}. "
                 f"{CWE_DESCRIPTIONS.get(finding.category, '')}\n"
-                + untrusted_block("scanner.message", finding.title),
+                + untrusted_block("scanner.message", finding.title)
+                + _also_block(also),
             )
         ]
         finish_args: dict[str, Any] = {}
