@@ -6,10 +6,10 @@ Resume from: AGENTS.md, then this file.
 - Task 049 (2026-11-01): per-job records (migration 0007 `job_records`, append-only; pg_dump first:
   artifacts/backups/pre-0007-20261101.dump). A later assessment can no longer change what an earlier
   job reports; the regression test failed before the fix and passes after. Founder's decisions and
-  the backfill rules are in tasks/049. Real backfill waits for the founder's look at the dry run.
-- Task 047 (2026-10-31, Phase A2): notifications (src/autosp/notify.py), built and tested, live test
-  waiting for the founder's Slack webhook in .env. Off for every tenant, dev included, until then;
-  to test, set `notifications = "slack"` and `slack_webhook_env` on the dev tenant.
+  the backfill rules are in tasks/049. Backfill done: 105 jobs, 72 not-recoverable, none merged.
+- Task 047 (2026-11-01, Phase A2): notifications (src/autosp/notify.py). Live test done: all six
+  events sent to the founder's Slack. On for the dev tenant only. Known limit: GitHub Enterprise
+  PR links are left out.
 - verify.sh (2026-10-31): fails if Docker is down, and Docker-dependent tests fail rather than skip
   under it (AUTOSP_REQUIRE_DOCKER=1), so a run with Docker stopped can't pass. By hand they still
   skip.
@@ -347,9 +347,8 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- Founder (2026-11-01): order is Task 049, then Task 048 (provider failures, approved). The A2
-  live Slack test follows 049; the webhook is in .env. Known limit: GitHub Enterprise PR links are
-  left out of messages (accepted, 2026-11-01).
+- Founder (2026-11-01): Task 048 (provider failures) is next. autosp-test's main stays vulnerable
+  for the demo: PR #10 is closed without merging.
 - Founder (2026-10-30): **freeze lifted for Phase A only** (BLUEPRINT_V2), in this order: A1 speed
   metrics, A4 rollback, A3 root-cause grouping, A2 notifications (Slack adapter only; interface
   ready for WhatsApp, not built), A5 evidence-pack polish. One brief at a time, each approved before

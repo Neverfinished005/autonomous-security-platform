@@ -1,7 +1,9 @@
 # Task 049: per-job status and verification records
 
-Status: BUILT (2026-11-01), real backfill waits for the founder to see the dry-run counts. Comes
-before Task 048. Migration 0007, pg_dump taken first.
+Status: DONE (2026-11-01). Migration 0007, pg_dump taken first. Real backfill on the dev database
+after the founder saw the dry run: 105 jobs (8 report-file, 1 finding-row-hash, 24 none-needed, 72
+not-recoverable); chain verified. PR #8's job (a founder demo run from before the migration, the
+105th job and the one hash match) then merged with its gates and patch hash in its report.
 
 Founder's decisions, which replace the brief's recommendations where they differ:
 1. A new append-only `job_records` table that keeps every version, with the latest per job read
