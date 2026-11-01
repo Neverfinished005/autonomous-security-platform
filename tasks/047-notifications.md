@@ -8,6 +8,10 @@ generated group or job id, not just any safe-looking string.
 Window: Phase A (docs/BLUEPRINT_V2.md), freeze lifted for Phase A only. Depends on: 012, 013, 019,
 045, 046. WhatsApp: the interface allows it; the adapter is not built.
 
+Known limit (accepted by the founder, 2026-11-01): the link check allows only
+`https://github.com/` PR URLs, so a GitHub Enterprise PR link is left out of the message, and the
+message says so.
+
 ## What I need from you to test Slack
 1. A Slack workspace you control (a free one is fine).
 2. A test channel, e.g. `#autosp-test`.

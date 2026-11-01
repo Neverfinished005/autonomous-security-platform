@@ -1,8 +1,8 @@
 # Task 048: provider failures don't end the assessment
 
-Status: NOT STARTED (brief, awaiting founder approval). Outside the Phase A list; requested by the
-founder on 2026-10-31. Depends on: 013, 046. Best built after the fix for the shared finding row
-(see "Order").
+Status: APPROVED, NOT STARTED (founder, 2026-11-01). Build after Task 049 is merged. Decisions: new
+INTERRUPTED state that only `resume` can leave; 8 attempts within 120 seconds; restart from RED;
+no automatic resume. Depends on: 013, 046, 049.
 
 ## Why
 In the A3 run set, 6 of 11 attempts ended with `ProviderUnavailable`. Today:
