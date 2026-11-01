@@ -196,7 +196,9 @@ def check_notifications(
 
 
 def run_checks(
-    api: str = GITHUB_API, local: Callable[[], list[Check]] = check_local_tools
+    api: str = GITHUB_API,
+    local: Callable[[], list[Check]] = check_local_tools,
+    notifications: Callable[[], list[Check]] = check_notifications,
 ) -> list[Check]:
     key_check, pem = check_private_key()
     return [
@@ -205,7 +207,7 @@ def run_checks(
         key_check,
         *check_github_app(pem, api),
         *local(),
-        *check_notifications(),
+        *notifications(),
         check_model(),
     ]
 
