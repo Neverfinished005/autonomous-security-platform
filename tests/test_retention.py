@@ -17,6 +17,7 @@ from autosp.db import (
     create_tenant,
     save_finding,
     save_job,
+    save_job_record,
     save_pull_request,
     tenant_session,
     transition_and_persist,
@@ -97,6 +98,7 @@ def ctx(postgres_dsn: str, tmp_path: Path, gh: FakeGitHub) -> dict[str, Any]:
         create_tenant(conn, tenant, "retention")
         save_finding(conn, tenant, finding)
         save_job(conn, tenant, job, finding_id=finding.finding_id)
+        save_job_record(conn, tenant, job.job_id, finding)
         transition_and_persist(conn, tenant, job, State.MERGE_REVIEW)
         save_pull_request(
             conn, tenant, repo="acme/shop", number=7, job_id=job.job_id,

@@ -15,7 +15,7 @@ from typing import Any
 
 import psycopg
 
-from autosp.db import tenant_session, verify_chain
+from autosp.db import latest_job_records, tenant_session, verify_chain
 from autosp.false_closure import load_policy, summary
 from autosp.report import LIMITATIONS
 
@@ -43,8 +43,7 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
     )
     findings = _rows(
         conn,
-        "SELECT finding_id, source_tool, category, location, severity, status, "
-        "suppression_reason, cost_to_close, data->>'verification_record' AS verification_record "
+        "SELECT finding_id, source_tool, category, location, severity, status, suppression_reason "
         "FROM findings f WHERE EXISTS (SELECT 1 FROM finding_assessments l "
         "WHERE l.finding_id = f.finding_id AND l.assessment_id = %s) ORDER BY finding_id",
         (assessment_id,),
@@ -58,6 +57,16 @@ def collect(conn: psycopg.Connection, tenant_id: uuid.UUID, assessment_id: str) 
         (assessment_id,),
     )
     jids = [j["job_id"] for j in jobs]
+    # Task 049: status, cost and record are this assessment's job's. A finding with no job here
+    # (suppressed) keeps its own status and has no record.
+    own = latest_job_records(conn, jids)
+    job_by_finding = {j["finding_id"]: j["job_id"] for j in jobs}
+    for f in findings:
+        record = own.get(job_by_finding.get(f["finding_id"], ""))
+        f["status"] = (record.finding_status if record else None) or f["status"]
+        f["cost_to_close"] = record.cost_to_close if record else None
+        f["verification_record"] = record.verification_record if record else None
+        f["record_source"] = record.record_source if record else None
     transitions = _rows(
         conn,
         "SELECT job_id, from_state, to_state, at FROM job_transitions WHERE job_id = ANY(%s) "

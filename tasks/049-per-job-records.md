@@ -1,8 +1,18 @@
 # Task 049: per-job status and verification records
 
-Status: NOT STARTED (brief, awaiting founder approval). Outside the Phase A list; requested by the
-founder on 2026-11-01. Comes before Task 048. Includes migration 0007; approving this brief approves
-that migration, with a pg_dump of the dev database taken first.
+Status: BUILT (2026-11-01), real backfill waits for the founder to see the dry-run counts. Comes
+before Task 048. Migration 0007, pg_dump taken first.
+
+Founder's decisions, which replace the brief's recommendations where they differ:
+1. A new append-only `job_records` table that keeps every version, with the latest per job read
+   for reports (the brief recommended columns on `jobs`). Cost: one read helper. A version is
+   written only when something changed.
+2. The `findings` row is the latest event anywhere; a later scan is never hidden.
+3. A group member with no RED test is left out and named; the rest get their follow-up PR.
+4. The 9 time-matched jobs are not-recoverable, not copied.
+A fifth `record_source`, `none-needed`, marks jobs that were never verified. The regression test
+failed on unchanged code at `2e5c643` (`app/db.py:33` reported None, not VERIFIED_FIXED) and
+passes now.
 
 ## The problem
 `findings` has one row per `finding_id`, shared across assessments, and every assessment overwrites

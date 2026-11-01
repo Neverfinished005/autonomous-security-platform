@@ -9,7 +9,14 @@ import pytest
 
 from autosp import false_closure as fc
 from autosp.cli import main
-from autosp.db import create_tenant, save_finding, save_job, tenant_session, verify_chain
+from autosp.db import (
+    create_tenant,
+    save_finding,
+    save_job,
+    save_job_record,
+    tenant_session,
+    verify_chain,
+)
 from autosp.false_closure import AuditRefused, SamplingPolicy
 from autosp.models import FindingStatus
 from autosp.report import LIMITATIONS, audit_status, render_markdown
@@ -104,6 +111,7 @@ def completed_fix(
     )
     save_finding(conn, tenant, finding)
     save_job(conn, tenant, Job(job_id, state=state), finding_id=finding.finding_id)
+    save_job_record(conn, tenant, job_id, finding)
     return finding.finding_id
 
 

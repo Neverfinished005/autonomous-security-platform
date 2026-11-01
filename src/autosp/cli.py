@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from autosp import (
+    backfill,
     compliance,
     discovery,
     doctor,
@@ -180,6 +181,10 @@ def build_parser() -> argparse.ArgumentParser:
     rb.add_argument("--tenant", type=uuid.UUID, required=True)
     rb.add_argument("--job", required=True)
     rb.add_argument("--reason", required=True, help="why it is being undone (audited)")
+    bf = sub.add_parser("backfill-records", help="fill per-job records from report files (049)")
+    bf.add_argument("--tenant", type=uuid.UUID, required=True)
+    bf.add_argument("--artifacts", type=Path, default=Path("artifacts"))
+    bf.add_argument("--dry-run", action="store_true", help="show the counts; write nothing")
     c = sub.add_parser("costs", help="cost report across runs")
     c.add_argument("--tenant", type=uuid.UUID, required=True)
     c.add_argument("--since", type=datetime.fromisoformat)
@@ -312,6 +317,13 @@ def _rollback(args: argparse.Namespace, dsn: str) -> int:
         print(result.pr_url)
         print("autosp never merges: review and merge (or close) the revert PR yourself.")
     return 0 if result.status in ("opened", "existing") else 1
+
+
+def _backfill(args: argparse.Namespace, dsn: str) -> int:
+    plans = backfill.run(dsn, args.tenant, args.artifacts, dry_run=args.dry_run)
+    print("\n".join(backfill.summary(plans)))
+    print("dry run: nothing written" if args.dry_run else f"wrote {len(plans)} record(s)")
+    return 0
 
 
 def _costs(args: argparse.Namespace, dsn: str) -> int:
@@ -504,6 +516,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _speed(args, dsn)
     if args.command == "rollback":
         return _rollback(args, dsn)
+    if args.command == "backfill-records":
+        return _backfill(args, dsn)
     if args.command == "costs":
         return _costs(args, dsn)
     if args.command == "scan":

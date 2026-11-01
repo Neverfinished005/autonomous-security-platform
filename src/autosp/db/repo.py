@@ -8,6 +8,7 @@ must never import this module (enforced by a test).
 from __future__ import annotations
 
 import dataclasses
+import json
 import uuid
 from datetime import datetime
 from typing import Any
@@ -81,6 +82,114 @@ def save_finding(conn: psycopg.Connection, tenant_id: uuid.UUID, f: Finding) -> 
     append_audit(
         conn, tenant_id, "finding.saved", {"finding_id": f.finding_id, "status": f.status.value}
     )
+
+
+UNRECOVERABLE = "gate details not recoverable for this job (recorded before per-job records)"
+
+
+@dataclasses.dataclass(frozen=True)
+class JobRecord:
+    """One job's own result (Task 049). The findings row is only the latest event anywhere."""
+
+    job_id: str
+    finding_id: str
+    finding_status: str | None
+    verification_record: str | None  # JSON text, as on Finding
+    patch_ref: str | None
+    cost_to_close: float | None
+    record_source: str
+    note: str | None
+
+
+_RECORD_COLUMNS = (
+    "job_id, finding_id, finding_status, verification_record, patch_ref, cost_to_close, "
+    "record_source, note"
+)
+
+
+def _job_record(row: Any) -> JobRecord:
+    record = None if row[3] is None else json.dumps(row[3], sort_keys=True)
+    return JobRecord(row[0], row[1], row[2], record, row[4], row[5], row[6], row[7])
+
+
+def latest_job_record(conn: psycopg.Connection, job_id: str) -> JobRecord | None:
+    row = conn.execute(
+        f"SELECT {_RECORD_COLUMNS} FROM job_records WHERE job_id = %s ORDER BY id DESC LIMIT 1",  # noqa: S608
+        (job_id,),
+    ).fetchone()
+    return _job_record(row) if row else None
+
+
+def latest_job_records(conn: psycopg.Connection, job_ids: list[str]) -> dict[str, JobRecord]:
+    rows = conn.execute(
+        f"SELECT DISTINCT ON (job_id) {_RECORD_COLUMNS} FROM job_records "  # noqa: S608
+        "WHERE job_id = ANY(%s) ORDER BY job_id, id DESC",
+        (job_ids,),
+    ).fetchall()
+    return {r[0]: _job_record(r) for r in rows}
+
+
+def append_job_record(
+    conn: psycopg.Connection,
+    tenant_id: uuid.UUID,
+    *,
+    job_id: str,
+    finding_id: str,
+    finding_status: str | None,
+    verification_record: str | None,
+    patch_ref: str | None = None,
+    cost_to_close: float | None = None,
+    source: str = "live",
+    note: str | None = None,
+) -> None:
+    conn.execute(
+        "INSERT INTO job_records (tenant_id, job_id, finding_id, finding_status, "
+        "verification_record, patch_ref, cost_to_close, record_source, note) "
+        "VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s)",
+        (str(tenant_id), job_id, finding_id, finding_status, verification_record, patch_ref,
+         cost_to_close, source, note),
+    )  # fmt: skip
+
+
+def save_job_record(
+    conn: psycopg.Connection, tenant_id: uuid.UUID, job_id: str, f: Finding
+) -> None:
+    """Append this job's result, unless it is the same as its latest version."""
+    latest = latest_job_record(conn, job_id)
+    record = f.verification_record
+    canonical = None if record is None else json.dumps(json.loads(record), sort_keys=True)
+    if latest is not None and (
+        latest.finding_status,
+        latest.verification_record,
+        latest.patch_ref,
+        latest.cost_to_close,
+    ) == (f.status.value, canonical, f.patch_ref, f.cost_to_close):
+        return
+    append_job_record(
+        conn,
+        tenant_id,
+        job_id=job_id,
+        finding_id=f.finding_id,
+        finding_status=f.status.value,
+        verification_record=canonical,
+        patch_ref=f.patch_ref,
+        cost_to_close=f.cost_to_close,
+    )
+
+
+def load_job_finding(conn: psycopg.Connection, job_id: str, finding_id: str) -> Finding | None:
+    """The finding as this job knows it: its identity, with this job's own result on top. Nothing
+    per-job comes from the shared row, so a job with no record has no verification record."""
+    finding = load_finding(conn, finding_id)
+    if finding is None:
+        return None
+    latest = latest_job_record(conn, job_id)
+    finding.verification_record = latest.verification_record if latest else None
+    finding.patch_ref = latest.patch_ref if latest else None
+    finding.cost_to_close = latest.cost_to_close if latest else None
+    if latest is not None and latest.finding_status is not None:
+        finding.status = FindingStatus(latest.finding_status)
+    return finding
 
 
 def link_findings(

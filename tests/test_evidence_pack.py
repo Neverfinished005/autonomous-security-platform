@@ -19,6 +19,7 @@ from autosp.db import (
     record_merge_approval,
     save_finding,
     save_job,
+    save_job_record,
     save_pull_request,
     tenant_session,
 )
@@ -111,6 +112,7 @@ def seed(dsn: str, tenant: uuid.UUID, name: str = "pack") -> dict[str, str]:
             ids[suffix] = job_id
             save_job(conn, tenant, Job(job_id, state=state, verification=verification),
                      finding_id=f.finding_id)  # fmt: skip
+            save_job_record(conn, tenant, job_id, f)
             for kind, entry in audits.items():
                 append_audit(conn, tenant, kind, {"job_id": job_id, "finding_id": f.finding_id,
                                                   **entry})  # fmt: skip

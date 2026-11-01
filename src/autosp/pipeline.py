@@ -33,6 +33,7 @@ from autosp.db import (
     record_triage,
     record_usage,
     save_finding,
+    save_job_record,
     save_pull_request,
     tenant_session,
 )
@@ -171,6 +172,7 @@ def _persist(
         record_usage(conn, cfg.tenant_id, new_usage)
         run.persisted_usage = len(run.usage.events)
         save_finding(conn, cfg.tenant_id, run.finding)
+        save_job_record(conn, cfg.tenant_id, run.job.job_id, run.finding)  # Task 049
         if event:
             entry = {"finding_id": run.finding.finding_id, "job_id": run.job.job_id}
             append_audit(conn, cfg.tenant_id, event, {**entry, **(detail or {})})

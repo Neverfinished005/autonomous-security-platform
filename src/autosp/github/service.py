@@ -27,17 +27,20 @@ import psycopg
 
 from autosp.cost import CostLedger, PriceTable
 from autosp.db import (
+    UNRECOVERABLE,
     append_audit,
     group_members,
     job_group,
+    latest_job_record,
     load_evidence_tier,
-    load_finding,
     load_job,
+    load_job_finding,
     load_pull_request,
     load_usage,
     record_cost_entries,
     record_delivery,
     save_finding,
+    save_job_record,
     save_pull_request,
     tenant_for_installation,
     tenant_session,
@@ -253,7 +256,7 @@ class WebhookService:
         job_id, finding_id = members[0]
         ref = group_of_branch(pr.branch) or job_id
         with tenant_session(self.cfg.dsn, tenant) as conn:
-            finding = load_finding(conn, finding_id)
+            finding = load_job_finding(conn, job_id, finding_id)
         category = finding.category if finding else ""
         note = Notification(event, category, count, ref, pr.url)
         path = self.cfg.tenant_policy_path
@@ -265,8 +268,9 @@ class WebhookService:
         """Mark the finding verified, close its cost, write its report - all from DB state.
         Returns the report data, so the retention loop can add its outcome to the same report."""
         with tenant_session(self.cfg.dsn, tenant) as conn:
-            finding = load_finding(conn, finding_id)
+            finding = load_job_finding(conn, job_id, finding_id)  # Task 049: this job's own
             job = load_job(conn, job_id)
+            own = latest_job_record(conn, job_id)
             usage = load_usage(conn, job_id)
             evidence_tier = load_evidence_tier(conn, job_id)
             group = job_group(conn, job_id)  # Task 046
@@ -293,15 +297,23 @@ class WebhookService:
         summary = ledger.close_finding(finding)
         with tenant_session(self.cfg.dsn, tenant) as conn:
             record_cost_entries(conn, tenant, ledger.entries)
-            save_finding(conn, tenant, finding)
+            save_finding(conn, tenant, finding)  # the latest event anywhere
+            save_job_record(conn, tenant, job_id, finding)
             append_audit(
-                conn, tenant, "finding.closed", {"finding_id": finding_id, "status": "verified"}
+                conn,
+                tenant,
+                "finding.closed",
+                {"finding_id": finding_id, "job_id": job_id, "status": "verified"},
             )
             sampled = decide(conn, tenant, job_id, finding_id, self.cfg.false_closure)
             audited = audit_summary(conn, self.cfg.false_closure).audited
             speed = job_line(conn, job_id, finding_id, finding.category)  # Task 044
         record = json.loads(finding.verification_record or "{}")
         discovery = found[0] if found else None
+        notes = [] if record else [UNRECOVERABLE]
+        if own is not None and own.record_source == "report-file":
+            notes.append("Gate details copied from this job's report file (not hash-chained).")
+        outcome = record.get("outcome") or (job.verification.value if job.verification else None)
         data: dict[str, Any] = {
             "speed": speed,
             "group": {"id": group, "findings": covered} if group else None,
@@ -320,7 +332,7 @@ class WebhookService:
             "evidence_tier": evidence_tier,
             "red_test_sha256": record.get("red_test_sha256"),
             "patch_sha256": record.get("patch_sha256"),
-            "verification_outcome": record.get("outcome"),
+            "verification_outcome": outcome,
             "gates": record.get("gates", []),
             "profile": record.get("profile"),
             "upgrade": record.get("upgrade"),
@@ -330,7 +342,7 @@ class WebhookService:
             "approver": row[0] if row else None,
             "cost": cost_block(summary, usage, self.cfg.prices.dev_providers),
             "false_closure_audit": audit_status(sampled, audited),
-            "notes": [],
+            "notes": notes,
             "generated_at": datetime.now(UTC).isoformat(),
         }
         write_report(data, self.cfg.artifact_dir / "reports")
@@ -390,7 +402,7 @@ class WebhookService:
             if existing is not None:
                 append_audit(conn, tenant, "retention.duplicate_ignored", {"job_id": job_id})
                 return RetentionResult("opened", "regression-test PR already opened", existing)
-            found = [load_finding(conn, f) for _, f in members]
+            found = [load_job_finding(conn, j, f) for j, f in members]
         reqs = [
             RetentionRequest(
                 job_id=member_job,
@@ -412,20 +424,25 @@ class WebhookService:
         if self.cfg.github is None:
             reason = "no GitHub App credentials configured for the webhook service"
             files = run = None
+            left_out: list[str] = []
         else:
             client = self.cfg.github(installation, fix_pr.repo)
-            files, run, reason = prepare_group(
+            files, run, reason, left_out = prepare_group(
                 reqs, client, self.cfg.artifact_dir, self.cfg.runner, UsageLog()
             )
         if files is None or run is None:
             with tenant_session(self.cfg.dsn, tenant) as conn:
                 append_audit(
-                    conn, tenant, "retention.skipped", {"job_id": job_id, "reason": reason}
+                    conn,
+                    tenant,
+                    "retention.skipped",
+                    {"job_id": job_id, "reason": reason, "left_out": left_out},
                 )
             return RetentionResult("skipped", reason)
         group = group_of_branch(fix_pr.branch)
         req = replace(reqs[0], job_id=job_id, finding_id=group or finding_id)
-        pr = open_regression_pr(client, req, regression_branch(fix_pr.branch), files, run)
+        branch = regression_branch(fix_pr.branch)
+        pr = open_regression_pr(client, req, branch, files, run, tuple(left_out))
         with tenant_session(self.cfg.dsn, tenant) as conn:
             save_pull_request(
                 conn,
@@ -451,6 +468,7 @@ class WebhookService:
                     "test_sha256": pr.patch_sha256,
                     "merge_commit": merge_commit_sha,
                     "rerun": f"ran={run.ran} failures={run.failures} errors={run.errors}",
+                    "left_out": left_out,
                 },
             )
         path = ", ".join(sorted(p for p in files if not p.endswith("__init__.py")))

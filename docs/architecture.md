@@ -51,6 +51,11 @@ Source: blueprint Part C.5-C.11.
   - Speed metrics (`speed.py`, `python -m autosp speed`, Task 044, Phase A1): stage durations from
     audit-log timestamps, autosp time and human-waiting time reported separately; median/p90 only
     at n >= 10; shown in the job report, evidence pack and cost report.
+  - Per-job results (`job_records`, migration 0007, Task 049): append-only snapshots, latest per
+    job is its current result. Reports, retention, evidence pack, compliance export, assessment
+    export, false-closure audit and rollback read these. The `findings` row is the finding's
+    identity plus the latest event anywhere; no per-job logic reads it. `autosp backfill-records`
+    fills history from report files with proof, and marks the rest `not-recoverable`.
   - Notifications (`notify.py`, Task 047, Phase A2): per-tenant opt-in, off by default. Fixed
     templates only, every value pattern-checked, no action links. `Notifier` interface with one
     adapter, Slack incoming webhooks (https://hooks.slack.com only, no redirects, one retry). Sent

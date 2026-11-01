@@ -19,7 +19,7 @@ from typing import Any
 
 import psycopg
 
-from autosp.db import append_audit
+from autosp.db import append_audit, latest_job_record
 
 DEFAULT_POLICY = Path(__file__).resolve().parents[2] / "config" / "false_closure.toml"
 SAMPLED, NOT_SAMPLED = "false_closure.sampled", "false_closure.not_sampled"
@@ -122,11 +122,11 @@ def record_verdict(
     if decision is None or not decision["sampled"]:
         raise AuditRefused(f"job {job_id} was not sampled for audit")
     job = conn.execute(
-        "SELECT j.state, j.finding_id, f.status FROM jobs j "
-        "JOIN findings f ON f.finding_id = j.finding_id WHERE j.job_id = %s",
+        "SELECT state, finding_id FROM jobs WHERE job_id = %s",
         (job_id,),
     ).fetchone()
-    if job is None or job[0] != "COMPLETED" or job[2] != "verified":
+    own = latest_job_record(conn, job_id)  # Task 049: this job's status, not the latest anywhere
+    if job is None or job[0] != "COMPLETED" or own is None or own.finding_status != "verified":
         raise AuditRefused(f"job {job_id} is not a completed, verified fix")
     if corrects_id is not None:
         target = conn.execute(
@@ -161,6 +161,7 @@ def record_verdict(
             "verdict": verdict,
             "auditor": auditor.strip(),
             "corrects_id": corrects_id,
+            "gates_available": bool(own.verification_record),  # Task 049
         },
     )
     return int(row[0])

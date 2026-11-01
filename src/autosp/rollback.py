@@ -25,9 +25,10 @@ import psycopg
 from autosp.db import (
     append_audit,
     group_job_ids,
-    load_finding,
     load_job,
+    load_job_finding,
     save_finding,
+    save_job_record,
     save_pull_request,
     tenant_session,
     transition_and_persist,
@@ -323,7 +324,7 @@ def request_rollback(
     except RollbackRefused as exc:
         return refuse(str(exc))
     with tenant_session(dsn, tenant_id) as conn:
-        finding = load_finding(conn, finding_id)
+        finding = load_job_finding(conn, job_id, finding_id)
         save_pull_request(
             conn,
             tenant_id,
@@ -440,10 +441,11 @@ def handle_rollback_event(
         "rollback.merged",
         {**base, "by": login, "merge_commit": pr_payload.get("merge_commit_sha")},
     )
-    finding = load_finding(conn, finding_id)
+    finding = load_job_finding(conn, job_id, finding_id)
     if finding is not None:
         finding.status = FindingStatus.CONFIRMED
-        save_finding(conn, tenant_id, finding)
+        save_finding(conn, tenant_id, finding)  # the latest event anywhere
+        save_job_record(conn, tenant_id, job_id, finding)
     append_audit(
         conn,
         tenant_id,

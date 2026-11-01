@@ -20,7 +20,14 @@ import psycopg
 
 from autosp import speed as speed_metrics
 from autosp.cost import DEV_MODEL_LABEL
-from autosp.db import append_audit, group_members, tenant_session, verify_chain
+from autosp.db import (
+    UNRECOVERABLE,
+    append_audit,
+    group_members,
+    latest_job_records,
+    tenant_session,
+    verify_chain,
+)
 from autosp.false_closure import load_policy, pending, summary, verdict_for
 from autosp.github.pr_flow import BRANCH_PREFIX
 from autosp.report import LIMITATIONS, scanner_summary
@@ -150,8 +157,7 @@ def collect(
     ]
     links = _rows(
         conn,
-        "SELECT l.assessment_id, f.finding_id, f.category, f.location, f.status, f.cost_to_close, "
-        "f.data->>'verification_record' AS verification_record "
+        "SELECT l.assessment_id, f.finding_id, f.category, f.location "
         "FROM finding_assessments l JOIN findings f ON f.finding_id = l.finding_id "
         "WHERE l.assessment_id = ANY(%s) ORDER BY l.assessment_id, f.finding_id",
         (aids,),
@@ -182,6 +188,7 @@ def collect(
         "SELECT job_id, url, branch, head_sha FROM pull_requests WHERE job_id = ANY(%s)",
         (jids,),
     )
+    own_records = latest_job_records(conn, jids)  # Task 049: never the shared findings row
     group_rows = _rows(
         conn, "SELECT DISTINCT group_id FROM job_groups WHERE job_id = ANY(%s)", (jids,)
     )
@@ -245,11 +252,14 @@ def collect(
             "evidence_tier": red[-1].get("evidence_tier") if red else None,
         }
         if j["state"] in ("COMPLETED", "MERGE_REVIEW"):
-            record = json.loads(f.get("verification_record") or "{}")
+            own = own_records.get(j["job_id"])
+            record = json.loads((own.verification_record if own else None) or "{}")
             row = {
                 **base,
                 "pr_url": (fix_pr.get(j["job_id"]) or {}).get("url"),
                 "group": group_of.get(j["job_id"]),
+                "record_source": own.record_source if own else "not-recoverable",
+                "record_note": None if record else UNRECOVERABLE,
                 "merged_head": (fix_pr.get(j["job_id"]) or {}).get("head_sha"),
                 "approver": approver.get(j["job_id"]),
                 "gates": {g["gate"]: g["status"] for g in record.get("gates", [])},
@@ -439,6 +449,15 @@ def render_markdown(data: dict[str, Any]) -> str:
         f"Verified fixes: {pf.get('findings_fixed', 0)} finding(s) in {pf.get('prs_opened', 0)} "
         "PR(s). Findings in a group share one PR and are each verified on their own."
     )
+    fixes = [*data["fixes_verified"], *data["verified_awaiting_review"]]
+    copied = sum(f.get("record_source") == "report-file" for f in fixes)
+    missing = sum(bool(f.get("record_note")) for f in fixes)
+    if copied:
+        lines.append(
+            f"- {copied} fix record(s) copied from report files, which are not hash-chained."
+        )
+    if missing:
+        lines.append(f"- {missing} fix(es): {UNRECOVERABLE}.")
     lines += _fix_table(data["fixes_verified"])
     if data["verified_awaiting_review"]:
         lines += ["", "## Verified, awaiting human review (not merged)"]

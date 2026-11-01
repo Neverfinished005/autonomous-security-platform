@@ -21,7 +21,14 @@ from typing import Any
 
 import psycopg
 
-from autosp.db import append_audit, group_job_ids, tenant_session, verify_chain
+from autosp.db import (
+    UNRECOVERABLE,
+    append_audit,
+    group_job_ids,
+    latest_job_record,
+    tenant_session,
+    verify_chain,
+)
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "compliance_controls.toml"
 EVIDENCE_KINDS = frozenset(
@@ -112,8 +119,7 @@ def _fix_evidence(conn: psycopg.Connection, job: dict[str, Any]) -> dict[str, An
     """Everything recorded for one COMPLETED job, and which evidence kinds it actually has."""
     job_id, finding_id = job["job_id"], job["finding_id"]
     finding = conn.execute(
-        "SELECT category, location, source_tool, data->>'verification_record' FROM findings "
-        "WHERE finding_id = %s",
+        "SELECT category, location, source_tool FROM findings WHERE finding_id = %s",
         (finding_id,),
     ).fetchone()
     audits = _rows(
@@ -141,15 +147,17 @@ def _fix_evidence(conn: psycopg.Connection, job: dict[str, Any]) -> dict[str, An
         "'job-' || l.assessment_id || '-' || l.finding_id = %s",
         (finding_id, job_id),
     )
-    record = json.loads((finding[3] if finding else None) or "{}")
+    own = latest_job_record(conn, job_id)  # Task 049: never the shared findings row
+    record = json.loads((own.verification_record if own else None) or "{}")
     approved_hashes = {a["patch_sha256"] for a in approvals}
-    # The finding record keeps only its latest verification; use it only if it is this fix's.
+    # A cross-check, not the source: the job's record must be for the patch a human approved.
     own_record = record if record.get("patch_sha256") in approved_hashes else None
     red = kinds.get("red.completed") or {}
     have = {
         "finding_detected": bool(ingested),
         "reproduced": red.get("evidence_tier") == "E2",
-        "verified": (kinds.get("verification.completed") or {}).get("outcome") == "VERIFIED_FIXED",
+        "verified": (kinds.get("verification.completed") or {}).get("outcome") == "VERIFIED_FIXED"
+        and bool(record),
         "human_approved": bool(approvals),
         "merged": job["state"] == "COMPLETED" and pr is not None,
         "regression_test_retained": "retention.merged" in kinds,
@@ -166,12 +174,8 @@ def _fix_evidence(conn: psycopg.Connection, job: dict[str, Any]) -> dict[str, An
         "merged_head": pr[1] if pr else None,
         "approvals": [{**a, "approved_at": a["approved_at"].isoformat()} for a in approvals],
         "verification_record": own_record,
-        "verification_record_note": None
-        if own_record
-        else (
-            "gate details not available for this job: the finding's stored record belongs to a "
-            "later run of the same finding"
-        ),
+        "verification_record_note": None if own_record else UNRECOVERABLE,
+        "record_source": own.record_source if own else "not-recoverable",
         "evidence_kinds": sorted(k for k, v in have.items() if v),
         "audit_entries": [
             {"seq": a["seq"], "at": a["at"].isoformat(), "kind": a["kind"], "hash": a["hash"]}

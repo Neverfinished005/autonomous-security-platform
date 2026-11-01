@@ -19,6 +19,7 @@ from autosp.db import (
     record_merge_approval,
     save_finding,
     save_job,
+    save_job_record,
     save_pull_request,
     tenant_session,
 )
@@ -61,7 +62,7 @@ def seed(dsn: str, tenant: uuid.UUID, name: str) -> dict[str, str]:
                 evidence_refs=[],
                 model_provenance=[],
             )
-            # "stale": the finding record holds a later run's verification (different patch hash)
+            # "stale": the job's record is for another patch than the one a human approved
             record_patch = "z" * 64 if suffix == "stale" else patch
             f.verification_record = json.dumps(
                 {"outcome": "VERIFIED_FIXED", "patch_sha256": record_patch, "gates": []}
@@ -76,6 +77,7 @@ def seed(dsn: str, tenant: uuid.UUID, name: str) -> dict[str, str]:
                 Job(job_id, state=state, verification=VO.VERIFIED_FIXED),
                 finding_id=f.finding_id,
             )
+            save_job_record(conn, tenant, job_id, f)
             base = {"job_id": job_id, "finding_id": f.finding_id}
             append_audit(conn, tenant, "red.completed", {**base, "evidence_tier": "E2"})
             append_audit(
@@ -183,8 +185,8 @@ def test_evidence_is_per_job_and_never_borrowed(tmp_path: Path, postgres_dsn: st
     ]
     assert merged["verification_record"] is not None
     stale = fixes[ids["stale"]]
-    assert stale["verification_record"] is None  # a later run's record is not this fix's
-    assert "later run" in stale["verification_record_note"]
+    assert stale["verification_record"] is None  # the hash cross-check still holds
+    assert "not recoverable" in stale["verification_record_note"]
     a828 = next(c for c in data["controls"] if c["id"] == "ISO27001-A.8.28")
     assert all(f["missing"] == ["regression_test_retained"] for f in a828["fixes"])
 

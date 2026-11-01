@@ -27,6 +27,7 @@ from autosp.db import (
     record_group_role,
     save_finding,
     save_job,
+    save_job_record,
     save_pull_request,
     tenant_session,
     verify_chain,
@@ -420,6 +421,7 @@ def seeded(postgres_dsn: str, tmp_path: Path, gh: FakeGitHub) -> dict[str, Any]:
             save_finding(conn, tenant, f)
             link_findings(conn, tenant, assessment, [f.finding_id])
             save_job(conn, tenant, job, finding_id=f.finding_id)
+            save_job_record(conn, tenant, job.job_id, f)
             record_group_role(conn, tenant, GROUP, job.job_id, f.finding_id, "member")
             runs.append((job.job_id, f.finding_id))
         conn.execute(
@@ -652,12 +654,12 @@ def test_retention_opens_one_pr_with_every_members_test(
     gh.next_pr = 8
     artifacts = tmp_path / "artifacts"
     with tenant_session(seeded["dsn"], seeded["tenant"]) as conn:
-        for (_, fid), src in zip(seeded["runs"], REPROS, strict=True):
+        for (job, fid), src in zip(seeded["runs"], REPROS, strict=True):
             f = load_finding(conn, fid)
             assert f is not None
             sha = store(artifacts, src).rsplit(":", 1)[-1]
             f.verification_record = json.dumps({"red_test_sha256": sha, "gates": []})
-            save_finding(conn, seeded["tenant"], f)
+            save_job_record(conn, seeded["tenant"], job, f)
     cfg = dataclasses.replace(
         seeded["cfg"],
         artifact_dir=artifacts,

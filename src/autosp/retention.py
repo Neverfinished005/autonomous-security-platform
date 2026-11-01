@@ -183,8 +183,15 @@ def rerun_on_tree(
     return parse_unittest(result)
 
 
-def pr_body(req: RetentionRequest, paths: list[str], test_sha: str, run: UnitTestRun) -> str:
+def pr_body(
+    req: RetentionRequest,
+    paths: list[str],
+    test_sha: str,
+    run: UnitTestRun,
+    left_out: tuple[str, ...] = (),
+) -> str:
     named = ", ".join(f"`{p}`" for p in paths)
+    gap = ", ".join(f"`{f}`" for f in left_out)
     return "\n".join(
         [
             f"## autosp regression test for `{req.finding_id}`",
@@ -202,6 +209,7 @@ def pr_body(req: RetentionRequest, paths: list[str], test_sha: str, run: UnitTes
             "fails your CI.",
             "",
             "### Limitations",
+            *([f"- **No test here for {gap}:** its RED test was not available."] if gap else []),
             "- **This test checks RED's original payload only.** The verifier also checked a "
             "corpus of payload variants (Gate 2) before the fix was offered; those variants are "
             "not part of this test.",
@@ -220,6 +228,7 @@ def open_regression_pr(
     branch: str,
     files: dict[str, str],
     run: UnitTestRun,
+    left_out: tuple[str, ...] = (),
 ) -> PullRequestRecord:
     """Branch from the merge commit autosp tested, add only the test files, open the PR."""
     base_commit = client.request("GET", f"/repos/{req.repo}/git/commits/{req.merge_commit_sha}")
@@ -257,7 +266,7 @@ def open_regression_pr(
             "title": f"autosp: regression test for {req.finding_id}",
             "head": branch,
             "base": req.base_branch,
-            "body": pr_body(req, paths, test_sha, run),
+            "body": pr_body(req, paths, test_sha, run, left_out),
         },
     )
     check = client.request(
@@ -293,7 +302,7 @@ def prepare(
     usage: UsageLog,
 ) -> tuple[dict[str, str] | None, UnitTestRun | None, str]:
     """(files to add, re-run result, reason). Files are None when no PR may be opened."""
-    return prepare_group([req], client, artifact_dir, runner, usage)
+    return prepare_group([req], client, artifact_dir, runner, usage)[:3]
 
 
 def prepare_group(
@@ -302,18 +311,23 @@ def prepare_group(
     artifact_dir: Path,
     runner: Runner,
     usage: UsageLog,
-) -> tuple[dict[str, str] | None, UnitTestRun | None, str]:
-    """Task 046: one test file per member, all re-run together on the one merged tree."""
+) -> tuple[dict[str, str] | None, UnitTestRun | None, str, list[str]]:
+    """Task 046: one test file per member, all re-run together on the one merged tree. Task 049: a
+    member with no usable RED test is left out and named; the others still get their tests."""
     first = reqs[0]
     sources: dict[str, tuple[str, RetentionRequest]] = {}
+    left_out: list[str] = []
     for req in reqs:
         red_src = load_red_test(artifact_dir, req.red_test_sha256)
         if red_src is None:
-            reason = "RED test artifact missing or its content no longer matches its hash"
-            return None, None, reason if len(reqs) == 1 else f"{req.finding_id}: {reason}"
-        sources[regression_test_path(req.finding_id)] = (red_src, req)
+            left_out.append(req.finding_id)
+        else:
+            sources[regression_test_path(req.finding_id)] = (red_src, req)
+    if not sources:
+        reason = "RED test artifact missing or its content no longer matches its hash"
+        return None, None, reason if len(reqs) == 1 else f"every member: {reason}", left_out
     if not re.fullmatch(r"[0-9a-f]{40}", first.merge_commit_sha or ""):
-        return None, None, "GitHub did not report a merge commit for the fix PR"
+        return None, None, "GitHub did not report a merge commit for the fix PR", left_out
     files = {path: build_test_file(src, req) for path, (src, req) in sources.items()}
     tarball = client.download(
         f"/repos/{first.repo}/tarball/{first.merge_commit_sha}", MAX_TARBALL_BYTES
@@ -322,7 +336,7 @@ def prepare_group(
         extract_tarball(tarball, ws)
         for path in sources:
             if (ws / path).exists():
-                return None, None, f"{path} already exists in the merged tree"
+                return None, None, f"{path} already exists in the merged tree", left_out
         if not (ws / TEST_DIR / "__init__.py").exists():
             files[f"{TEST_DIR}/__init__.py"] = ""
         run = rerun_on_tree(ws, files, runner, usage, first)
@@ -332,8 +346,9 @@ def prepare_group(
             run,
             f"test did not pass on the merged tree (ran={run.ran} failures={run.failures} "
             f"errors={run.errors})",
+            left_out,
         )
-    return files, run, "passes on the merged tree"
+    return files, run, "passes on the merged tree", left_out
 
 
 def existing_regression_pr(conn: psycopg.Connection, job_id: str) -> str | None:
