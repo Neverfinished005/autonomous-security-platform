@@ -403,6 +403,13 @@ class WebhookService:
                 append_audit(conn, tenant, "retention.duplicate_ignored", {"job_id": job_id})
                 return RetentionResult("opened", "regression-test PR already opened", existing)
             found = [load_job_finding(conn, j, f) for j, f in members]
+            kept_in = dict(
+                conn.execute(
+                    "SELECT entry->>'job_id', entry->>'artifact_dir' FROM audit_log "
+                    "WHERE kind = 'red.completed' AND entry->>'job_id' = ANY(%s) ORDER BY seq",
+                    ([j for j, _ in members],),
+                ).fetchall()
+            )  # latest run per job wins; the hash check still decides whether a test is used
         reqs = [
             RetentionRequest(
                 job_id=member_job,
@@ -418,6 +425,7 @@ class WebhookService:
                     or ""
                 ),
                 patch_sha256=fix_pr.patch_sha256,
+                artifact_dir=Path(kept_in[member_job]) if kept_in.get(member_job) else None,
             )
             for (member_job, member_finding), f in zip(members, found, strict=True)
         ]

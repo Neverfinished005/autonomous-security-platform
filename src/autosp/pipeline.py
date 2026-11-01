@@ -857,7 +857,12 @@ def _investigate(run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> st
         deps,
         run,
         "red.completed",
-        {"evidence_tier": tier.value, "rejected_tool_calls": rejected, "tool_log": tool_log},
+        {
+            "evidence_tier": tier.value,
+            "rejected_tool_calls": rejected,
+            "tool_log": tool_log,
+            "artifact_dir": str(cfg.artifact_dir.resolve()),  # for the retention loop
+        },
     )
     if tier is not EvidenceTier.E2:
         transition(job, State.CLOSED_INCONCLUSIVE)

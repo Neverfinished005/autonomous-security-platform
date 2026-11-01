@@ -454,3 +454,70 @@ def test_member_with_no_red_test_is_named_and_the_rest_keep_their_tests(
     assert len([i for i in tree["tree"] if "test_f_" in i["path"]]) == 2
     opened = kinds(seeded["dsn"], seeded["tenant"], "retention.opened")
     assert opened[-1]["left_out"] == [missing]
+
+
+# ---------- a run's artifact folder ----------
+
+
+@pytest.mark.usefixtures("docker")
+def test_follow_up_pr_opens_when_the_run_used_another_artifacts_folder(
+    postgres_dsn: str, tmp_path: Path
+) -> None:
+    """`run --artifacts <other dir>`: the webhook service must still find RED's tests."""
+    tenant = uuid.uuid4()
+    installation = int(uuid.uuid4().int % 10**9)
+    with tenant_session(postgres_dsn, tenant) as conn:
+        create_tenant(conn, tenant, f"art-{tenant.hex[:8]}")
+    with psycopg.connect(postgres_dsn) as conn:
+        conn.execute(
+            "INSERT INTO github_installations (installation_id, tenant_id) VALUES (%s, %s)",
+            (installation, str(tenant)),
+        )
+    with fake_github() as github:
+        github.tarball = tarball()
+        make = models(REPROS, [patch_script(content=FULL_FIX)])
+        held = go(postgres_dsn, tenant, tmp_path / "run-elsewhere", github, make)
+        pr = held.runs[0].pr
+        assert pr is not None
+        cfg = ServiceConfig(
+            postgres_dsn,
+            SECRET,
+            "autosp[bot]",
+            SERVICE_PRICES,
+            tmp_path / "service-artifacts",
+            github=lambda _i, _r: GitHubClient(github.base_url, "ghs_test"),
+        )
+        service = WebhookService(cfg)
+        base: dict[str, Any] = {
+            "installation": {"id": installation},
+            "repository": {"full_name": "o/r"},
+        }
+        review = {
+            "id": 31,
+            "state": "approved",
+            "commit_id": pr.head_sha,
+            "user": {"login": "alice", "type": "User"},
+        }
+        approval = {
+            **base,
+            "action": "submitted",
+            "pull_request": {"number": pr.number},
+            "review": review,
+        }
+        merged = {
+            **base,
+            "action": "closed",
+            "pull_request": {
+                "number": pr.number,
+                "merged": True,
+                "head": {"sha": pr.head_sha},
+                "merge_commit_sha": "a" * 40,
+                "base": {"ref": "main"},
+            },
+        }
+        assert deliver(service, "pull_request_review", approval) == (200, "approval_recorded")
+        assert deliver(service, "pull_request", merged) == (200, "completed")
+        regression = [b for b in prs(github) if b["head"].startswith("autosp/regression-test/")]
+    assert len(regression) == 1, "the follow-up PR must open"
+    for run in held.runs:
+        assert run.finding.finding_id.replace("-", "_") in regression[0]["body"]

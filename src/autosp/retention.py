@@ -64,6 +64,7 @@ class RetentionRequest:
     fix_pr_url: str
     red_test_sha256: str
     patch_sha256: str
+    artifact_dir: Path | None = None  # where this job's run kept RED's test, if recorded
 
 
 @dataclass(frozen=True)
@@ -319,6 +320,8 @@ def prepare_group(
     left_out: list[str] = []
     for req in reqs:
         red_src = load_red_test(artifact_dir, req.red_test_sha256)
+        if red_src is None and req.artifact_dir is not None:  # `run --artifacts <other dir>`
+            red_src = load_red_test(req.artifact_dir, req.red_test_sha256)
         if red_src is None:
             left_out.append(req.finding_id)
         else:
