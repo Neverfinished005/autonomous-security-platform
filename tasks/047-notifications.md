@@ -3,7 +3,7 @@
 Status: DONE (2026-11-01). Live test on the dev tenant, all six events sent and accepted by Slack:
 merged (#8, real), inconclusive and escalated (real pipeline, scripted models, testapps), revert
 opened (#9, real), rolled back (#9 merged by the founder), PR opened (#10, real free-tier run,
-first attempt). The founder confirmed the first four read well: no paths, no actions, links work.
+first attempt). The founder confirmed all six arrived and read well: no paths, no actions, links work.
 The dev tenant now has `notifications = "slack"`; every other tenant stays off.
 Approved with: one
 message per PR with the count; no path:line; revert opened and rolled back included; env var per

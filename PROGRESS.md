@@ -360,7 +360,12 @@ Resume from: AGENTS.md, then this file.
   for the Days 1-30 window. All NOT STARTED, awaiting approval.
 
 ## In progress
-- autosp-test's main stays vulnerable for the demo; PR #10 is to be closed without merging.
+- Founder (2026-11-02): **only one session works on autosp at a time.** A session that sees another
+  one pushing or running tests stops and tells the founder; it does not coordinate. A2 accepted,
+  all six Slack messages confirmed. A5 brief (tasks/050, with the REJECTED status fix and a static
+  HTML view for the demo) awaits approval. The relay stays up; before the demo the founder will ask
+  for `autosp doctor` plus a real relay check.
+- autosp-test's main stays vulnerable for the demo; PR #10 was closed without merging.
 - Founder (2026-10-30): **freeze lifted for Phase A only** (BLUEPRINT_V2), in this order: A1 speed
   metrics, A4 rollback, A3 root-cause grouping, A2 notifications (Slack adapter only; interface
   ready for WhatsApp, not built), A5 evidence-pack polish. One brief at a time, each approved before
