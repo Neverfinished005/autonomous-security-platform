@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Faster pushes (2026-11-02): local tests run with 8 workers (pytest-xdist); CI stays serial. A push
+  changing only .md files in docs/ or tasks/ skips local verify (scripts/docs-only.sh); CI still
+  runs in full. Why: a push took about 46 minutes, 34 of them the local test run, which repeats CI.
 - Task 048 (2026-11-02): provider failures stop one finding, not the assessment. New INTERRUPTED
   state that only `autosp resume` can leave; 8 attempts within 120 seconds on dev providers; a
   breaker after 3 in a row; restart from RED; no automatic resume. Every retry audits its real

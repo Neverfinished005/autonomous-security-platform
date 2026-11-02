@@ -11,7 +11,12 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pytest-xdist>=3.8.0",
+]
 
 [tool.uv]
 package = true  # installs autosp (editable) so `python -m autosp` works outside pytest

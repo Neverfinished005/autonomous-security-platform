@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The only supported way to push: verify, push, then wait for GitHub CI on the pushed commit.
 # Fails fast: a red local check never reaches the remote, and a red CI run exits non-zero.
+# A default push that changes only docs skips local verify (scripts/docs-only.sh); CI still runs it.
 # Usage: bash scripts/push.sh [git push args, default: origin main]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,9 +15,13 @@ fi
 sha="$(git rev-parse HEAD)"
 marker="$(git rev-parse --git-dir)/autosp-verified"
 rm -f "$marker"
-bash scripts/verify.sh
-# Verify passed on a clean tree at $sha: the pre-push hook trusts this marker for that exact commit
-# and skips a second run. A plain `git push` is still refused (no AUTOSP_PUSH_VIA_SCRIPT).
+if [ $# -eq 0 ] && bash scripts/docs-only.sh origin/main "$sha"; then
+  echo "push: local verify SKIPPED for ${sha:0:7}: only docs/ and tasks/ .md files changed; CI still runs everything" >&2
+else
+  bash scripts/verify.sh
+fi
+# $sha is cleared to push from a clean tree: the pre-push hook trusts this marker for that exact
+# commit and skips a second run. A plain `git push` is still refused (no AUTOSP_PUSH_VIA_SCRIPT).
 echo "$sha" > "$marker"
 if [ $# -eq 0 ]; then set -- origin main; fi
 push_status=0

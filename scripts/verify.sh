@@ -21,7 +21,13 @@ if ! docker info >/dev/null 2>&1; then
   echo "verify: Docker is not running; start it and retry (sandbox and database tests need it)" >&2
   exit 1
 fi
-step "tests (pytest)";      AUTOSP_REQUIRE_DOCKER=1 uv run pytest -q
+# Parallel locally, where the suite is slowest. Serial in CI, so a bug that only shows in one test
+# order is still caught, and with AUTOSP_TEST_DATABASE_URL, which all workers would share.
+workers=8
+if [ "${CI:-}" = "true" ] || [ -n "${AUTOSP_TEST_DATABASE_URL:-}" ]; then
+  workers=0
+fi
+step "tests (pytest, workers: $workers)"; AUTOSP_REQUIRE_DOCKER=1 uv run pytest -q -n "$workers"
 step "build check (byte-compile src)"; uv run python -m compileall -q src
 
 printf '\nverify: ALL CHECKS PASSED\n'
