@@ -60,10 +60,11 @@ def postgres_dsn(docker: None) -> Iterator[str]:
         ).stdout
         port = port_out.splitlines()[0].rsplit(":", 1)[1].strip()
         dsn = f"postgresql://postgres:autosp-test@127.0.0.1:{port}/postgres"
-        deadline = time.monotonic() + 90
+        # Generous on purpose: with 8 workers beside other Docker work, startup has passed 90 seconds.
+        deadline = time.monotonic() + 240
         while True:
             try:
-                with psycopg.connect(dsn, connect_timeout=3) as conn:
+                with psycopg.connect(dsn, connect_timeout=10) as conn:
                     conn.execute("SELECT 1")
                 break
             except psycopg.OperationalError:
