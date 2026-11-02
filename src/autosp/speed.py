@@ -185,14 +185,19 @@ def timeline(conn: psycopg.Connection, job_id: str, finding_id: str, category: s
 
 
 def collect(
-    conn: psycopg.Connection, since: date | None = None, until: date | None = None
+    conn: psycopg.Connection,
+    since: date | None = None,
+    until: date | None = None,
+    job_ids: list[str] | None = None,
 ) -> SpeedReport:
+    """`job_ids` limits the report to those jobs (Task 050: a filtered evidence pack)."""
     jobs = conn.execute(
         "SELECT j.job_id, j.finding_id, j.state, f.category FROM jobs j "
         "LEFT JOIN findings f ON f.finding_id = j.finding_id "
         "WHERE (%s::date IS NULL OR j.updated_at::date >= %s::date) "
-        "AND (%s::date IS NULL OR j.updated_at::date <= %s::date) ORDER BY j.job_id",
-        (since, since, until, until),
+        "AND (%s::date IS NULL OR j.updated_at::date <= %s::date) "
+        "AND (%s::text[] IS NULL OR j.job_id = ANY(%s)) ORDER BY j.job_id",
+        (since, since, until, until, job_ids, job_ids),
     ).fetchall()
     not_completed: dict[str, int] = {}
     incomplete: list[str] = []

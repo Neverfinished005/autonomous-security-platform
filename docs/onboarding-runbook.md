@@ -251,7 +251,10 @@ python -m autosp compliance-export --tenant <tenant id> [--since ...] [--until .
 - The compliance bundle is supporting evidence only, never a certification or audit opinion. Its
   mappings stay "pending compliance-advisor review" until the founder confirms an advisor review
   (config/compliance_controls.toml). Don't present it as reviewed before then.
-- The pack goes to `artifacts/evidence/<tenant>-<date>.md` and `.json`.
+- The pack goes to `artifacts/evidence/<tenant>-<date>.md`, `.json` and `.html`. Add
+  `--assessment <id>` (repeatable) to limit it; the file name and the page both say so. The
+  `.html` is a static page with no scripts: open it by double-clicking. It holds tenant data, so
+  sharing it is a decision each time.
 - Exit 4 means the audit chain is broken: stop, and don't send anything.
 
 ### B6. Secret rotation

@@ -1,6 +1,17 @@
 # Task 050: evidence pack polish and static HTML view (Phase A5)
 
-Status: NOT STARTED (brief, awaiting founder approval).
+Status: BUILT (2026-11-02). The REJECTED repair's real write waits for the founder to see the
+dry-run count. Approved with: `unresolved`; `--assessment` added; HTML always written; `path:line`
+shown. D-022 note added.
+
+Corrections made while building:
+- The rollback table has no "who requested it": the CLI records no user identity. It shows the
+  reason, revert PR, who merged it and when.
+- Checking the real page found two faults the tests had missed, both fixed and now tested: "PRs
+  opened" counted only standing fixes, so a rolled-back fix read as 0; and a free-tier run still in
+  review showed "$0.0000 priced spend" with no dev-model label, because cost entries are written at
+  close. Dev use now comes from usage events, and an unclosed cost reads "No cost closed yet."
+- A rolled-back fix keeps its measured time, since it was merged first.
 Window: Phase A (docs/BLUEPRINT_V2.md), the last Phase A item. Depends on: 034, 044, 045, 046, 048,
 049. The HTML view is the founder's addition (2026-11-02), for use in the demo. No migration.
 

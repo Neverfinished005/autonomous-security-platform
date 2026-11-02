@@ -20,11 +20,14 @@ from autosp.db import (
     ApprovalError,
     append_audit,
     complete_with_approval,
+    load_job_finding,
     record_merge_approval,
+    save_finding,
+    save_job_record,
     transition_and_persist,
 )
 from autosp.github.client import GitHubClient
-from autosp.models import Finding, VerificationOutcome
+from autosp.models import Finding, FindingStatus, VerificationOutcome
 from autosp.report import gate2_rule_lines, rescan_lines, upgrade_warning
 from autosp.state_machine import Job, State
 
@@ -327,6 +330,11 @@ def handle_event(
     if event == "pull_request" and payload.get("action") == "closed":
         if not pr_payload.get("merged"):
             transition_and_persist(conn, tenant_id, job, State.REJECTED)
+            finding = load_job_finding(conn, job.job_id, finding_id)
+            if finding is not None:  # Task 050: the job's own record stops saying it is ready
+                finding.status = FindingStatus.UNRESOLVED
+                save_finding(conn, tenant_id, finding)  # the latest event anywhere
+                save_job_record(conn, tenant_id, job.job_id, finding)
             return WebhookOutcome.REJECTED
         merged_head = (pr_payload.get("head") or {}).get("sha")
         if merged_head != pr.head_sha:

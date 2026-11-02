@@ -128,6 +128,9 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--since", type=date.fromisoformat, help="YYYY-MM-DD (default: all)")
     ev.add_argument("--until", type=date.fromisoformat, help="YYYY-MM-DD (default: now)")
     ev.add_argument("--out", type=Path, default=Path("artifacts") / "evidence")
+    ev.add_argument(
+        "--assessment", action="append", default=[], help="limit to this assessment (repeatable)"
+    )
     ce = sub.add_parser(
         "compliance-export",
         help="SOC 2 / ISO 27001 supporting-evidence bundle for verified, merged fixes (B1)",
@@ -197,6 +200,11 @@ def build_parser() -> argparse.ArgumentParser:
     bf.add_argument("--tenant", type=uuid.UUID, required=True)
     bf.add_argument("--artifacts", type=Path, default=Path("artifacts"))
     bf.add_argument("--dry-run", action="store_true", help="show the counts; write nothing")
+    bf.add_argument(
+        "--repair-rejected",
+        action="store_true",
+        help="only fix REJECTED jobs whose record still says remediation-ready (050)",
+    )
     c = sub.add_parser("costs", help="cost report across runs")
     c.add_argument("--tenant", type=uuid.UUID, required=True)
     c.add_argument("--since", type=datetime.fromisoformat)
@@ -332,6 +340,12 @@ def _rollback(args: argparse.Namespace, dsn: str) -> int:
 
 
 def _backfill(args: argparse.Namespace, dsn: str) -> int:
+    if args.repair_rejected:
+        jobs = backfill.repair_rejected(dsn, args.tenant, dry_run=args.dry_run)
+        print(f"REJECTED jobs still saying remediation-ready: {len(jobs)}")
+        print("\n".join(f"  {j}" for j in jobs) or "  none")
+        print("dry run: nothing written" if args.dry_run else f"repaired {len(jobs)} record(s)")
+        return 0
     plans = backfill.run(dsn, args.tenant, args.artifacts, dry_run=args.dry_run)
     print("\n".join(backfill.summary(plans)))
     print("dry run: nothing written" if args.dry_run else f"wrote {len(plans)} record(s)")
@@ -535,8 +549,17 @@ def _compliance_export(args: argparse.Namespace, dsn: str) -> int:
 
 
 def _evidence_pack(args: argparse.Namespace, dsn: str) -> int:
-    result = evidence_pack.generate(dsn, args.tenant, args.out, args.since, args.until)
-    print(f"wrote {result.md_path} and {result.json_path} (sha256 {result.content_sha256})")
+    try:
+        result = evidence_pack.generate(
+            dsn, args.tenant, args.out, args.since, args.until, tuple(args.assessment)
+        )
+    except ValueError as exc:
+        print(f"rejected: {exc}", file=sys.stderr)
+        return 3
+    print(
+        f"wrote {result.md_path}, {result.json_path} and {result.html_path} "
+        f"(sha256 {result.content_sha256})"
+    )
     if not result.chain_ok:
         print("AUDIT CHAIN BROKEN: see the evidence pack for details", file=sys.stderr)
         return 4

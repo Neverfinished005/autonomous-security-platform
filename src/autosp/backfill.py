@@ -192,6 +192,41 @@ def run(dsn: str, tenant_id: uuid.UUID, artifacts: Path, *, dry_run: bool) -> li
     return plans
 
 
+def repair_rejected(dsn: str, tenant_id: uuid.UUID, *, dry_run: bool) -> list[str]:
+    """Task 050: a REJECTED job whose record still says `remediation-ready` gets one new version
+    saying `unresolved`, keeping its evidence. A null status stays null: nothing proves more."""
+    with tenant_session(dsn, tenant_id) as conn:
+        jobs = [
+            str(r[0])
+            for r in conn.execute(
+                "SELECT job_id FROM jobs WHERE state = 'REJECTED' ORDER BY job_id"
+            )
+        ]
+        stale = [
+            r
+            for r in latest_job_records(conn, jobs).values()
+            if r.finding_status == "remediation-ready"
+        ]
+        if dry_run:
+            return [r.job_id for r in stale]
+        for r in stale:
+            append_job_record(
+                conn,
+                tenant_id,
+                job_id=r.job_id,
+                finding_id=r.finding_id,
+                finding_status="unresolved",
+                verification_record=r.verification_record,
+                patch_ref=r.patch_ref,
+                cost_to_close=r.cost_to_close,
+                source=r.record_source,
+                note="repaired: the job was rejected before rejection updated its record",
+            )
+            entry = {"job_id": r.job_id, "finding_id": r.finding_id, "status": "unresolved"}
+            append_audit(conn, tenant_id, "job_record.repaired", entry)
+    return [r.job_id for r in stale]
+
+
 def summary(plans: list[Plan]) -> list[str]:
     """Counts by source, state and reason, for the operator to read before a real run."""
     total = Counter((p.source, p.state, p.reason) for p in plans)

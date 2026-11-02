@@ -51,6 +51,10 @@ Source: blueprint Part C.5-C.11.
   - Speed metrics (`speed.py`, `python -m autosp speed`, Task 044, Phase A1): stage durations from
     audit-log timestamps, autosp time and human-waiting time reported separately; median/p90 only
     at n >= 10; shown in the job report, evidence pack and cost report.
+  - Evidence pack view (`evidence_html.py`, Task 050, Phase A5): an executive summary in every
+    pack, `--assessment` to filter, and a static HTML page written with the `.md` and `.json` from
+    the same data. Inline CSS only: no JavaScript, forms or network requests, and links only to
+    GitHub PRs. A filtered page says so.
   - Provider failures (Task 048): every retry is audited with its real status (`provider.retry`).
     An exhausted provider stops only the finding in progress (INTERRUPTED); after 3 in a row the
     rest are marked not started. `python -m autosp resume` restarts unfinished findings from RED,

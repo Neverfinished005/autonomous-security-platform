@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 050 (2026-11-02, Phase A5): evidence pack polish. A rejected job's record now says
+  `unresolved`; executive summary; interrupted and group columns; rollback history; `--assessment`
+  filter; a static, script-free HTML page written with every pack. Real-page checks found and fixed
+  a wrong "PRs opened" count and a "$0.0000" on free-tier runs still in review. Repair of PR #10's
+  record waits for the founder to see the dry run. Corrections to the brief are in tasks/050.
 - Faster pushes (2026-11-02): local tests run with 8 workers (pytest-xdist); CI stays serial. A push
   changing only .md files in docs/ or tasks/ skips local verify (scripts/docs-only.sh); CI still
   runs in full. Why: a push took about 46 minutes, 34 of them the local test run, which repeats CI.
@@ -362,9 +367,9 @@ Resume from: AGENTS.md, then this file.
 ## In progress
 - Founder (2026-11-02): **only one session works on autosp at a time.** A session that sees another
   one pushing or running tests stops and tells the founder; it does not coordinate. A2 accepted,
-  all six Slack messages confirmed. A5 brief (tasks/050, with the REJECTED status fix and a static
-  HTML view for the demo) awaits approval. The relay stays up; before the demo the founder will ask
-  for `autosp doctor` plus a real relay check.
+  all six Slack messages confirmed. A5 is built; Phase A is complete once the founder has seen the
+  page. The relay stays up; before the demo the founder will ask for `autosp doctor` plus a real
+  relay check.
 - autosp-test's main stays vulnerable for the demo; PR #10 was closed without merging.
 - Founder (2026-10-30): **freeze lifted for Phase A only** (BLUEPRINT_V2), in this order: A1 speed
   metrics, A4 rollback, A3 root-cause grouping, A2 notifications (Slack adapter only; interface
