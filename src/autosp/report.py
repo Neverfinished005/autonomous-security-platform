@@ -106,6 +106,8 @@ def render_markdown(data: dict[str, Any]) -> str:
             lines.append("- Not offered: tenant policy: retention = off.")
         else:
             lines.append(f"- No regression-test PR: {retention.get('reason')}")
+    if data.get("provider_retries"):  # Task 048
+        lines += ["", "## Provider", f"- Model calls retried: {data['provider_retries']}."]
     group = data.get("group")
     if group:  # Task 046: the gates above are this finding's own; the fix work was shared
         lines += [

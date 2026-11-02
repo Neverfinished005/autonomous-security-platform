@@ -22,11 +22,13 @@ from autosp import grouping
 from autosp.agents.advisor import advise
 from autosp.agents.blue import BluePatch, remediate
 from autosp.agents.model_client import ModelClient
+from autosp.agents.providers import ProviderUnavailable
 from autosp.agents.red import EvidenceTier, RedRun, reproduce
 from autosp.cost import DEV_MODEL_LABEL, CostLedger, CostSummary, PriceTable
 from autosp.db import (
     append_audit,
     link_findings,
+    load_finding,
     persist_history,
     record_cost_entries,
     record_group_role,
@@ -41,6 +43,7 @@ from autosp.discovery import Discovery
 from autosp.false_closure import SamplingPolicy, decide, load_policy, summary
 from autosp.github.client import GitHubClient, GitHubError
 from autosp.github.pr_flow import GROUP_PREFIX, PullRequestRecord, open_fix_pr, open_group_pr
+from autosp.grouping import PlanItem
 from autosp.ingest import parse_sarif
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
@@ -59,7 +62,7 @@ from autosp.report import audit_status, cost_block, write_report
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.speed import job_line
-from autosp.state_machine import Job, State, transition
+from autosp.state_machine import TERMINAL, Job, State, transition
 from autosp.tenant_policy import TenantPolicy, load_tenant_policy
 from autosp.testing import DEFAULT_TEST_COMMAND, Baseline, RegressionReport, run_regression
 from autosp.triage import TriagePolicy, TriageResult, triage
@@ -69,6 +72,7 @@ from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
 
 PROMPT_VERSIONS = {"red": "red-v1", "blue": "blue-v1", "advisor": "advisor-v1"}
+BREAKER_LIMIT = 3  # Task 048: findings failing on the provider in a row before calls stop
 CLOSED_EVENTS = {State.ESCALATED: Event.ESCALATED, State.CLOSED_INCONCLUSIVE: Event.INCONCLUSIVE}
 
 
@@ -111,6 +115,7 @@ class PipelineConfig:
     tenant_policy: TenantPolicy | None = None  # None: config/tenant_policies.toml for this tenant
     discovery: dict[str, Any] | None = None  # Task 038: set when autosp ran the scanners itself
     advise: bool = False  # Task 040: recommendations for findings not fixed with proof
+    resume_jobs: frozenset[str] = frozenset()  # Task 048: INTERRUPTED jobs this run restarts
 
     def __post_init__(self) -> None:
         if not ASSESSMENT_ID.fullmatch(self.assessment_id):
@@ -144,6 +149,7 @@ class FindingRun:
     persisted_history: int = 0
     persisted_usage: int = 0
     shared: tuple[str, int, tuple[UsageEvent, ...]] | None = None  # Task 046: group, members, work
+    provider_retries: int = 0  # Task 048: model calls retried while working on this finding
 
 
 @dataclass
@@ -216,7 +222,10 @@ def _add_provenance(run: FindingRun) -> None:
 def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSummary:
     """Record cost entries, set cost_to_close if complete, write the report."""
     if cfg.advise and run.job.state in (State.ESCALATED, State.CLOSED_INCONCLUSIVE):
-        _recommend_for_run(cfg, deps, run)  # before the ledger: advice is part of this cost
+        try:
+            _recommend_for_run(cfg, deps, run)  # before the ledger: advice is part of this cost
+        except ProviderUnavailable as exc:  # the finding's outcome stands; only the advice is lost
+            run.notes.append(f"Recommendation not made: provider unavailable ({exc.last_error}).")
     ledger = _ledger(cfg, run)
     summary = ledger.close_finding(run.finding)
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
@@ -264,6 +273,7 @@ def report_data(
     return {
         "speed": speed,
         "group": {"id": run.shared[0], "findings": run.shared[1]} if run.shared else None,
+        "provider_retries": run.provider_retries,
         "discovery": discovery,
         "recommendation": run.recommendation.as_dict() if run.recommendation else None,
         "job_id": run.job.job_id,
@@ -369,11 +379,20 @@ def _record_recommendation(
 ) -> Recommendation | None:
     parts = (_context(ev), missing_file_note(cfg.repo, finding.location))
     context = "\n".join(x for x in parts if x)
+    client = deps.model_factory("advisor")
+
+    def record(event: dict[str, Any]) -> None:
+        with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+            entry = {"job_id": job_id, "finding_id": finding.finding_id, **event}
+            append_audit(conn, cfg.tenant_id, "provider.retry", entry)
+
+    if hasattr(client, "on_retry"):
+        client.on_retry = record
     advisor = advise(
         finding,
         cfg.repo,
         context,
-        client=deps.model_factory("advisor"),
+        client=client,
         usage=usage,
         job_id=job_id or f"advise-{cfg.assessment_id}-{finding.finding_id}",
         attempted=ev.attempted_fix,
@@ -448,7 +467,51 @@ def _recommend_unsupported(cfg: PipelineConfig, deps: PipelineDeps, result: Tria
         if rules.get(f.finding_id) != ADVISED_RULE:
             continue
         ev = Evidence(source=f.source_tool, severity=f.severity, location=f.location)
-        _record_recommendation(cfg, deps, f, ev, None, UsageLog())
+        try:
+            _record_recommendation(cfg, deps, f, ev, None, UsageLog())
+        except ProviderUnavailable as exc:
+            with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+                entry = {"finding_id": f.finding_id, "reason": f"provider: {exc.last_error}"}
+                append_audit(conn, cfg.tenant_id, "recommendation.not_made", entry)
+
+
+def resume_scope(dsn: str, tenant_id: uuid.UUID, assessment_id: str) -> tuple[str, tuple[str, ...]]:
+    """The assessment's own recorded authorization and paths: a resume can't widen its scope."""
+    with tenant_session(dsn, tenant_id) as conn:
+        row = conn.execute(
+            "SELECT scope FROM assessments WHERE assessment_id = %s", (assessment_id,)
+        ).fetchone()
+    scope = (row[0] if row else None) or {}
+    if not scope.get("authorization_basis"):
+        raise ScopeError(f"assessment {assessment_id} has no recorded authorization")
+    paths = tuple(p for p in str(scope.get("paths") or "").split(",") if p)
+    return str(scope["authorization_basis"]), paths or ("*",)
+
+
+def run_resume(cfg: PipelineConfig, deps: PipelineDeps) -> PipelineResult:
+    """Task 048: re-run only the findings that did not finish, from RED. A finished job or an open
+    PR is never touched, and each resume is audited. No triage: the original decisions stand."""
+    _check_provider_scope(cfg, deps)
+    if not cfg.repo.is_dir():
+        raise ScopeError(f"repository {cfg.repo} is not available")
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        rows = conn.execute(
+            "SELECT job_id, finding_id FROM jobs WHERE state = 'INTERRUPTED' "
+            "AND job_id = 'job-' || %s || '-' || finding_id ORDER BY job_id",
+            (cfg.assessment_id,),
+        ).fetchall()
+        if not rows:
+            raise ScopeError(f"assessment {cfg.assessment_id} has nothing to resume")
+        findings = [f for _, fid in rows if (f := load_finding(conn, fid)) is not None]
+        entry = {"assessment_id": cfg.assessment_id, "job_ids": [r[0] for r in rows]}
+        append_audit(conn, cfg.tenant_id, "assessment.resumed", entry)
+    for finding in findings:  # restart from RED: nothing is carried over from the stopped attempt
+        finding.status = FindingStatus.SUSPECTED
+        finding.verification_record = None
+        finding.patch_ref = None
+        finding.cost_to_close = None
+    resumed = replace(cfg, resume_jobs=frozenset(str(r[0]) for r in rows))
+    return PipelineResult("", len(findings), 0, _process_all(findings, resumed, deps))
 
 
 def run_scan(cfg: PipelineConfig, deps: PipelineDeps, found: Discovery) -> list[PipelineResult]:
@@ -547,14 +610,82 @@ def _record_assessment(
 
 def _new_run(finding: Finding, cfg: PipelineConfig) -> FindingRun:
     job = Job(job_id_for(cfg.assessment_id, finding.finding_id))
+    if job.job_id in cfg.resume_jobs:  # Task 048: the only way out of INTERRUPTED
+        job.state = State.INTERRUPTED
+        transition(job, State.CREATED, resume=True)
     return FindingRun(finding=finding, job=job, usage=UsageLog())
+
+
+def _model(stage: str, run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> ModelClient:
+    """A fresh client whose retries are audited with the real status (Task 048)."""
+    client = deps.model_factory(stage)
+
+    def record(event: dict[str, Any]) -> None:
+        run.provider_retries += 1
+        with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+            entry = {"job_id": run.job.job_id, "finding_id": run.finding.finding_id, **event}
+            append_audit(conn, cfg.tenant_id, "provider.retry", entry)
+
+    if hasattr(client, "on_retry"):
+        client.on_retry = record
+    return client
+
+
+def _interrupt(
+    run: FindingRun, why: str, cfg: PipelineConfig, deps: PipelineDeps, exc: Exception | None = None
+) -> None:
+    """Task 048: stop this finding only. It says nothing about the code, so it is neither escalated
+    nor inconclusive, and it stays unfinished until `autosp resume` restarts it from RED."""
+    if run.job.state not in TERMINAL:
+        transition(run.job, State.INTERRUPTED)
+    run.notes.append(f"Interrupted: {why}")
+    detail: dict[str, Any] = {"reason": why}
+    if isinstance(exc, ProviderUnavailable):
+        detail |= {"last_error": exc.last_error, "attempts": exc.attempts, "waited_s": exc.waited}
+        _persist(cfg, deps, run, "provider.unavailable", detail)
+    _persist(cfg, deps, run, "job.interrupted", detail)
+    run.report_paths = write_report(
+        report_data(run, None, None, cfg.prices.dev_providers, cfg.discovery),
+        cfg.artifact_dir / "reports",
+    )
+
+
+def _not_started(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> FindingRun:
+    run = _new_run(finding, cfg)
+    _interrupt(run, "not started: the provider is failing, so no more calls were made", cfg, deps)
+    return run
 
 
 def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> FindingRun:
     run = _new_run(finding, cfg)
     started = time.monotonic()
-    red_test_ref = _investigate(run, cfg, deps)
-    return run if red_test_ref is None else _fix(run, red_test_ref, started, cfg, deps)
+    try:
+        red_test_ref = _investigate(run, cfg, deps)
+        return run if red_test_ref is None else _fix(run, red_test_ref, started, cfg, deps)
+    except ProviderUnavailable as exc:
+        _interrupt(run, "provider unavailable", cfg, deps, exc)
+        return run
+
+
+def _fix_guarded(run: FindingRun, ref: str, cfg: PipelineConfig, deps: PipelineDeps) -> None:
+    try:
+        _fix(run, ref, time.monotonic(), cfg, deps)
+    except ProviderUnavailable as exc:
+        _interrupt(run, "provider unavailable", cfg, deps, exc)
+
+
+@dataclass
+class _Breaker:
+    """After BREAKER_LIMIT findings fail on the provider in a row, stop calling it (Task 048)."""
+
+    failures: int = 0
+
+    @property
+    def tripped(self) -> bool:
+        return self.failures >= BREAKER_LIMIT
+
+    def note(self, run: FindingRun) -> None:
+        self.failures = self.failures + 1 if run.job.state is State.INTERRUPTED else 0
 
 
 def _process_all(
@@ -562,14 +693,19 @@ def _process_all(
 ) -> list[FindingRun]:
     """Task 046: group by root cause when the tenant opted in; otherwise exactly as before."""
     policy = cfg.tenant_policy or load_tenant_policy(cfg.tenant_id)
-    if policy.grouping == "off":
-        return [_process(f, cfg, deps) for f in findings]
+    grouped = policy.grouping != "off"
+    items = grouping.plan(findings, cfg.repo) if grouped else [PlanItem((f,)) for f in findings]
     runs: list[FindingRun] = []
-    for item in grouping.plan(findings, cfg.repo):
-        if item.key is None:
-            runs.append(_process(item.findings[0], cfg, deps))
+    breaker = _Breaker()
+    for item in items:
+        if breaker.tripped:
+            runs.extend(_not_started(f, cfg, deps) for f in item.findings)
+        elif item.key is None:
+            run = _process(item.findings[0], cfg, deps)
+            breaker.note(run)
+            runs.append(run)
         else:
-            runs.extend(_process_group(list(item.findings), item.key, cfg, deps))
+            runs.extend(_process_group(list(item.findings), item.key, cfg, deps, breaker))
     return runs
 
 
@@ -596,7 +732,7 @@ def _group_note(
 
 
 def _process_group(
-    findings: list[Finding], key: str, cfg: PipelineConfig, deps: PipelineDeps
+    findings: list[Finding], key: str, cfg: PipelineConfig, deps: PipelineDeps, breaker: _Breaker
 ) -> list[FindingRun]:
     """One fix for one root cause (Task 046). RED and the Tri-Gate stay per finding; only BLUE and
     regression are shared. A finding the patch does not verify never appears on the group's PR."""
@@ -623,7 +759,18 @@ def _process_group(
     started = time.monotonic()
     refs: dict[str, str] = {}
     for run in runs:
-        ref = _investigate(run, cfg, deps)
+        if breaker.tripped:
+            _interrupt(run, "not started: the provider is failing", cfg, deps)
+            _group_note(cfg, deps, group_id, run, "left", "not started: provider failing")
+            continue
+        try:
+            ref = _investigate(run, cfg, deps)
+        except ProviderUnavailable as exc:
+            _interrupt(run, "provider unavailable", cfg, deps, exc)
+            _group_note(cfg, deps, group_id, run, "left", "provider unavailable during RED")
+            breaker.note(run)
+            continue
+        breaker.note(run)
         if ref is None:
             _group_note(cfg, deps, group_id, run, "left", "no executable reproduction")
         else:
@@ -632,15 +779,29 @@ def _process_group(
     if len(alive) < 2:
         for run in alive:
             _group_note(cfg, deps, group_id, run, "left", "fewer than 2 findings reproduced")
-            _fix(run, refs[run.finding.finding_id], time.monotonic(), cfg, deps)
+            _fix_guarded(run, refs[run.finding.finding_id], cfg, deps)
         return runs
 
     shared = UsageLog()
-    attempt = _group_attempt(alive, group_id, shared, started, cfg, deps)
+    failure: ProviderUnavailable | None = None
+    try:
+        attempt = _group_attempt(alive, group_id, shared, started, cfg, deps)
+    except ProviderUnavailable as exc:  # no PR, and every member goes back on the unfinished list
+        failure = exc
+        attempt = _GroupAttempt(reason="provider unavailable")
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
         record_usage(conn, cfg.tenant_id, shared.events)
     for run in alive:
         run.shared = (group_id, len(alive), tuple(shared.events))
+    if failure is not None:
+        for run in alive:
+            _interrupt(run, "provider unavailable", cfg, deps, failure)
+            _group_note(cfg, deps, group_id, run, "split", "provider unavailable during BLUE")
+            breaker.note(run)
+        with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+            entry = {"group_id": group_id, "outcome": "INTERRUPTED", "verified": [], "split": []}
+            append_audit(conn, cfg.tenant_id, "group.completed", entry)
+        return runs
 
     verified: list[FindingRun] = []
     failed: dict[str, str] = {}
@@ -679,7 +840,7 @@ def _process_group(
         _group_note(cfg, deps, group_id, run, "split", failed[run.finding.finding_id])
         run.verification = None
         run.finding.verification_record = None
-        _fix(run, refs[run.finding.finding_id], time.monotonic(), cfg, deps)
+        _fix_guarded(run, refs[run.finding.finding_id], cfg, deps)
     return runs
 
 
@@ -713,7 +874,7 @@ def _group_attempt(
             leader.finding,
             job,
             cfg.repo,
-            client=deps.model_factory("blue"),
+            client=_model("blue", leader, cfg, deps),
             usage=shared,
             runner=deps.runner,
             test_command=cfg.test_command,
@@ -840,7 +1001,7 @@ def _investigate(run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> st
     run.red = reproduce(
         finding,
         cfg.repo,
-        client=deps.model_factory("red"),
+        client=_model("red", run, cfg, deps),
         usage=run.usage,
         job_id=job.job_id,
         artifact_dir=cfg.artifact_dir,
@@ -889,7 +1050,7 @@ def _fix(
             finding,
             job,
             cfg.repo,
-            client=deps.model_factory("blue"),
+            client=_model("blue", run, cfg, deps),
             usage=run.usage,
             runner=deps.runner,
             test_command=cfg.test_command,

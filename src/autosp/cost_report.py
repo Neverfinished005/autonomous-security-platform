@@ -2,8 +2,9 @@
 
 Outcome per finding comes from its job's final state: COMPLETED -> verified, ESCALATED ->
 escalated, CLOSED_INCONCLUSIVE -> inconclusive, REJECTED/FAILED/CANCELLED -> unresolved,
-ROLLED_BACK -> rolled_back, anything else -> in_progress. Findings with any unpriced entry are
-reported separately and excluded from the statistics; they are never treated as $0.
+ROLLED_BACK -> rolled_back, INTERRUPTED -> interrupted, anything else -> in_progress. Findings with
+any unpriced entry are reported separately and excluded from the statistics; they are never treated
+as $0.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ OUTCOME_BY_STATE = {
     "FAILED": "unresolved",
     "CANCELLED": "unresolved",
     "ROLLED_BACK": "rolled_back",  # Task 045: spend counts, never a verified fix
+    "INTERRUPTED": "interrupted",  # Task 048: a provider failure, no result either way
 }
 
 

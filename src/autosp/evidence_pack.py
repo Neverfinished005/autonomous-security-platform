@@ -237,6 +237,7 @@ def collect(
     awaiting: list[dict[str, Any]] = []
     not_fixed: list[dict[str, Any]] = []
     rolled_back: list[dict[str, Any]] = []
+    interrupted: list[dict[str, Any]] = []
     in_progress: list[dict[str, Any]] = []
     for j in jobs:
         f = finding_by_key.get((j["assessment_id"], j["finding_id"])) or {}
@@ -288,7 +289,10 @@ def collect(
                 {**base, "reason": opened.get("reason"), "revert_pr": opened.get("pr"),
                  "merged_by": merged.get("by")}
             )  # fmt: skip
-        else:  # still running, or interrupted before reaching a final state
+        elif j["state"] == "INTERRUPTED":  # Task 048: says nothing about the code
+            stopped = (audits.get("job.interrupted") or [{}])[-1]
+            interrupted.append({**base, "reason": stopped.get("reason")})
+        else:  # still running, or stopped before reaching a final state
             in_progress.append(base)
 
     classes = sorted({CLASS_NAMES.get(str(f["category"]), str(f["category"])) for f in links})
@@ -308,8 +312,16 @@ def collect(
             "closed_inconclusive": sum(j["state"] == "CLOSED_INCONCLUSIVE" for j in cls_jobs),
             "rejected": sum(j["state"] == "REJECTED" for j in cls_jobs),
             "rolled_back": sum(j["state"] == "ROLLED_BACK" for j in cls_jobs),
+            "interrupted": sum(j["state"] == "INTERRUPTED" for j in cls_jobs),
             "in_progress": sum(
-                j["state"] not in ("COMPLETED", "MERGE_REVIEW", "ROLLED_BACK", *TERMINAL_NOT_FIXED)
+                j["state"]
+                not in (
+                    "COMPLETED",
+                    "MERGE_REVIEW",
+                    "ROLLED_BACK",
+                    "INTERRUPTED",
+                    *TERMINAL_NOT_FIXED,
+                )
                 for j in cls_jobs
             ),
         }
@@ -338,6 +350,7 @@ def collect(
         "verified_awaiting_review": awaiting,
         "not_fixed": not_fixed,
         "rolled_back": rolled_back,
+        "interrupted": interrupted,
         "in_progress": in_progress,
         "recommendations": recommendations,
         "speed": {**speed.as_dict(), "lines": speed.lines()},
@@ -479,6 +492,12 @@ def render_markdown(data: dict[str, Any]) -> str:
             f"- `{n['job_id']}` ({n['class']}, `{n['location']}`): {n['reason']}; revert PR "
             f"#{n['revert_pr']} merged by {n['merged_by']}"
             for n in data["rolled_back"]
+        ]
+    if data.get("interrupted"):
+        lines += ["", "## Interrupted (a provider failure; no result either way)"]
+        lines += [
+            f"- `{n['job_id']}` ({n['class']}, `{n['location']}`): {n['reason']}"
+            for n in data["interrupted"]
         ]
     if data["in_progress"]:
         lines += ["", "## In progress or interrupted (no final state yet)"]

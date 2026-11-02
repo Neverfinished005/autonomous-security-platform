@@ -6,7 +6,8 @@ ANTHROPIC_API_KEY). Each agent run gets a fresh transport wrapped in `ResilientM
 adds backoff on rate limits / transient errors and never retries auth errors. Free-tier providers
 may only be pointed at `testapps/` or an explicit allowlist of our own test repos.
 
-Never logged: API keys, prompts, model output. Logged: provider, model, attempt, wait, error class.
+Never logged: API keys, prompts, model output. Logged: provider, stage, attempt, wait, and the HTTP
+status or error type, so a 429 can be told from a 5xx (Task 048).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from autosp.agents.model_client import ModelClient, ModelRequest, ModelResponse, ToolCall
 
@@ -26,6 +27,8 @@ log = logging.getLogger("autosp.agents.providers")
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TESTAPPS = REPO_ROOT / "testapps"
 DEV_PROVIDERS = frozenset({"gemini"})  # free tier: development only (D-036)
+DEV_MAX_ATTEMPTS = 8  # enough to outlast a per-minute limit, within max_total_wait (Task 048)
+DEV_MAX_DELAY_S = 60.0
 KEY_VARS = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 MODEL_VARS = {"gemini": "GEMINI_MODEL", "anthropic": "ANTHROPIC_MODEL"}
 
@@ -52,7 +55,15 @@ class AuthError(ProviderError):
 
 
 class ProviderUnavailable(ProviderError):
-    """Retries exhausted."""
+    """Retries exhausted. `last_error` is the HTTP status or error type, never a body."""
+
+    def __init__(
+        self, message: str, last_error: str = "", attempts: int = 0, waited: float = 0.0
+    ) -> None:
+        super().__init__(message)
+        self.last_error = last_error
+        self.attempts = attempts
+        self.waited = waited
 
 
 class ProviderConfigError(ValueError):
@@ -133,9 +144,11 @@ class ResilientModelClient:
         self.max_total_wait = max_total_wait
         self._sleep = sleep
         self._jitter = jitter
+        self.on_retry: Callable[[dict[str, Any]], None] | None = None  # the pipeline audits these
 
     def complete(self, request: ModelRequest) -> ModelResponse:
         waited = 0.0
+        last_error = ""
         for attempt in range(1, self.max_attempts + 1):
             try:
                 result = self.transport.send(request)
@@ -143,6 +156,7 @@ class ResilientModelClient:
                 log.error("provider=%s auth error: not retrying", self.transport.provider)
                 raise
             except (RateLimited, TransientError) as exc:
+                last_error = str(exc)  # by contract a status or error type, never a body
                 if attempt == self.max_attempts:
                     break
                 backoff = min(self.max_delay, self.base_delay * 2 ** (attempt - 1))
@@ -151,13 +165,27 @@ class ResilientModelClient:
                     delay = max(delay, exc.retry_after)
                 if waited + delay > self.max_total_wait:
                     break
+                honoured = isinstance(exc, RateLimited) and exc.retry_after is not None
                 log.warning(
-                    "provider=%s %s attempt=%d waiting %.1fs",
+                    "provider=%s stage=%s %s (%s) attempt=%d waiting %.1fs",
                     self.transport.provider,
+                    request.stage,
                     type(exc).__name__,
+                    last_error,
                     attempt,
                     delay,
                 )
+                if self.on_retry is not None:
+                    self.on_retry(
+                        {
+                            "provider": self.transport.provider,
+                            "stage": request.stage,
+                            "attempt": attempt,
+                            "error": last_error,
+                            "wait_s": round(delay, 1),
+                            "retry_after_honoured": honoured,
+                        }
+                    )
                 self._sleep(delay)
                 waited += delay
                 continue
@@ -171,7 +199,10 @@ class ResilientModelClient:
             )
         raise ProviderUnavailable(
             f"provider {self.transport.provider} unavailable after retries "
-            f"(attempts={self.max_attempts}, waited={waited:.1f}s)"
+            f"(attempts={self.max_attempts}, waited={waited:.1f}s)",
+            last_error,
+            self.max_attempts,
+            waited,
         )
 
 
@@ -216,6 +247,10 @@ class ProviderFactory:
 
     def __call__(self, stage: str) -> ModelClient:
         transport = self._transport_cls(model=self.model, api_key=self._api_key)  # type: ignore[call-arg]
+        if self.provider in DEV_PROVIDERS:
+            return ResilientModelClient(
+                transport, max_attempts=DEV_MAX_ATTEMPTS, max_delay=DEV_MAX_DELAY_S
+            )
         return ResilientModelClient(transport)
 
     def check_repo(self, repo: Path) -> None:

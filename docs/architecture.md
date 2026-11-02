@@ -51,6 +51,10 @@ Source: blueprint Part C.5-C.11.
   - Speed metrics (`speed.py`, `python -m autosp speed`, Task 044, Phase A1): stage durations from
     audit-log timestamps, autosp time and human-waiting time reported separately; median/p90 only
     at n >= 10; shown in the job report, evidence pack and cost report.
+  - Provider failures (Task 048): every retry is audited with its real status (`provider.retry`).
+    An exhausted provider stops only the finding in progress (INTERRUPTED); after 3 in a row the
+    rest are marked not started. `python -m autosp resume` restarts unfinished findings from RED,
+    within the assessment's recorded scope. Never automatic.
   - Per-job results (`job_records`, migration 0007, Task 049): append-only snapshots, latest per
     job is its current result. Reports, retention, evidence pack, compliance export, assessment
     export, false-closure audit and rollback read these. The `findings` row is the finding's
@@ -136,8 +140,10 @@ CREATED -> SCOPE_VALIDATION (-> INGESTION | REJECTED) -> INGESTION -> TRIAGE (->
 -> INVESTIGATION (-> REMEDIATION | CLOSED_INCONCLUSIVE) -> REMEDIATION (-> TESTING | ESCALATED) -> TESTING (-> RETEST | REMEDIATION | ESCALATED)
 -> RETEST -> VERIFICATION (-> MERGE_REVIEW | REMEDIATION | ESCALATED) -> MERGE_REVIEW (-> COMPLETED | REJECTED).
 FAILED and CANCELLED are reachable from any non-terminal state. Terminal: COMPLETED, FAILED, CANCELLED,
-REJECTED, CLOSED_INCONCLUSIVE, ESCALATED, ROLLED_BACK. The one exit from a terminal state is
-COMPLETED -> ROLLED_BACK (Task 045), only with the human who merged autosp's revert PR.
+REJECTED, CLOSED_INCONCLUSIVE, ESCALATED, ROLLED_BACK, INTERRUPTED. Two exits from a terminal state
+exist: COMPLETED -> ROLLED_BACK (Task 045), only with the human who merged autosp's revert PR, and
+INTERRUPTED -> CREATED (Task 048), only through `autosp resume`. INTERRUPTED is reachable from any
+non-terminal state and means a provider failure stopped the job, not anything about the code.
 
 Enforced in code and covered by tests:
 - MERGE_REVIEW requires verification == VERIFIED_FIXED.

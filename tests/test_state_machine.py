@@ -9,7 +9,7 @@ from autosp.state_machine import HumanApproval, Job, State, TransitionError, tra
 
 S = State
 TERMINAL = {S.COMPLETED, S.FAILED, S.CANCELLED, S.REJECTED, S.CLOSED_INCONCLUSIVE, S.ESCALATED,
-            S.ROLLED_BACK}  # fmt: skip
+            S.ROLLED_BACK, S.INTERRUPTED}  # fmt: skip
 
 DOC_TABLE: dict[State, set[State]] = {
     S.CREATED: {S.SCOPE_VALIDATION},
@@ -30,7 +30,7 @@ def legal(frm: State, to: State) -> bool:
         return True
     if frm in TERMINAL:
         return False
-    return to in DOC_TABLE.get(frm, set()) or to in (S.FAILED, S.CANCELLED)
+    return to in DOC_TABLE.get(frm, set()) or to in (S.FAILED, S.CANCELLED, S.INTERRUPTED)
 
 
 ALL_PAIRS = list(itertools.product(list(State), list(State)))
@@ -57,6 +57,17 @@ def test_rollback_needs_the_human_who_merged_the_revert(approval: HumanApproval 
     with pytest.raises(TransitionError):
         transition(job, S.ROLLED_BACK, approval)
     assert job.state is S.COMPLETED
+
+
+def test_only_resume_leaves_interrupted() -> None:
+    job = Job("t", state=S.INTERRUPTED, remediation_attempts=2)
+    for to in State:  # the table above proves this too; here it is stated outright
+        with pytest.raises(TransitionError):
+            transition(job, to, HumanApproval(approver="reviewer@example.com"))
+    with pytest.raises(TransitionError):
+        transition(Job("t", state=S.COMPLETED), S.CREATED, resume=True)  # resume is not a free pass
+    transition(job, S.CREATED, resume=True)
+    assert job.state is S.CREATED and job.remediation_attempts == 0
 
 
 def test_merge_review_is_only_path_from_verification_to_completed() -> None:

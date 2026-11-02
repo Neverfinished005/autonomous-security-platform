@@ -3,8 +3,9 @@
 Policy lives here, in code, never in a prompt. Two invariants are enforced:
   * verification must be VERIFIED_FIXED before a job may enter MERGE_REVIEW;
   * leaving MERGE_REVIEW for COMPLETED requires explicit human approval;
-  * COMPLETED -> ROLLED_BACK (Task 045) is the only move out of a terminal state, and only with the
-    human who merged autosp's revert PR.
+  * COMPLETED -> ROLLED_BACK (Task 045) needs the human who merged autosp's revert PR;
+  * INTERRUPTED -> CREATED (Task 048) is reached only through `autosp resume`. These are the only
+    moves out of a terminal state.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ class State(StrEnum):
     CANCELLED = "CANCELLED"
     REJECTED = "REJECTED"
     ROLLED_BACK = "ROLLED_BACK"
+    INTERRUPTED = "INTERRUPTED"  # a provider failure stopped it; says nothing about the code
 
 
 TERMINAL: frozenset[State] = frozenset(
@@ -44,6 +46,7 @@ TERMINAL: frozenset[State] = frozenset(
         State.CLOSED_INCONCLUSIVE,
         State.ESCALATED,
         State.ROLLED_BACK,
+        State.INTERRUPTED,
     }
 )
 
@@ -81,7 +84,9 @@ class Job:
     history: list[tuple[State, State]] = field(default_factory=list)
 
 
-def transition(job: Job, to: State, approval: HumanApproval | None = None) -> Job:
+def transition(
+    job: Job, to: State, approval: HumanApproval | None = None, *, resume: bool = False
+) -> Job:
     """Move ``job`` to ``to`` or raise TransitionError. Never forces a pass."""
     frm = job.state
     if frm is State.COMPLETED and to is State.ROLLED_BACK:
@@ -90,10 +95,15 @@ def transition(job: Job, to: State, approval: HumanApproval | None = None) -> Jo
         job.history.append((frm, to))
         job.state = to
         return job
+    if frm is State.INTERRUPTED and to is State.CREATED and resume:
+        job.history.append((frm, to))
+        job.state = to
+        job.remediation_attempts = 0
+        return job
     if frm in TERMINAL:
         raise TransitionError(f"{frm} is terminal")
 
-    if to in (State.FAILED, State.CANCELLED):
+    if to in (State.FAILED, State.CANCELLED, State.INTERRUPTED):
         pass  # permitted from any non-terminal state
     elif to not in _ALLOWED.get(frm, frozenset()):
         raise TransitionError(f"illegal transition {frm} -> {to}")

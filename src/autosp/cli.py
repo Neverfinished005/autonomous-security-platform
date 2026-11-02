@@ -60,8 +60,10 @@ from autosp.pipeline import (
     PipelineConfig,
     PipelineDeps,
     ScopeError,
+    resume_scope,
     run_pipeline,
     run_pipeline_osv,
+    run_resume,
     run_scan,
 )
 from autosp.usage import UsageLog
@@ -181,6 +183,16 @@ def build_parser() -> argparse.ArgumentParser:
     rb.add_argument("--tenant", type=uuid.UUID, required=True)
     rb.add_argument("--job", required=True)
     rb.add_argument("--reason", required=True, help="why it is being undone (audited)")
+    rs = sub.add_parser("resume", help="re-run the findings a provider failure stopped (048)")
+    rs.add_argument("--tenant", type=uuid.UUID, required=True)
+    rs.add_argument("--assessment", required=True)
+    rs.add_argument("--repo", type=Path, required=True)
+    rs.add_argument("--project", default="resumed")
+    rs.add_argument("--model-factory", default="env")
+    rs.add_argument("--artifacts", type=Path, default=Path("artifacts"))
+    rs.add_argument("--max-cost-usd", type=float, default=25.0)
+    rs.add_argument("--github-repo")
+    rs.add_argument("--base-branch", default="main")
     bf = sub.add_parser("backfill-records", help="fill per-job records from report files (049)")
     bf.add_argument("--tenant", type=uuid.UUID, required=True)
     bf.add_argument("--artifacts", type=Path, default=Path("artifacts"))
@@ -323,6 +335,44 @@ def _backfill(args: argparse.Namespace, dsn: str) -> int:
     plans = backfill.run(dsn, args.tenant, args.artifacts, dry_run=args.dry_run)
     print("\n".join(backfill.summary(plans)))
     print("dry run: nothing written" if args.dry_run else f"wrote {len(plans)} record(s)")
+    return 0
+
+
+def _resume(args: argparse.Namespace, dsn: str) -> int:
+    github = None
+    if args.github_repo:
+        github = _run_client(dsn, args.tenant, args.github_repo)
+        if github is None:
+            return 2
+        stale = checkout_mismatch(args.repo, github, args.github_repo, args.base_branch)
+        if stale:
+            print(f"rejected: {stale}", file=sys.stderr)
+            return 3
+    try:
+        basis, paths = resume_scope(dsn, args.tenant, args.assessment)
+        cfg = PipelineConfig(
+            tenant_id=args.tenant,
+            project_id=args.project,
+            assessment_id=args.assessment,
+            repo=args.repo,
+            authorization_basis=basis,
+            artifact_dir=args.artifacts,
+            prices=load_prices(),
+            authorized_paths=paths,
+            max_cost_usd=args.max_cost_usd,
+            github_repo=args.github_repo,
+            base_branch=args.base_branch,
+        )
+        deps = PipelineDeps(dsn, load_factory(args.model_factory), github=github)
+        result = run_resume(cfg, deps)
+    except (ScopeError, providers.DevRepoRefused) as exc:
+        print(f"rejected: {exc}", file=sys.stderr)
+        return 3
+    except providers.ProviderConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    for run in result.runs:
+        print(f"{run.finding.finding_id}: {run.job.state.value}")
     return 0
 
 
@@ -516,6 +566,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _speed(args, dsn)
     if args.command == "rollback":
         return _rollback(args, dsn)
+    if args.command == "resume":
+        return _resume(args, dsn)
     if args.command == "backfill-records":
         return _backfill(args, dsn)
     if args.command == "costs":

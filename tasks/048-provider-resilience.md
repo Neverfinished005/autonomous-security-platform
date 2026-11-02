@@ -1,6 +1,10 @@
 # Task 048: provider failures don't end the assessment
 
-Status: APPROVED, NOT STARTED (founder, 2026-11-01). Build after Task 049 is merged. Decisions: new
+Status: BUILT (2026-11-02), run set pending. Corrections made while building: the verifier makes
+no model calls, so a member can't fail during verification; a failed ADVISOR keeps the finding's
+outcome and loses only the advice; only ProviderUnavailable is caught, so a bad key still stops
+the run; the longer budget applies to dev providers only, and paid stays at 5 attempts.
+Decisions: new
 INTERRUPTED state that only `resume` can leave; 8 attempts within 120 seconds; restart from RED;
 no automatic resume. Depends on: 013, 046, 049.
 
