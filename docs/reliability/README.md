@@ -15,3 +15,4 @@ local under artifacts/evidence/ (not committed).
 | 2026-10-23 | [2026-10-23-recommendations.md](2026-10-23-recommendations.md) | Task 040: 7 recommendations hand-reviewed (one reviewer): 5 pass, 1 flagged (attempted fix not engaged), 1 fails (advice on unreadable code); schema bug found and fixed first |
 | 2026-10-23 | (same file, Task 041 section) | Re-run of #6 and #7 after Task 041: both pass |
 | 2026-10-31 | [2026-10-31-grouping.md](2026-10-31-grouping.md) | Task 046: 13/15 findings verified across 5 groups (one PR each); split path did not fire live; 6 of 11 attempts interrupted by provider failures, not counted |
+| 2026-11-02 | [2026-11-02-provider-resilience.md](2026-11-02-provider-resilience.md) | Task 048: 5/5 unpaced runs finished, 15/15 verified; 5 retries, all HTTP 429; the interruption path did not fire live |

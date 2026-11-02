@@ -9,7 +9,8 @@ Resume from: AGENTS.md, then this file.
 - Task 048 (2026-11-02): provider failures stop one finding, not the assessment. New INTERRUPTED
   state that only `autosp resume` can leave; 8 attempts within 120 seconds on dev providers; a
   breaker after 3 in a row; restart from RED; no automatic resume. Every retry audits its real
-  status. Unpaced run set to follow. Corrections to the brief are listed in tasks/048.
+  status. Unpaced run set: 5/5 finished, 15/15 verified, 5 retries all HTTP 429; interruption
+  and resume are covered by scripted tests only. Corrections to the brief are in tasks/048.
 - Artifact folder (2026-11-01): each run records where it kept RED's tests, so the follow-up PR
   opens when a run used `--artifacts <other dir>`.
 - Task 049 (2026-11-01): per-job records (migration 0007 `job_records`, append-only; pg_dump first:
