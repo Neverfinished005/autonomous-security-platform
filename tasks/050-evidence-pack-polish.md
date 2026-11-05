@@ -1,7 +1,7 @@
 # Task 050: evidence pack polish and static HTML view (Phase A5)
 
-Status: BUILT (2026-11-02). The REJECTED repair's real write waits for the founder to see the
-dry-run count. Approved with: `unresolved`; `--assessment` added; HTML always written; `path:line`
+Status: DONE (2026-11-05). The founder approved the page. REJECTED repair run on the dev database
+after the founder saw the dry run: 1 job (PR #10's), evidence kept, chain verified. Approved with: `unresolved`; `--assessment` added; HTML always written; `path:line`
 shown. D-022 note added.
 
 Corrections made while building:
