@@ -119,6 +119,11 @@ autosp's time apart from review time, and the audit chain status.
   - Reliability numbers come from small test apps, not real customer code.
   - Hand audits of verified fixes haven't started: the page shows 0 audited.
 
+Written for a technical reviewer, such as an engineering lead. **For a non-technical buyer, soften
+how these are put, never what they say:** say "a test that proves the bug, then proves the fix" for
+gates and RED, skip patch hashes and the audit chain's head hash, and say "a trial model" for dev
+model. Keep the limits and "supports evidence for" as they are.
+
 ## 5. Restoring the target afterwards
 This puts the vulnerable code back through autosp's own rollback. Merge any open follow-up test PR
 first, so the revert removes the test too.
