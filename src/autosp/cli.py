@@ -26,6 +26,7 @@ from typing import Any
 
 from autosp import (
     backfill,
+    banner,
     compliance,
     discovery,
     doctor,
@@ -573,6 +574,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except envfile.EnvFileError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
+    if args.command in ("run", "scan", "doctor"):
+        repo = getattr(args, "repo", None)
+        banner.show(
+            args.command,
+            str(repo) if repo else None,
+            getattr(args, "assessment", None),
+            getattr(args, "cwes", None),
+        )
     if args.command == "doctor":
         return doctor.report(doctor.run_checks())
     dsn = os.environ.get("AUTOSP_DATABASE_URL")
