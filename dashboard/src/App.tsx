@@ -4,6 +4,7 @@ import { AuditView } from './components/AuditView';
 import { Header } from './components/Header';
 import { ExplainBar, FindingHead, FindingsList, GateTiles, OutcomeCard, VariantBars, headline, summaryLine } from './components/Overview';
 import { ProofPanel, ProofTree } from './components/ProofView';
+import { LivingField } from './components/LivingField';
 import { ProofRing } from './components/ProofRing';
 import { Notice, Rail, type View } from './components/ui';
 
@@ -155,6 +156,7 @@ export function App() {
 
   return (
     <div className="page">
+      <LivingField />
       <Rail view={route.view} onView={(v) => go({ view: v })} />
       <Header
         assessments={list.state === 'ready' ? list.data : []}

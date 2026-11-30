@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { AssessmentView, Finding } from '../api';
 import { GATE_TONE, RESULT, TONE, gateGlyph, glyph, shortHash, toneOf, variantItems } from '../theme';
+import { HoldToMerge } from './HoldToMerge';
 import { StatusIcon, ToneIcon } from './ui';
 
 export function headline(view: AssessmentView): string {
@@ -102,8 +103,8 @@ export function GateTiles({ finding }: { finding: Finding }) {
   ];
   return (
     <div className="tiles">
-      {tiles.map((t) => (
-        <div key={t.k1} className="tile">
+      {tiles.map((t, i) => (
+        <div key={t.k1} className="tile" style={{ ['--i' as string]: i, ['--n' as string]: tiles.length }}>
           <span className="tile-k"><StatusIcon color={t.c} d={t.d} size={18} />{t.k1}</span>
           <span className="tile-title">{t.k2}</span>
           <span className="tile-v">{t.v}</span>
@@ -136,13 +137,15 @@ export function OutcomeCard({ finding, onProof }: { finding: Finding; onProof: (
       <span className="outcome-label"><span className="dot" style={{ background: toneOf(finding), boxShadow: `0 0 14px ${toneOf(finding)}` }} />{o.label}</span>
       {o.reason && <span className="muted">{o.reason}</span>}
       {o.key === 'review' && pr ? (
-        <a className="gloss tap cta" href={pr.url} target="_blank" rel="noreferrer noopener">Review pull request #{pr.number}</a>
+        <HoldToMerge key={finding.id} findingId={finding.id} pr={pr} />
       ) : (
         <button type="button" className="gloss tap cta" onClick={onProof}>Open the proof</button>
       )}
-      <span className="muted small center">
-        {o.key === 'review' ? 'Merging happens on GitHub, by you. autosp never merges.' : o.key === 'merged' ? `Merged after approval by ${finding.approvals[0]?.approver ?? 'a person'}.` : 'Nothing is offered for merge.'}
-      </span>
+      {!(o.key === 'review' && pr) && (
+        <span className="muted small center">
+          {o.key === 'review' ? 'Merging happens on GitHub, by you. autosp never merges.' : o.key === 'merged' ? `Merged after approval by ${finding.approvals[0]?.approver ?? 'a person'}.` : 'Nothing is offered for merge.'}
+        </span>
+      )}
       <span className="muted small center mono">patch {shortHash(finding.patch_sha256)}</span>
     </div>
   );
