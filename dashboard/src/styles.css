@@ -288,21 +288,80 @@ h1, h2, p { margin: 0; }
 .left, .centre, .header, .rail { transition: opacity 400ms ease; }
 [data-merge='charging'] .left, [data-merge='charging'] .centre, [data-merge='charging'] .header, [data-merge='charging'] .rail { opacity: calc(1 - var(--charge) * 0.22); }
 
-/* proof tree: skim on hover, commit on click, replay a variant as a travelling light */
-.edge { transition: opacity 260ms ease, stroke-width 260ms ease; opacity: 0.62; }
-.edge.is-path { opacity: 1; }
-.edge.is-dim { opacity: 0.16; }
-.reveal { transform-box: fill-box; transform-origin: left center; animation: reveal 640ms cubic-bezier(0.23, 1, 0.32, 1) both; }
-@keyframes reveal { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes leaf-in { from { opacity: 0; translate: -14px 0; } }
-.pulse { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
-.pulse span { position: absolute; border-radius: 50%; opacity: 0; transform: translate(-50%, -50%); box-shadow: 0 0 10px 2px currentColor; color: rgba(255, 255, 255, 0.5); will-change: left, top, opacity; }
-.pulse span:first-child { box-shadow: 0 0 14px 4px rgba(255, 255, 255, 0.55); background: #fff !important; }
-.gate-node, .leaf { z-index: 2; }
-.absorb { position: absolute; inset: -1px; border-radius: 16px; pointer-events: none; border: 1.5px solid var(--tone); animation: absorb 900ms cubic-bezier(0.23, 1, 0.32, 1) both; }
-@keyframes absorb { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.08, 1.35); } }
-.orb-big.is-hit .sphere { animation: hit 900ms ease-out both; }
-@keyframes hit { 30% { filter: brightness(1.25) hue-rotate(-60deg); transform: scale(0.97); } 100% { filter: none; transform: none; } }
-.proof-hint { position: absolute; left: 0; bottom: -8px; }
-@media (prefers-reduced-motion: reduce) { .reveal { animation: none; } }
 .leaf.tap:active, .gate-node.tap:active { transform: translateY(-50%) scale(0.97); }
+
+/* proof graph: positions come from the frame loop (--e, --g, top/left), so nothing here transitions them */
+.graph .edge { opacity: 0.55; transition: opacity 280ms ease, stroke-width 280ms ease; }
+.graph .edge.is-path { opacity: 1; }
+.graph .edge.is-dim { opacity: 0.12; }
+.graph .gate-node {
+  transition: filter 260ms ease, background-color 260ms ease, border-color 300ms ease, box-shadow 300ms ease;
+  transform: translateY(-50%) scale(calc((0.86 + 0.14 * var(--g, 1)) * var(--press, 1)));
+  gap: 3px; padding: 11px 14px 12px; min-width: 176px;
+}
+.graph .gate-node.is-dim { filter: opacity(0.45); }
+.graph .gate-node.is-on { border-color: var(--tone); box-shadow: 0 0 30px -10px var(--tone), inset 0 0 0 1px rgb(255 255 255 / 0.04); background: rgba(255, 255, 255, 0.08); }
+.graph .gate-node.tap:active { transform: translateY(-50%) scale(0.975); }
+.graph .gate-name { gap: 9px; }
+.graph .gate-name .status-icon { border-width: 1.5px; }
+.gate-sub { line-height: 1.35; }
+.gate-count { color: var(--tone); font-variant-numeric: tabular-nums; opacity: 0.9; }
+.graph .leaf {
+  animation: none; transform-origin: left center;
+  transform: translateY(-50%) scale(calc((0.72 + 0.28 * var(--e, 1)) * var(--press, 1)));
+  opacity: calc(var(--e, 1) * 0.92);
+  transition: filter 240ms ease, background-color 240ms ease, color 240ms ease, border-color 240ms ease;
+}
+.graph .leaf.is-on { opacity: var(--e, 1); }
+.graph .leaf.is-dim { filter: opacity(0.38); }
+.graph .leaf.tap:active { --press: 0.97; transform: translateY(-50%) scale(calc((0.72 + 0.28 * var(--e, 1)) * 0.97)); }
+.graph .leaf:focus-visible, .graph .gate-node:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 3px; }
+
+.pulse { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.pulse span { position: absolute; border-radius: 50%; opacity: 0; transform: translate(-50%, -50%); will-change: left, top, opacity; }
+.pulse span:first-child { box-shadow: 0 0 12px 3px rgba(255, 255, 255, 0.6); }
+.gate-node, .leaf { z-index: 2; }
+
+/* replay: the variant fires, the light travels, the gate absorbs it (or the code takes it) */
+.leaf-dot.is-firing { animation: fire 460ms cubic-bezier(0.23, 1, 0.32, 1); }
+@keyframes fire { 0% { box-shadow: 0 0 0 0 var(--tone); } 35% { transform: scale(1.35); box-shadow: 0 0 0 5px rgb(255 255 255 / 0); } 100% { transform: none; box-shadow: 0 0 0 9px rgb(255 255 255 / 0); } }
+.shield {
+  position: absolute; right: -4px; top: -32%; height: 164%; width: 30px; pointer-events: none;
+  border-right: 2px solid var(--tone); border-radius: 0 50% 50% 0 / 0 50% 50% 0;
+  filter: drop-shadow(0 0 6px var(--tone)); animation: shield 1000ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes shield { 0% { opacity: 0; transform: translateX(-8px) scaleY(0.35); } 22% { opacity: 1; } 100% { opacity: 0; transform: translateX(10px) scaleY(1); } }
+.impact-tag {
+  position: absolute; right: -10px; top: -14px; padding: 2px 9px; border-radius: 999px; pointer-events: none;
+  background: rgba(10, 12, 13, 0.9); border: 1px solid var(--tone); color: var(--tone);
+  animation: tag 1500ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes tag { 0% { opacity: 0; transform: translateY(6px); } 18% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
+.orb-big.is-hit .sphere { animation: hit 950ms ease-out both; }
+.orb-big.is-hit .halo circle:nth-child(2) { stroke: var(--tone); transition: stroke 0s; }
+@keyframes hit { 25% { filter: brightness(1.3); transform: scale(0.965) translateX(-2px); } 45% { transform: scale(0.985) translateX(2px); } 100% { filter: none; transform: none; } }
+
+/* where you are */
+.crumbs { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: rgba(240, 244, 242, 0.72); white-space: nowrap; }
+.crumb { animation: crumb 320ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+.crumb-sep { width: 14px; height: 1px; background: rgba(255, 255, 255, 0.28); }
+@keyframes crumb { from { opacity: 0; transform: translateX(-6px); } }
+
+/* details on demand */
+.node-card {
+  position: absolute; z-index: 6; width: 300px; padding: 12px 14px; border-radius: 16px; pointer-events: none;
+  background: rgba(13, 15, 16, 0.94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  display: flex; flex-direction: column; gap: 6px; animation: card 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.node-card.is-below { translate: 0 20px; transform-origin: top left; }
+.node-card.is-above { translate: 0 calc(-100% - 20px); transform-origin: bottom left; }
+.node-card.for-gate.is-below { translate: 0 48px; }
+.node-card.for-gate.is-above { translate: 0 calc(-100% - 48px); }
+.card-payload { font-size: 12.5px; line-height: 1.45; word-break: break-all; color: #f2f5f4; }
+@keyframes card { from { opacity: 0; transform: scale(0.97); } }
+
+.proof-foot { position: absolute; left: 0; bottom: -10px; display: flex; align-items: center; gap: 14px; }
+.replay-all { position: relative; overflow: hidden; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); font-size: 12.5px; white-space: nowrap; }
+.replay-bar { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p, 0)); background: rgb(124 240 197 / 0.16); transition: transform 600ms cubic-bezier(0.23, 1, 0.32, 1); }
+.replay-all.is-playing { border-color: rgb(124 240 197 / 0.5); }
+@media (prefers-reduced-motion: reduce) { .shield, .impact-tag, .leaf-dot.is-firing, .orb-big.is-hit .sphere, .crumb, .node-card { animation-duration: 1ms; } }
