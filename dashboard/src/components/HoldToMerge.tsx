@@ -29,6 +29,7 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
   const last = useRef(0);
   const timers = useRef<number[]>([]);
   const helpId = useId();
+  const count = useRef<HTMLSpanElement>(null);
 
   const origin = () => {
     const r = (star.current ?? btn.current)?.getBoundingClientRect();
@@ -37,6 +38,7 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
 
   const draw = (c: number) => {
     btn.current?.style.setProperty('--c', c.toFixed(4));
+    if (count.current) count.current.textContent = `${Math.max(0, ((1 - charge.current) * HOLD_MS) / 1000).toFixed(1)}s`;
     mergeBus.setCharge(c, origin());
   };
 
@@ -59,7 +61,7 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
   };
 
   const tick = (t: number) => {
-    const dt = Math.min(48, t - last.current);
+    const dt = Math.min(250, t - last.current); // real elapsed time, so a slow device does not stretch the hold
     last.current = t;
     let c = charge.current;
     c = holding.current ? Math.min(1, c + dt / HOLD_MS) : c * Math.exp(-dt / RELEASE_TAU);
@@ -128,10 +130,29 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
         onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(); } }}
         onBlur={release}
         onContextMenu={(e) => e.preventDefault()}
+        onPointerMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+          e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
+        }}
       >
+        <span className="hold-spot" aria-hidden="true" />
+        <span className="hold-sheen" aria-hidden="true" />
         <span className="hold-fill" aria-hidden="true" />
-        <span className="hold-socket" ref={star} aria-hidden="true"><ChromeStar /></span>
-        <span className="hold-label" key={label}>{label}</span>
+        <span className="hold-edge" aria-hidden="true" />
+        <span className="hold-socket" ref={star} aria-hidden="true">
+          <svg className="hold-ring" viewBox="0 0 48 48">
+            <circle className="hold-track" cx="24" cy="24" r="22.5" />
+            <circle className="hold-arc" cx="24" cy="24" r="22.5" pathLength={100} />
+          </svg>
+          <span className="hold-emblem"><ChromeStar /></span>
+          <svg className="hold-check" viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-8.2" pathLength={1} /></svg>
+          <span className="hold-sparks">{[0, 1, 2, 3].map((k) => <i key={k} style={{ ['--k' as string]: k }} />)}</span>
+        </span>
+        <span className="hold-text">
+          <span className="hold-label" key={label}>{label}</span>
+          {phase === 'holding' && <span className="hold-count" ref={count}>{(HOLD_MS / 1000).toFixed(1)}s</span>}
+        </span>
       </button>
       <span id={helpId} className="muted small center hold-sub" aria-live="polite">{sub}</span>
       {phase === 'done' && (

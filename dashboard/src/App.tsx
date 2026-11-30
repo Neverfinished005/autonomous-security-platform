@@ -6,7 +6,8 @@ import { ExplainBar, FindingHead, FindingsList, GateTiles, OutcomeCard, VariantB
 import { ProofPanel, ProofTree } from './components/ProofView';
 import { LivingField } from './components/LivingField';
 import { ProofRing } from './components/ProofMatrix';
-import { Notice, Rail, type View } from './components/ui';
+import { Notice, type View } from './components/ui';
+import { Sidebar } from './components/Sidebar';
 
 interface Route { view: View; a: string | null; f: string | null }
 
@@ -157,7 +158,8 @@ export function App() {
   return (
     <div className="page">
       <LivingField />
-      <Rail view={route.view} onView={(v) => go({ view: v })} />
+      <Sidebar view={route.view} onView={(v) => go({ view: v })} needsYou={data?.summary.needs_you ?? 0}
+        project={data?.assessment.project ?? null} limitations={data?.limitations ?? []} />
       <Header
         assessments={list.state === 'ready' ? list.data : []}
         current={assessmentId}
