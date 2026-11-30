@@ -82,7 +82,7 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
 
       // needles
       const FAN = n ? Math.max(5, Math.round(96 / n)) : 0, spread = FAN > 5 ? 0.78 : 0.52;
-      const sweep = (time * 0.5) % (Math.PI * 2);
+      const sweep = (time * 0.24) % (Math.PI * 2);
       let arrived = 0;
       for (let i = 0; i < n; i++) {
         const a0 = -Math.PI / 2 + ((i + 0.5) * Math.PI * 2) / n, wedge = (Math.PI * 2) / n;
@@ -94,7 +94,7 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
           const goal = v.result === 'not-run' ? r0 + (R - r0) * (0.28 + 0.14 * j)
             : v.result === 'breached' ? R * (1.12 + 0.2 * j)
             : v.result === 'mixed' ? R * (0.96 + 0.1 * j) : R * (0.88 + 0.1 * j);
-          const breathe = reduce ? 0 : Math.sin(time * 1.6 + i * 0.7 + k) * 1.4;
+          const breathe = reduce ? 0 : Math.sin(time * 0.628 - (i / n) * Math.PI * 2) * 1.1;
           const tip = r0 + (goal - r0) * p + (p >= 1 ? breathe : 0);
           if (tip <= r0 + 1) continue;
           const d = Math.abs(((ang - sweep + Math.PI * 3) % (Math.PI * 2)) - Math.PI), lit = Math.max(0, 1 - d / 0.9);

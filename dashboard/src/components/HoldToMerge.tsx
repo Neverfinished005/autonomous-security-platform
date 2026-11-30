@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { mergeBus, prefersReducedMotion } from '../merge';
 
-const HOLD_MS = 1500;
-const RELEASE_MS = 380;
-const OPEN_DELAY_MS = 850;
+const HOLD_MS = 1600;       // slow and linear where the person is deciding
+const RELEASE_TAU = 70;     // fast exponential ease-out (~200 ms to settle) where the system answers
+const SPRING = 16;          // critically damped follower: the visible charge never jumps
+const OPEN_DELAY_MS = 1100; // let the bloom start before the new tab takes focus
 
 /** Findings whose pull request was opened from this tab, so the button stays done after a re-render. */
 const opened = new Set<string>();
@@ -20,7 +21,8 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
   const [hint, setHint] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const star = useRef<HTMLSpanElement>(null);
-  const charge = useRef(0);
+  const charge = useRef(0);   // the real progress, which decides completion
+  const shown = useRef({ v: 0, vel: 0 }); // what is drawn: follows `charge` through a spring
   const holding = useRef(false);
   const pressedAt = useRef(0);
   const frame = useRef(0);
@@ -33,9 +35,8 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
     return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: innerWidth / 2, y: innerHeight / 2 };
   };
 
-  const apply = (c: number) => {
-    charge.current = c;
-    btn.current?.style.setProperty('--c', c.toFixed(3));
+  const draw = (c: number) => {
+    btn.current?.style.setProperty('--c', c.toFixed(4));
     mergeBus.setCharge(c, origin());
   };
 
@@ -50,19 +51,30 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
     holding.current = false;
     opened.add(findingId);
     setPhase('opening');
-    btn.current?.style.setProperty('--c', '1');
+    shown.current = { v: 1, vel: 0 };
+    draw(1);
     mergeBus.burst(origin());
     navigator.vibrate?.(14);
     timers.current.push(window.setTimeout(open, prefersReducedMotion() ? 0 : OPEN_DELAY_MS));
   };
 
   const tick = (t: number) => {
-    const dt = Math.min(64, t - last.current);
+    const dt = Math.min(48, t - last.current);
     last.current = t;
-    const c = Math.max(0, Math.min(1, charge.current + (holding.current ? dt / HOLD_MS : -dt / RELEASE_MS)));
-    if (c >= 1) { apply(1); complete(); return; }
-    apply(c);
-    if (holding.current || c > 0) frame.current = requestAnimationFrame(tick);
+    let c = charge.current;
+    c = holding.current ? Math.min(1, c + dt / HOLD_MS) : c * Math.exp(-dt / RELEASE_TAU);
+    if (c < 0.0005) c = 0;
+    charge.current = c;
+    // implicit critically damped spring toward the real progress
+    const h = dt / 1000, s = shown.current, f = 1 + 2 * h * SPRING, oo = SPRING * SPRING;
+    const det = 1 / (f + h * h * oo);
+    const v = (f * s.v + h * s.vel + h * h * oo * c) * det;
+    s.vel = (s.vel + h * oo * (c - s.v)) * det;
+    s.v = Math.max(0, Math.min(1, v));
+    if (c >= 1 && s.v > 0.985) { complete(); return; }
+    draw(s.v);
+    if (holding.current || c > 0 || s.v > 0.001) frame.current = requestAnimationFrame(tick);
+    else draw(0);
   };
 
   const press = () => {
@@ -89,7 +101,7 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
   useEffect(() => () => {
     cancelAnimationFrame(frame.current);
     timers.current.forEach(clearTimeout);
-    if (charge.current > 0 && charge.current < 1) mergeBus.setCharge(0, mergeBus.origin);
+    if (charge.current < 1 && shown.current.v > 0) mergeBus.setCharge(0, mergeBus.origin);
   }, []);
 
   const label = phase === 'done'
@@ -119,10 +131,7 @@ export function HoldToMerge({ findingId, pr }: { findingId: string; pr: { url: s
       >
         <span className="hold-fill" aria-hidden="true" />
         <span className="hold-socket" ref={star} aria-hidden="true"><ChromeStar /></span>
-        <span className="hold-label">{label}</span>
-        <span className="hold-ticks" aria-hidden="true">
-          {Array.from({ length: 10 }, (_, i) => <i key={i} style={{ ['--i' as string]: i }} />)}
-        </span>
+        <span className="hold-label" key={label}>{label}</span>
       </button>
       <span id={helpId} className="muted small center hold-sub" aria-live="polite">{sub}</span>
       {phase === 'done' && (

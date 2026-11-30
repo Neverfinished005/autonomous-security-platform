@@ -30,7 +30,7 @@ export const mergeBus = {
     root.style.setProperty('--charge', '0');
     setPhase('burst');
     clearTimeout(burstTimer);
-    burstTimer = window.setTimeout(() => setPhase('idle'), 1600);
+    burstTimer = window.setTimeout(() => setPhase('idle'), 2600);
   }
 };
 
