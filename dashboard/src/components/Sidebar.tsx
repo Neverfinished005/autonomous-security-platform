@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { View } from './ui';
-import { ChromeStar } from './HoldToMerge';
+import { LogoMark } from './Logo';
 
 interface Props {
   view: View;
@@ -79,7 +79,7 @@ export function Sidebar({ view, onView, needsYou, project, limitations }: Props)
       <div className="side-top">
         <button type="button" className="side-brand tap" onClick={() => setPinned((p) => !p)}
           aria-pressed={pinned} aria-label={pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'}>
-          <span className="side-mark" aria-hidden="true"><ChromeStar /></span>
+          <span className="side-mark" aria-hidden="true"><LogoMark size={26} /></span>
           <span className="side-words" style={{ ['--i' as string]: 0 }}>
             <span className="side-wordmark">autosp</span>
             <span className="side-byline">by Nexarise</span>

@@ -15,9 +15,6 @@ export function Header({ assessments, current, onPick, view, query, onQuery }: P
   const ok = chain?.chain_ok === true;
   return (
     <header className="header">
-      <span className="wordmark">autosp</span>
-      <span className="byline">by Nexarise</span>
-      <span className="divider" aria-hidden="true" />
       {assessments.length > 0 && (
         <label className="select glass">
           <span className="sr-only">Assessment</span>
