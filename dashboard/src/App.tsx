@@ -5,7 +5,7 @@ import { Header } from './components/Header';
 import { ExplainBar, FindingHead, FindingsList, GateTiles, OutcomeCard, VariantBars, headline, summaryLine } from './components/Overview';
 import { ProofPanel, ProofTree } from './components/ProofView';
 import { LivingField } from './components/LivingField';
-import { ProofRing } from './components/ProofRing';
+import { ProofRing } from './components/ProofMatrix';
 import { Notice, Rail, type View } from './components/ui';
 
 interface Route { view: View; a: string | null; f: string | null }
@@ -128,12 +128,12 @@ export function App() {
           </div>
           <FindingsList findings={shown} picked={finding.id} onPick={pick} needs={data.summary.needs_you} />
           <p className="fine">
-            The ring is the patch. Each needle is one Gate 2 attack variant: held ones stop at the ring, ones that got through cross it.{' '}
+            Each column is one Gate 2 attack variant, as tall as its payload. Held ones stop under the patch line; ones that got through break it.{' '}
             {data.limitations[0]}
           </p>
         </section>
         <section className="centre" aria-label="Proof ring">
-          <ProofRing finding={finding} selected={variant} onSelect={setVariant} replay={replay} />
+          <ProofRing finding={finding} selected={variant} onSelect={setVariant} replay={replay} onGate={(k) => { setFocus(k); go({ view: 'proof' }); }} />
           <button type="button" className="glass ghost tap replay" onClick={() => setReplay((n) => n + 1)}>
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9 M2.5 2.5v3h3" /></svg>
             Replay the run
