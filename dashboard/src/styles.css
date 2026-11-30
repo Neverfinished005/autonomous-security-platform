@@ -369,7 +369,7 @@ h1, h2, p { margin: 0; }
 /* proof matrix: the overview's round dot-matrix instrument and its gate rail */
 .matrix { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; }
 .matrix .ring { flex: 1; min-height: 0; }
-.gate-rail { list-style: none; margin: 0 0 6px; padding: 0; display: flex; align-items: center; gap: 0; }
+.gate-rail { list-style: none; margin: 0 0 6px; padding: 0 12px; max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; row-gap: 8px; }
 .gate-rail li { display: flex; align-items: center; }
 .gate-rail li + li::before { content: ''; width: 28px; height: 1px; background: rgba(255, 255, 255, 0.16); margin: 0 4px; }
 .gate-rail button {
@@ -382,3 +382,4 @@ h1, h2, p { margin: 0; }
 .gate-rail .status-icon { border-width: 1.5px; }
 .rail-name { font-weight: 600; }
 .rail-note { font-variant-numeric: tabular-nums; opacity: 0.9; }
+@media (max-width: 900px) { .gate-rail li + li::before { width: 12px; } .gate-rail button { padding: 0 10px 0 7px; } }

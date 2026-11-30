@@ -76,7 +76,7 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
       const v = f.variants;
       const look = RESULT[v.result];
       const tipC = hex(v.result === 'held' ? TONE.ok : look.body);
-      const R = Math.max(110, Math.min(W * 0.4, H * 0.42, 236));
+      const R = Math.max(96, Math.min(W * 0.4, H * 0.42, 236)); // 0.4 of the width leaves room for the rim labels
       const K = 21;                                   // dots from centre to rim
       const p = R / (K + 0.5);                        // pitch
       const dot = Math.max(1.1, p * 0.26);
