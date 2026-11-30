@@ -189,11 +189,14 @@ h1, h2, p { margin: 0; }
 .orb-label { position: absolute; left: 9%; top: calc(50% + 120px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; white-space: nowrap; font-size: 13px; }
 .gate-node { position: absolute; left: 31%; width: 18%; min-width: 160px; transform: translateY(-50%); padding: 10px 13px; text-align: left; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; background: rgba(20, 23, 25, 0.62); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); display: flex; flex-direction: column; gap: 2px; }
 .gate-node.is-on { background: rgba(255, 255, 255, 0.1); }
+.gate-node { transition: opacity 240ms ease, background-color 240ms ease, border-color 300ms ease, box-shadow 300ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.gate-node.is-dim { opacity: 0.5; }
 .gate-name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
 .sq { width: 9px; height: 9px; border-radius: 2.5px; flex: none; }
-.leaf { position: absolute; transform: translateY(-50%); max-width: 34%; display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 11px 3px 5px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 999px; background: rgba(18, 21, 23, 0.78); color: rgba(240, 244, 242, 0.9); font-size: 11.5px; text-align: left; opacity: 0.9; }
+.leaf { position: absolute; transform: translateY(-50%); transition: opacity 240ms ease, background-color 240ms ease, color 240ms ease, border-color 240ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1); animation: leaf-in 520ms cubic-bezier(0.23, 1, 0.32, 1) both; max-width: 34%; display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 11px 3px 5px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 999px; background: rgba(18, 21, 23, 0.78); color: rgba(240, 244, 242, 0.9); font-size: 11.5px; text-align: left; opacity: 0.9; }
 .leaf > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .leaf.is-on { background: #f7f9f8; color: #0b0d0e; border-color: #fff; opacity: 1; }
+.leaf.is-dim { opacity: 0.4; }
 .leaf-dot { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid; }
 .empty-tree { position: absolute; left: 31%; top: 50%; transform: translateY(-50%); max-width: 320px; }
 
@@ -284,3 +287,22 @@ h1, h2, p { margin: 0; }
 /* while a hold is in progress the rest of the page steps back a little (opacity only, no blur) */
 .left, .centre, .header, .rail { transition: opacity 400ms ease; }
 [data-merge='charging'] .left, [data-merge='charging'] .centre, [data-merge='charging'] .header, [data-merge='charging'] .rail { opacity: calc(1 - var(--charge) * 0.22); }
+
+/* proof tree: skim on hover, commit on click, replay a variant as a travelling light */
+.edge { transition: opacity 260ms ease, stroke-width 260ms ease; opacity: 0.62; }
+.edge.is-path { opacity: 1; }
+.edge.is-dim { opacity: 0.16; }
+.reveal { transform-box: fill-box; transform-origin: left center; animation: reveal 640ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes reveal { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes leaf-in { from { opacity: 0; translate: -14px 0; } }
+.pulse { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.pulse span { position: absolute; border-radius: 50%; opacity: 0; transform: translate(-50%, -50%); box-shadow: 0 0 10px 2px currentColor; color: rgba(255, 255, 255, 0.5); will-change: left, top, opacity; }
+.pulse span:first-child { box-shadow: 0 0 14px 4px rgba(255, 255, 255, 0.55); background: #fff !important; }
+.gate-node, .leaf { z-index: 2; }
+.absorb { position: absolute; inset: -1px; border-radius: 16px; pointer-events: none; border: 1.5px solid var(--tone); animation: absorb 900ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes absorb { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.08, 1.35); } }
+.orb-big.is-hit .sphere { animation: hit 900ms ease-out both; }
+@keyframes hit { 30% { filter: brightness(1.25) hue-rotate(-60deg); transform: scale(0.97); } 100% { filter: none; transform: none; } }
+.proof-hint { position: absolute; left: 0; bottom: -8px; }
+@media (prefers-reduced-motion: reduce) { .reveal { animation: none; } }
+.leaf.tap:active, .gate-node.tap:active { transform: translateY(-50%) scale(0.97); }
