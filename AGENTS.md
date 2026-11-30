@@ -4,7 +4,8 @@
 - autosp = Autonomous Security Platform: finds vulnerabilities, then fixes each with verified proof or recommends the change (D-044).
 - Flow: ingest finding -> RED reproduces -> BLUE patches (disposable workspace) -> independent verifier -> human merge gate.
 - Wedge: verified fixes. Discovery (D0.1/D0.2: our own Semgrep/osv runs + advice) feeds them; DAST/AI pentesting frozen (D-044).
-- Stack: Python 3.11+, uv, pytest, ruff, mypy. Stdlib dataclasses (no pydantic yet). No frontend yet.
+- Stack: Python 3.11+, uv, pytest, ruff, mypy. Stdlib dataclasses (no pydantic yet). One frontend:
+  the read-only dashboard in `dashboard/` (React + Vite + TypeScript, Task 051).
 - Status: harness + core state machine/model only. See PROGRESS.md.
 
 ## Commands (run from repo root; Git Bash on Windows or Ubuntu)
@@ -26,6 +27,8 @@
 - `skills/`                      repeatable procedures (SKILL.md per task)
 - `tasks/`                       one file per task: goal, files, acceptance criteria
 - `scripts/verify.sh`            the one evidence command; CI runs it too
+- `src/autosp/dashboard/`        read-only dashboard API (`python -m autosp dashboard`)
+- `dashboard/`                   the dashboard web app (`npm install && npm run build`)
 
 ## Routing table
 | Need | Go to |

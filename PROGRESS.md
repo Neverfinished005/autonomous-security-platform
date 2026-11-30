@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 051 (2026-11-30): read-only web dashboard, `python -m autosp dashboard --tenant <uuid>`,
+  app in `dashboard/`. Built from the 2026-11-29 zip; verify.sh not yet run with Docker. See
+  tasks/051 for what it shows, what it refuses to claim, and what is still open (no login).
 - Task 050 (2026-11-02, Phase A5): evidence pack polish. A rejected job's record now says
   `unresolved`; executive summary; interrupted and group columns; rollback history; `--assessment`
   filter; a static, script-free HTML page written with every pack. Real-page checks found and fixed

@@ -44,6 +44,7 @@ from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
 from autosp.cost_report import build_report as build_cost_report
 from autosp.cost_report import write_report as write_cost_report
+from autosp.dashboard.server import make_server as dashboard_server
 from autosp.db import append_audit, tenant_session
 from autosp.export import export_assessment
 from autosp.false_closure import VERDICTS
@@ -144,6 +145,10 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--artifacts", type=Path, default=Path("artifacts"))
+    db = sub.add_parser("dashboard", help="read-only web dashboard for one tenant (Task 051)")
+    db.add_argument("--tenant", type=uuid.UUID, required=True)
+    db.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
+    db.add_argument("--port", type=int, default=8787)
     sub.add_parser("doctor", help="check configuration, database, GitHub App and model")
     sc = sub.add_parser("scan", help="scan-only: list what autosp's own scanners find (D0.1)")
     sc.add_argument("--repo", type=Path, required=True)
@@ -304,6 +309,27 @@ def _serve(args: argparse.Namespace, dsn: str, stop: threading.Event | None = No
     server = make_server(service, args.host, args.port)
     host, port = str(server.server_address[0]), int(server.server_address[1])
     print(f"listening on http://{host}:{port}{WEBHOOK_PATH} (Ctrl+C to stop)", flush=True)
+    stop = stop or threading.Event()
+    on_main = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGINT, lambda *_: stop.set()) if on_main else None
+    try:
+        run_until_stopped(server, stop)
+    finally:
+        if on_main:
+            signal.signal(signal.SIGINT, previous)
+    print("stopped", flush=True)
+    return 0
+
+
+def _dashboard(args: argparse.Namespace, dsn: str, stop: threading.Event | None = None) -> int:
+    server = dashboard_server(dsn, args.tenant, args.host, args.port)
+    host, port = str(server.server_address[0]), int(server.server_address[1])
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        print(
+            "warning: the dashboard has no login; anyone who can reach it can read it",
+            file=sys.stderr,
+        )
+    print(f"dashboard on http://{host}:{port}/ (read-only, Ctrl+C to stop)", flush=True)
     stop = stop or threading.Event()
     on_main = threading.current_thread() is threading.main_thread()
     previous = signal.signal(signal.SIGINT, lambda *_: stop.set()) if on_main else None
@@ -612,6 +638,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _audit(args, dsn)
     if args.command == "serve":
         return _serve(args, dsn)
+    if args.command == "dashboard":
+        return _dashboard(args, dsn)
     github = None
     if args.github_repo:
         github = _run_client(dsn, args.tenant, args.github_repo)
