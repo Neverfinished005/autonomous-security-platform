@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Finding } from '../api';
-import { GATE_TONE, RESULT, TONE, variantItems } from '../theme';
-import { ToneIcon } from './ui';
+import { ACCENT, GATE_TONE, RESULT, TONE, variantItems } from '../theme';
+import { StatusDot } from './ui';
 
 interface Props {
   finding: Finding;
@@ -13,9 +13,8 @@ interface Props {
 
 const FONT = "'Inter Tight Variable', 'Inter Tight', system-ui, sans-serif";
 const MONO = "'IBM Plex Mono', ui-monospace, monospace";
-const OFF = 'rgba(255,255,255,0.038)';
-const INK = [232, 229, 223] as const;     // warm white, same as the living field
-const BREATH = 10;                         // seconds per breath of the patch line
+const OFF = 'rgba(237,237,237,0.05)';
+const INK = [237, 237, 237] as const;     // primary text of the graphite ramp
 
 // 5×7 dot-matrix numerals for the readout
 const DIGITS: Record<string, string[]> = {
@@ -75,7 +74,8 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
       const { n, texts } = variantItems(f);
       const v = f.variants;
       const look = RESULT[v.result];
-      const tipC = hex(v.result === 'held' ? TONE.ok : look.body);
+      const tipC = hex(look.body);
+      const lineC = hex(ACCENT);
       const R = Math.max(96, Math.min(W * 0.4, H * 0.42, 236)); // 0.4 of the width leaves room for the rim labels
       const K = 21;                                   // dots from centre to rim
       const p = R / (K + 0.5);                        // pitch
@@ -108,7 +108,7 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         if (!inside(gx, gy)) continue;
         g.beginPath(); g.arc(cx + gx * p, cy + gy * p, dot, 0, Math.PI * 2); g.fill();
       }
-      g.strokeStyle = 'rgba(255,255,255,0.07)'; g.lineWidth = 1;
+      g.strokeStyle = 'rgba(237,237,237,0.08)'; g.lineWidth = 1;
       g.beginPath(); g.arc(cx, cy, R + p * 0.9, 0, Math.PI * 2); g.stroke();
 
       const lit = (gx: number, gy: number, c: readonly number[], a: number, r = dot) => {
@@ -116,15 +116,14 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         g.fillStyle = rgb(c, a); g.beginPath(); g.arc(cx + gx * p, cy + gy * p, r, 0, Math.PI * 2); g.fill();
       };
 
-      // the patch line: breathes once every ten seconds
-      const breath = reduce ? 0.5 : 0.5 + 0.5 * Math.sin((time / BREATH) * Math.PI * 2);
+      // the patch line: the signature, in the accent
       const lineIn = outCubic((t - 0.05) / 0.7);
       const half = Math.floor(Math.sqrt(K * K - patchRow * patchRow));
       const broken = new Set<number>();
       for (let gx = -half; gx <= half; gx++) {
         const reach = Math.abs(gx) / half;
         if (reach > lineIn) continue;
-        lit(gx, patchRow, tipC, 0.32 + 0.12 * breath);
+        lit(gx, patchRow, lineC, 0.55);
       }
 
       // the columns: each variant travels up to the line
@@ -140,8 +139,8 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         for (let k = 0; k < head; k++) {
           const gy = bottom - k;
           const toward = (k + 1) / L;                   // 0 at the start of the column, 1 at the line
-          const a = on ? 0.55 + 0.45 * toward : hot ? 0.4 + 0.45 * toward : 0.12 + 0.5 * toward;
-          lit(gx, gy, on || hot ? [255, 255, 255] : INK, a);
+          const a = on ? 0.5 + 0.5 * toward : hot ? 0.35 + 0.45 * toward : 0.1 + 0.42 * toward;
+          lit(gx, gy, on ? lineC : INK, a);
         }
         if (v.result === 'not-run') return;
         const since = t - delay - fly;
@@ -151,16 +150,16 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
             const up = Math.min(6, Math.floor(since * 14));
             for (let k = 0; k <= up; k++) lit(gx, patchRow - k, tipC, 0.95 - k * 0.12);
           } else {
-            lit(gx, patchRow + 1, on ? [255, 255, 255] : tipC, 0.95, dot * 1.15);
+            lit(gx, patchRow + 1, on ? lineC : tipC, 0.95, dot * 1.1);
             if (since < 0.7 && !reduce) {                  // the line takes the hit
               const fade = 1 - since / 0.7;
-              for (let d = -2; d <= 2; d++) lit(gx + d, patchRow, tipC, (0.9 - Math.abs(d) * 0.28) * fade, dot * (1.1 + 0.25 * fade));
+              for (let d = -1; d <= 1; d++) lit(gx + d, patchRow, lineC, (0.9 - Math.abs(d) * 0.3) * fade);
             }
           }
         }
-        if (on) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(cx + gx * p - p * 0.32, cy + (bottom + 1.4) * p, p * 0.64, 1.5); }
+        if (on) { g.fillStyle = rgb(lineC, 0.9); g.fillRect(cx + gx * p - p * 0.32, cy + (bottom + 1.4) * p, p * 0.64, 1.5); }
       });
-      broken.forEach((gx) => { g.fillStyle = '#090909'; g.beginPath(); g.arc(cx + gx * p, cy + patchRow * p, dot * 1.6, 0, Math.PI * 2); g.fill(); });
+      broken.forEach((gx) => { g.fillStyle = '#141415'; g.beginPath(); g.arc(cx + gx * p, cy + patchRow * p, dot * 1.6, 0, Math.PI * 2); g.fill(); });
 
       // the readout, drawn in the same dots
       const count = v.result === 'breached' ? v.failures : v.result === 'held' ? v.ran : Math.max(0, v.ran - v.failures - v.errors);
@@ -173,16 +172,16 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         const x0 = -Math.floor(totalW / 2) + ci * (dw + gap);
         glyph?.forEach((row, ry) => [...row].forEach((bit, rx) => {
           if (bit !== '1') return;
-          for (let sy = 0; sy < scale; sy++) for (let sx = 0; sx < scale; sx++) lit(x0 + rx * scale + sx, top + ry * scale + sy, INK, 0.9, dot * 1.12);
+          for (let sy = 0; sy < scale; sy++) for (let sx = 0; sx < scale; sx++) lit(x0 + rx * scale + sx, top + ry * scale + sy, INK, 0.92);
         }));
       });
-      g.textAlign = 'center'; g.font = `500 12px ${FONT}`; g.fillStyle = 'rgba(236,241,239,0.62)';
+      g.textAlign = 'center'; g.font = `400 13px ${FONT}`; g.fillStyle = '#a1a1a6';
       const caption = v.result === 'not-run' || n === 0 ? (n ? `${n} variants not sent` : 'Gate 2 did not run')
         : v.result === 'breached' ? `of ${n} got through the patch` : v.result === 'mixed' ? `of ${n} held, by totals` : `of ${n} variants held`;
       g.fillText(caption, cx, cy + (top - 1.9) * p);
 
       // quiet labels at the rim
-      g.font = `500 10.5px ${FONT}`; g.fillStyle = 'rgba(236,241,239,0.45)';
+      g.font = `400 12px ${MONO}`; g.fillStyle = '#85858b';
       g.textAlign = 'left'; g.fillText(f.patch_sha256 ? 'patch' : f.upgrade ? 'new pin' : 'no patch', cx + (half + 1.4) * p, cy + patchRow * p + 3.5);
       g.textAlign = 'center'; g.fillText('code', cx, cy - (K - 1.6) * p);
 
@@ -194,8 +193,9 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         g.font = `500 12px ${MONO}`;
         const tw = g.measureText(text).width + 26, x = Math.min(W - tw / 2 - 8, Math.max(tw / 2 + 8, cx + (cols[hv] ?? 0) * p));
         const y = cy + R + p * 2.6;
-        g.fillStyle = 'rgba(247,249,248,0.96)'; g.beginPath(); g.roundRect(x - tw / 2, y, tw, 28, 14); g.fill();
-        g.fillStyle = '#0B0D0E'; g.fillText(text, x, y + 18);
+        g.fillStyle = '#232325'; g.beginPath(); g.roundRect(x - tw / 2, y, tw, 28, 8); g.fill();
+        g.strokeStyle = 'rgba(237,237,237,0.1)'; g.lineWidth = 1; g.stroke();
+        g.fillStyle = '#ededed'; g.fillText(text, x, y + 18);
       }
     };
 
@@ -245,14 +245,13 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         <ol className="gate-rail" aria-label="Verification gates, in order">
           {finding.gates.map((gate) => {
             const tone = GATE_TONE[gate.status] ?? TONE.idle;
-            const glyph = (gate.status === 'pass' ? 'ok' : gate.status === 'fail' ? 'bad' : gate.status === 'inconclusive' ? 'wait' : 'idle') as 'ok' | 'bad' | 'wait' | 'idle';
             const note = gate.key === 'gate2' && v.ran > 0 ? `${v.ran - v.failures} of ${v.ran} held` : gate.status;
             return (
               <li key={gate.key} className={gate.key === 'gate2' ? 'is-shown' : undefined}>
                 <button type="button" className="tap" onClick={() => onGate(gate.key)} aria-label={`${gate.name}, ${gate.title}: ${note}. Open in the proof`}>
-                  <ToneIcon tone={glyph} color={tone} size={18} />
+                  <StatusDot color={tone} />
                   <span className="rail-name">{gate.name}</span>
-                  <span className="rail-note" style={{ color: tone }}>{note}</span>
+                  <span className="rail-note mono">{note}</span>
                 </button>
               </li>
             );

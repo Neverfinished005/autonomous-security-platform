@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, api, type AssessmentSummary, type AssessmentView } from './api';
 import { AuditView } from './components/AuditView';
 import { Header } from './components/Header';
-import { ExplainBar, FindingHead, FindingsList, GateTiles, OutcomeCard, VariantBars, headline, summaryLine } from './components/Overview';
+import { Explain, FindingHead, FindingsList, GateList, OutcomeCard, headline, summaryLine } from './components/Overview';
 import { ProofPanel, ProofTree } from './components/ProofView';
-import { LivingField } from './components/LivingField';
 import { ProofRing } from './components/ProofMatrix';
 import { Notice, type View } from './components/ui';
 import { Sidebar } from './components/Sidebar';
@@ -107,7 +106,7 @@ export function App() {
   } else if (view.state === 'error') {
     body = <Notice title="This assessment could not be loaded">{view.message}</Notice>;
   } else if (!data) {
-    body = <div className="loading" role="status"><span className="orb think" aria-hidden="true"><i /><i /></span>Loading the assessment</div>;
+    body = <div className="loading" role="status">Loading the assessment</div>;
   } else if (!finding) {
     body = <Notice title="No findings in this assessment">The scanner report had nothing autosp could take on, or everything was suppressed with a recorded reason.</Notice>;
   } else if (route.view === 'audit') {
@@ -128,27 +127,22 @@ export function App() {
             <p className="summary">{summaryLine(data)}</p>
           </div>
           <FindingsList findings={shown} picked={finding.id} onPick={pick} needs={data.summary.needs_you} />
-          <p className="fine">
-            Each column is one Gate 2 attack variant, as tall as its payload. Held ones stop under the patch line; ones that got through break it.{' '}
-            {data.limitations[0]}
+        </section>
+        <section className="centre" aria-label="Gate 2 attack variants">
+          <ProofRing finding={finding} selected={variant} onSelect={setVariant} replay={replay} onGate={(k) => { setFocus(k); go({ view: 'proof' }); }} />
+          <p className="centre-caption">
+            One column per variant, as tall as its payload
+            <button type="button" className="text-button" onClick={() => setReplay((n) => n + 1)}>Replay</button>
           </p>
         </section>
-        <section className="centre" aria-label="Proof ring">
-          <ProofRing finding={finding} selected={variant} onSelect={setVariant} replay={replay} onGate={(k) => { setFocus(k); go({ view: 'proof' }); }} />
-          <button type="button" className="glass ghost tap replay" onClick={() => setReplay((n) => n + 1)}>
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9 M2.5 2.5v3h3" /></svg>
-            Replay the run
-          </button>
-          <ExplainBar finding={finding} />
-        </section>
-        <aside className="right glass scroll in" aria-label="Selected finding" key={finding.id}>
+        <aside className="right panel scroll in" aria-label="Selected finding" key={finding.id}>
           <FindingHead finding={finding} />
           <OutcomeCard finding={finding} onProof={() => go({ view: 'proof' })} />
-          <VariantBars finding={finding} selected={variant} onSelect={setVariant} />
-          <GateTiles finding={finding} />
+          <GateList finding={finding} onOpen={(k) => { setFocus(k); go({ view: 'proof' }); }} />
+          <Explain finding={finding} />
           <div className="actions">
-            <button type="button" className="ghost tap outline" onClick={() => go({ view: 'proof' })}>Open the proof</button>
-            <button type="button" className="ghost tap outline" onClick={() => go({ view: 'audit' })}>Audit trail</button>
+            <button type="button" className="button tap" onClick={() => go({ view: 'proof' })}>Open the proof</button>
+            <button type="button" className="button tap" onClick={() => go({ view: 'audit' })}>Audit trail</button>
           </div>
         </aside>
       </>
@@ -157,7 +151,6 @@ export function App() {
 
   return (
     <div className="page">
-      <LivingField />
       <Sidebar view={route.view} onView={(v) => go({ view: v })} needsYou={data?.summary.needs_you ?? 0}
         project={data?.assessment.project ?? null} limitations={data?.limitations ?? []} />
       <Header

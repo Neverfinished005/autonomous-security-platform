@@ -25,14 +25,14 @@ function readPinned(): boolean {
 
 function Icon({ d }: { d: string }) {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
     </svg>
   );
 }
 
 /**
- * The sidebar: a narrow glass rail that opens into a labelled menu on hover or keyboard focus (or stays
+ * The sidebar: a narrow rail that opens into a labelled menu on hover or keyboard focus (or stays
  * open when pinned). One indicator slides between views; labels follow the width with a short stagger.
  */
 export function Sidebar({ view, onView, needsYou, project, limitations }: Props) {
@@ -63,23 +63,15 @@ export function Sidebar({ view, onView, needsYou, project, limitations }: Props)
     return () => removeEventListener('keydown', onKey);
   }, [open]);
 
-  const onMove = (e: React.PointerEvent<HTMLElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty('--sx', `${e.clientX - r.left}px`);
-    e.currentTarget.style.setProperty('--sy', `${e.clientY - r.top}px`);
-  };
-
   return (
-    <nav ref={nav} className={`sidebar glass${open ? ' is-open' : ''}${pinned ? ' is-pinned' : ''}`} aria-label="Views"
-      onPointerEnter={() => hold(true, OPEN_DELAY)} onPointerLeave={() => hold(false, CLOSE_DELAY)} onPointerMove={onMove}
+    <nav ref={nav} className={`sidebar${open ? ' is-open' : ''}${pinned ? ' is-pinned' : ''}`} aria-label="Views"
+      onPointerEnter={() => hold(true, OPEN_DELAY)} onPointerLeave={() => hold(false, CLOSE_DELAY)}
       onFocus={() => hold(true, 0)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold(false, 0); }}>
-      <span className="side-light" aria-hidden="true" />
-
       <div className="side-top">
         <button type="button" className="side-brand tap" onClick={() => setPinned((p) => !p)}
           aria-pressed={pinned} aria-label={pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'}>
-          <span className="side-mark" aria-hidden="true"><LogoMark size={26} /></span>
+          <span className="side-mark" aria-hidden="true"><LogoMark size={24} /></span>
           <span className="side-words" style={{ ['--i' as string]: 0 }}>
             <span className="side-wordmark">autosp</span>
             <span className="side-byline">by Nexarise</span>

@@ -1,15 +1,19 @@
 import type { Finding, Tone, VariantResult } from './api';
 
-export const TONE: Record<Tone, string> = { ok: '#7CF0C5', bad: '#FF8572', wait: '#FFC266', idle: '#A7B1BB' };
+/** The one accent: the sky blue of the autosp poster. Used for the selection, the primary action and the patch line. */
+export const ACCENT = '#4C9EF0';
+
+/** Semantic colours, toned to sit inside the graphite ramp. They only ever mean a result. */
+export const TONE: Record<Tone, string> = { ok: '#4CC38A', bad: '#E5484D', wait: '#D9A441', idle: '#85858B' };
 
 export const GATE_TONE: Record<string, string> = { pass: TONE.ok, fail: TONE.bad, inconclusive: TONE.wait, 'n/a': TONE.idle };
 
-/** Colours for a variant result: the body of a bar or needle, and its bright tip. */
+/** Colours for a variant result: the mark itself, and the neutral it sits on. */
 export const RESULT: Record<VariantResult, { body: string; tip: string; word: string }> = {
-  held: { body: '#7CF0C5', tip: '#F2FFF9', word: 'held' },
-  breached: { body: '#FF6F8E', tip: '#FFE3EC', word: 'got through' },
-  mixed: { body: '#FFC266', tip: '#FFF1D6', word: 'mixed' },
-  'not-run': { body: '#8E99A4', tip: '#DDE2E6', word: 'not sent' }
+  held: { body: '#4CC38A', tip: '#EDEDED', word: 'held' },
+  breached: { body: '#E5484D', tip: '#EDEDED', word: 'got through' },
+  mixed: { body: '#D9A441', tip: '#EDEDED', word: 'mixed' },
+  'not-run': { body: '#85858B', tip: '#A1A1A6', word: 'not sent' }
 };
 
 export function toneOf(f: Finding): string {

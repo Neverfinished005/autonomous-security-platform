@@ -16,9 +16,9 @@ export function Header({ assessments, current, onPick, view, query, onQuery }: P
   return (
     <header className="header">
       {assessments.length > 0 && (
-        <label className="select glass">
+        <label className="select control">
           <span className="sr-only">Assessment</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
             <path d="M6 3v12 M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 9a9 9 0 0 1-9 9" />
           </svg>
           <select value={current ?? ''} onChange={(e) => onPick(e.target.value)}>
@@ -38,12 +38,12 @@ export function Header({ assessments, current, onPick, view, query, onQuery }: P
       )}
       {snapshot && <span className="snap" title={`Taken ${snapshot.taken_at}`}>Snapshot, read-only</span>}
       <span className="grow" />
-      <label className="search glass">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true">
+      <label className="search control">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
           <circle cx="11" cy="11" r="6.5" />
           <path d="m20 20-4.2-4.2" />
         </svg>
-        <input type="search" aria-label="Search findings" placeholder="Search findings" value={query} onChange={(e) => onQuery(e.target.value)} />
+        <input type="search" aria-label="Search findings" placeholder="Search" value={query} onChange={(e) => onQuery(e.target.value)} />
       </label>
     </header>
   );

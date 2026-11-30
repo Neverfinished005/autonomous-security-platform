@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Finding, Gate } from '../api';
 import { prefersReducedMotion } from '../merge';
-import { GATE_TONE, RESULT, TONE, toneOf, variantItems } from '../theme';
-import { ToneIcon } from './ui';
+import { ACCENT, GATE_TONE, RESULT, TONE, toneOf, variantItems } from '../theme';
+import { StatusDot } from './ui';
 
 /*
  * The proof as a living tree: finding → gates → what the focused gate recorded.
@@ -45,9 +45,6 @@ const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2,
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 function gateTone(g: Gate | undefined): string { return GATE_TONE[g?.status ?? ''] ?? TONE.idle; }
-function gateGlyph(g: Gate): 'ok' | 'bad' | 'wait' | 'idle' {
-  return g.status === 'pass' ? 'ok' : g.status === 'fail' ? 'bad' : g.status === 'inconclusive' ? 'wait' : 'idle';
-}
 
 function leavesFor(f: Finding, focus: string, selected: number, onSelect: (i: number) => void): Leaf[] {
   if (focus === 'gate2') {
@@ -201,7 +198,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
         const q = point(inOut(clamp01(raw)) - k * 0.016);
         el.style.left = `${q.x}%`;
         el.style.top = `${q.y}%`;
-        el.style.background = k === 0 ? '#fff' : p.tone;
+        el.style.background = k === 0 ? '#ededed' : p.tone;
         el.style.opacity = raw < 1 + k * 0.035 && raw > 0 ? String(((TRAIL - k) / TRAIL) * fadeOut) : '0';
       });
       if (raw >= 1 && !p.fired) { p.fired = true; if (p.end !== 'fade') setMark({ kind: p.end, id: p.id, i: L.shownIndex }); }
@@ -263,7 +260,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
     if (still.current) { if (finding.variants.result === 'held') setMark({ kind: 'absorb', id }); if (finding.variants.result === 'breached') setMark({ kind: 'hit', id }); return; }
     const r = finding.variants.result;
     const segs = r === 'breached' ? [{ el: leaf, reverse: true }, { el: gate, reverse: true }] : [{ el: leaf, reverse: true }];
-    A.current.pulse = { t0: performance.now() + 140, ms: r === 'breached' ? 1250 : 780, segs, end: r === 'held' ? 'absorb' : r === 'breached' ? 'hit' : 'fade', tone: look.body, id, fired: false };
+    A.current.pulse = { t0: performance.now() + 140, ms: r === 'breached' ? 1250 : 780, segs, end: r === 'held' ? 'absorb' : r === 'breached' ? 'hit' : 'fade', tone: ACCENT, id, fired: false };
     kick();
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -344,12 +341,12 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
         {gates.map((g, i) => (
           <path key={g.key} ref={(el) => { gatePaths.current[i] = el; }} className={edgeCls('gate', i, g.key === focus)}
             vectorEffect="non-scaling-stroke" fill="none"
-            stroke={g.key === focus ? gateTone(g) : 'rgba(255,255,255,0.28)'} strokeWidth={g.key === focus ? 1.6 : 1} />
+            stroke={g.key === focus ? ACCENT : 'rgba(237,237,237,0.22)'} strokeWidth={g.key === focus ? 1.5 : 1} />
         ))}
         {leaves.map((l, i) => (
           <path key={`${shown}-${i}`} ref={(el) => { leafPaths.current[i] = el; }} className={edgeCls('leaf', i, l.on)}
             vectorEffect="non-scaling-stroke" fill="none"
-            stroke={isVariants ? look.body : 'rgba(255,255,255,0.4)'} strokeWidth={l.on ? 2 : 1} />
+            stroke={l.on ? ACCENT : 'rgba(237,237,237,0.24)'} strokeWidth={l.on ? 1.5 : 1} />
         ))}
       </svg>
 
@@ -360,8 +357,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
       </div>
 
       <div className={`orb-big${mark?.kind === 'hit' ? ' is-hit' : ''}`} key={mark?.kind === 'hit' ? `hit-${mark.id}` : 'orb'} aria-hidden="true" style={{ ['--tone' as string]: look.body }}>
-        <svg className="halo" viewBox="0 0 200 200"><circle cx="100" cy="100" r="96" fill="none" stroke="rgba(255,255,255,0.12)" /><circle cx="100" cy="100" r="84" fill="none" stroke={c} strokeWidth={1.6} strokeDasharray="1 6" strokeLinecap="round" opacity={0.8} /></svg>
-        <span className="sphere" style={{ background: `radial-gradient(circle at 34% 28%, rgba(255,255,255,0.95), ${c} 34%, rgba(10,12,13,0.9) 78%)`, boxShadow: `0 0 60px -6px ${c}` }} />
+        <span className="code-node"><StatusDot color={c} /><span className="mono">{'</>'}</span></span>
       </div>
       <p className="orb-label"><span className="mono">{finding.location}</span><span className="muted small">{finding.outcome.label}</span></p>
 
@@ -383,7 +379,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
                 <span className="impact-tag small" key={`t-${mark.id}`} aria-hidden="true">{look.word}</span>
               </>
             )}
-            <span className="gate-name"><ToneIcon tone={gateGlyph(g)} color={tone} size={20} />{g.name}</span>
+            <span className="gate-name"><StatusDot color={tone} />{g.name}</span>
             <span className="gate-sub muted small">{g.title}</span>
             <span className="gate-count small">{count}</span>
           </button>
@@ -401,7 +397,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
               onClick={() => pickLeaf(i)} onKeyDown={(e) => leafKey(e, i)}
               onPointerEnter={() => enter({ kind: 'leaf', i })} onPointerLeave={leave}>
               <span className={`leaf-dot${firing ? ' is-firing' : ''}`} key={firing ? `f-${mark?.id}` : 'd'}
-                style={{ borderColor: isVariants ? look.body : 'rgba(255,255,255,0.4)', background: isVariants && finding.variants.result !== 'not-run' ? look.body : 'transparent', ['--tone' as string]: look.body }} />
+                style={{ background: isVariants && finding.variants.result !== 'not-run' ? look.body : 'transparent', borderColor: isVariants && finding.variants.result !== 'not-run' ? look.body : 'rgba(237,237,237,0.3)', ['--tone' as string]: look.body }} />
               <span className="mono">{l.text}</span>
             </button>
           );
@@ -412,13 +408,13 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
         const pos = card.kind === 'leaf' ? at(card.i) : { x: GATE_X, y: 50 + (card.i - focusIndex) * SPACING };
         const below = pos.y < 62;
         return (
-          <div className={`node-card glass${below ? ' is-below' : ' is-above'}${card.kind === 'gate' ? ' for-gate' : ''}`} role="tooltip" key={`${card.kind}-${card.i}`}
+          <div className={`node-card${below ? ' is-below' : ' is-above'}${card.kind === 'gate' ? ' for-gate' : ''}`} role="tooltip" key={`${card.kind}-${card.i}`}
             style={{ left: `${pos.x}%`, top: `${pos.y}%` }}>
             {cardLeaf && isVariants && (
               <>
                 <span className="muted small">Variant {card.i + 1} of {n} · {finding.variants.corpus_version ?? 'corpus not recorded'}</span>
                 <p className="mono card-payload">{cardLeaf.text}</p>
-                <span className="outcome-label small"><span className="dot" style={{ background: look.body }} />
+                <span className="outcome-label is-small"><StatusDot color={look.body} />
                   {finding.variants.result === 'mixed' ? `${finding.variants.failures} of ${n} failed; the record does not say which` : `Every variant ${look.word}`}
                 </span>
                 <span className="muted small">{cardLeaf.on ? 'Selected' : 'Click to replay it against the patch'}</span>
@@ -451,9 +447,9 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
         )}
         <p className="muted small">
           {isVariants
-            ? 'Hover for details. Pick a variant to replay it against the patch. Arrow keys move through the graph.'
-            : 'Hover for details. Arrow keys move between gates.'}
-          {playing !== null && ' Corpus order: the record keeps totals, not per-variant timing.'}
+            ? 'Hover for details, pick a variant to replay it against the patch, and use the arrow keys to move'
+            : 'Hover for details and use the arrow keys to move between gates'}
+          {playing !== null && '. Corpus order: the record keeps totals, not per-variant timing'}
         </p>
       </div>
     </section>

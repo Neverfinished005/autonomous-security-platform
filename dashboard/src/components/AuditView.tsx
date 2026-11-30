@@ -9,7 +9,7 @@ export function AuditView({ view }: { view: AssessmentView }) {
   const rows = view.audit.filter((a) => filter === 'all' || a.finding_id === filter || !a.finding_id);
   const chain = view.integrity;
   return (
-    <section className="audit glass scroll in" aria-label="Audit log">
+    <section className="audit panel scroll in" aria-label="Audit log">
       <div className="audit-head">
         <div>
           <h1>Audit log</h1>
@@ -24,7 +24,7 @@ export function AuditView({ view }: { view: AssessmentView }) {
           ))}
         </div>
       </div>
-      {!chain.chain_ok && <p className="broken" role="alert">Do not rely on this log until the break is explained.</p>}
+      {!chain.chain_ok && <p className="broken" role="alert">Do not rely on this log until the break is explained</p>}
       <table className="chain-table">
         <thead>
           <tr><th aria-label="Chain" /><th>Time</th><th>Event</th><th>Finding</th><th className="right-align">Hash</th></tr>
@@ -37,7 +37,7 @@ export function AuditView({ view }: { view: AssessmentView }) {
               <tr key={a.seq}>
                 <td className="link-cell" aria-hidden="true">
                   {i < rows.length - 1 && <span className="link-line" />}
-                  <span className="link-dot" style={{ background: c, boxShadow: `0 0 10px ${c}` }} />
+                  <span className="link-dot" style={{ background: c }} />
                 </td>
                 <td className="muted tabular" title={a.at}>{clock(a.at)}</td>
                 <td className="mono">{a.kind}</td>
