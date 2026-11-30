@@ -229,8 +229,9 @@ h1, h2, p { margin: 0; }
 }
 @media (max-width: 860px) {
   .page { height: auto; min-height: 100vh; overflow: visible; }
-  .main { position: relative; padding: 88px 16px 24px 96px; display: flex; flex-direction: column; gap: 16px; }
-  .header { right: 16px; flex-wrap: wrap; }
+  .main { position: relative; padding: 140px 16px 24px 96px; display: flex; flex-direction: column; gap: 16px; }
+  .header { right: 16px; height: auto; flex-wrap: wrap; row-gap: 10px; }
+  .search { width: 100%; }
   .chain, .byline, .divider { display: none; }
   .left, .centre, .right, .stage, .audit { position: relative; inset: auto; width: auto; left: auto; right: auto; top: auto; bottom: auto; }
   .left { display: flex; }
@@ -245,7 +246,7 @@ h1, h2, p { margin: 0; }
 }
 
 /* living field */
-.field { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+.field { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
 
 /* hold to merge */
 .hold-wrap { display: flex; flex-direction: column; gap: 8px; }
