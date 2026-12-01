@@ -1,7 +1,8 @@
 # Product gaps and a roadmap to widen the ICP
 
-Status: ANALYSIS ONLY, 2026-10-30. Nothing here is approved, and it does not lift the freeze or
-change the Phase A order (A1, A4, A3, A2, A5). Where it conflicts with a decision, the decision
+Status: ANALYSIS ONLY, 2026-10-30, updated 2026-12-01 (section 1a, ease-of-use bottlenecks U1-U9,
+and the full ordered to-do list in section 7). Nothing here is approved, and it does not lift the
+freeze. Phase A (A1, A4, A3, A2, A5) is complete. Where this conflicts with a decision, the decision
 wins until the founder records an amendment.
 
 Written by Claude Code from the code, PROGRESS.md, docs/decisions.md, docs/reliability/,
@@ -29,6 +30,23 @@ weeks, L = 3 weeks or more.
 - **So my recommendation is to fix the test runner and measure on real open-source Python apps
   before adding languages or classes.** JS/TS is a big bet (about 26-29 days, stack-estimate.md),
   and it would inherit the same test-runner problem in a harder form (npm installs).
+- **The other bottleneck is how much manual operator work each run needs** (section 2, U1-U9): a
+  long CLI command with tenant UUIDs and a local checkout, runs from a laptop with a 30-minute
+  pre-demo checklist, and nothing a customer can log into. That limits how many partners the
+  founder can serve, and how comfortable a security-minded buyer is.
+
+## 1a. What changed since 2026-10-30
+
+Re-checked against the code on 2026-12-01. Still true: the unittest-only runner
+(src/autosp/testing.py:27-28), exact-pin-only dependency upgrades (remediate_deps.py:20), 2 built-in
+Semgrep rules (discovery.py:40), Python 3.11 only, GitHub only, no hosting, no paid key.
+Done since:
+- A1 speed metrics (Task 044), A4 rollback after merge (045), A3 root-cause grouping (046, on for the
+  dev tenant only), A2 Slack notifications (047, dev tenant only), A5 evidence pack summary and static
+  HTML page (050). Phase A complete (founder, 2026-11-05).
+- Provider failures stop one finding, not the assessment, with `autosp resume` (048); per-job
+  records that later assessments can't change (049).
+- So L14's grouping half is done (backlog mode B2 is not) and L18's notifications item is done.
 
 ## 2. Current limitations
 
@@ -221,7 +239,8 @@ think it's worth doing. Section 3 ranks them.
 - **What it means:** 30 SQLi findings from one helper become 30 PRs. That's noise for exactly the
   customer with a real backlog.
 - **Effort:** M (A3), M (B2).
-- **Worth it:** A3 is already approved. B2 after a partner has a backlog.
+- **Worth it:** A3 is done (Task 046, 2026-10-31; dev tenant only, not yet on by default). B2 after
+  a partner has a backlog.
 
 ### L15. autosp's own vendor trust
 - **Where:** product.md (no SOC 2 for autosp yet; "SOC 2 readiness after launch", D-002);
@@ -253,10 +272,63 @@ think it's worth doing. Section 3 ranks them.
 ### L18. Smaller operational gaps
 - One installation per tenant and no audited unmap or re-route (dry run gap 3; backlog). S.
 - No `tenant show` for effective policies (dry run gap 9; backlog). S.
-- No notifications (A2, approved, Slack only). M.
+- ~~No notifications~~ Done: Slack notifications (Task 047, A2), dev tenant only. Still missing:
+  other channels, and GitHub Enterprise PR links are left out of messages.
 - Repo size, monorepos and custom build scripts: untested; the workspace copies the whole tree
   (workspace.py) and RED reads files through its tools. Unknown.
 - No re-run of retained regression tests on later assessments (backlog). M.
+
+### Ease-of-use bottlenecks (added 2026-12-01)
+
+These don't rule a customer out on technical grounds. They make autosp slow to start, slow to run
+and hard to trust, and they cap how many partners one operator can serve.
+
+#### U1. Every run is a long CLI command
+- **Where:** `run` needs a source flag plus `--repo`, `--tenant` (a UUID), `--project`,
+  `--assessment` and `--authorization` (src/autosp/cli.py:88-102); `--repo` must be a local git
+  checkout at the remote head.
+- **Fix:** tenant by name, per-repo defaults (project, authorization record) stored server side, so a
+  run needs a repo and an assessment id; the hosted worker (L13) removes the local checkout. S, then M.
+
+#### U2. It runs on the founder's laptop
+- **Where:** docs/demo-runbook.md section 2: 8 steps, about 30 minutes (keep the laptop awake, Docker
+  Desktop which stops by itself, the smee relay in its own window, doctor, a hand-written relay
+  check, a hand-written model check, the target's state).
+- **Fix:** hosting (L1) and the hosted worker (L13). Same item as L13, listed here because it is also
+  the biggest operator-time cost.
+
+#### U3. Partners can't tell in advance whether their repo will work
+- **Where:** the runbook asks for "a test suite that runs offline" (docs/onboarding-runbook.md);
+  if it doesn't, every job ends INCONCLUSIVE after model calls have been spent.
+- **Fix:** a repo readiness check (for example `autosp check-repo`): runs the unpatched suite in the
+  sandbox with no model calls and says pass, or exactly why not (missing package, pytest-only tests,
+  needs a database, Python version). S. Most useful after L2.
+
+#### U4. Authorization is free text
+- Same as L17. A stored record also removes a flag from every run (U1).
+
+#### U5. Nothing a customer can log into
+- **Where:** results are Markdown/JSON files and a static HTML page written by the CLI
+  (evidence_pack.py, evidence_html.py); PRs and Slack are the only live surfaces; no dashboard (D-022).
+- **Fix:** a read-only hosted page per tenant (open findings, verified fixes, recommendations,
+  evidence pack download). M. Needs a founder decision, since D-022 says no dashboard.
+
+#### U6. Small operator gaps
+- Same as L18: no `tenant show`, one installation per tenant, no audited unmap or re-route.
+
+#### U7. Pre-run checks are hand-written scripts
+- **Where:** the relay check and model check in docs/demo-runbook.md section 2 are pasted Python.
+- **Fix:** `autosp doctor --live`: a signed relay ping and one small model call, no secrets printed. S.
+
+#### U8. Grouping and notifications are on for the dev tenant only
+- **Where:** config/tenant_policies.toml; A3 and A2.
+- **Fix:** decide the defaults for a new tenant (and put them in `tenant add`). S, founder decision.
+
+#### U9. Reports are written for engineers
+- **Where:** demo runbook note on softening for a non-technical buyer; the evidence pack has an
+  executive summary (Task 050) but the rest is technical.
+- **Fix:** a one-page buyer summary per assessment (what was found, fixed, recommended, what wasn't
+  checked), same honesty rules. S.
 
 ### Not limitations to remove
 - **Human merge gate** (D-011, state_machine.py): intentional, non-configurable in v1.
@@ -280,7 +352,7 @@ Impact is my judgement of how many Phase 1 ICP customers it unlocks or keeps. Ef
 | 7 | L15 security overview (SOC 2 later) | High past first partner | S (L) | None | Overview yes |
 | 8 | L3 + L9 Postgres sidecar, psycopg/SQLAlchemy capture | High for Postgres shops | M | Moderate | Yes, phase 2 |
 | 9 | L11 lockfile upgrades | Medium-high | M | Moderate | Phase 2 |
-| 10 | L14 grouping (A3, approved), backlog mode | Medium-high | M | Low | A3 yes |
+| 10 | L14 grouping (A3, done), backlog mode | Medium-high | M | Low | A3 done; B2 phase 2 |
 | 11 | L7 two more classes (CWE-78, CWE-22) | Medium | M each | Moderate | Phase 2 |
 | 12 | L10 IDOR labelling + higher audit rate | Low-medium (trust) | S | None | Yes |
 | 13 | L5 JS/TS | Very high reach | L | Moderate | After 2-3 prove out |
@@ -319,7 +391,7 @@ through a brief, approval, and its own STOP for migrations or decisions.
 ### Phase 2: medium bets (about 6-10 weeks, UNVERIFIED)
 - Postgres sidecar on an internal network, plus psycopg and SQLAlchemy SQL capture (L3, L9).
 - Lockfile upgrades for uv, poetry and pip-tools, reusing the wheelhouse fetch path (L11).
-- Root-cause grouping (A3, already approved) and backlog mode (B2) (L14).
+- Backlog mode (B2) (L14); root-cause grouping (A3) is already done.
 - Two more classes, command injection and path traversal, each with a code-owned Gate 2 rule (L7).
 - **Unlocks:** Postgres-backed Python SaaS (most of the Python ICP) and teams with real backlogs.
 
@@ -389,3 +461,91 @@ through a brief, approval, and its own STOP for migrations or decisions.
 3. Run the real-repo measurement (L4) straight after. If RED can't reproduce on real Flask/Django
    code at a useful rate, that's the problem to solve next, ahead of languages, classes or DAST.
 4. Hold JS/TS, GitLab and DAST until those numbers exist.
+
+## 7. Full ordered to-do list (2026-12-01, Recommendation, mine)
+
+Everything in this document in one order. It covers every L and U item, both halves of the
+ranking in section 3 and the phases in section 4. Each code item still needs a brief and approval,
+and a STOP for any migration or decision record. Efforts are UNVERIFIED estimates (S up to 3 days,
+M 1-2 weeks, L 3+ weeks). "Gate" marks a point where the result decides what comes next.
+
+### Stage 0: unblock (founder; almost no code)
+1. Paid model key (Anthropic) with a spend limit. (L1, L16)
+2. Counsel-reviewed scope/authorization template. (L1, L17)
+3. Counsel answer on offboarding: what autosp may keep after a partner leaves. (L1, L15)
+4. Production GitHub App owned by autosp, installable by other accounts. (L1)
+5. AWS account and region, plus approval to spend after re-checking prices. (L1, Task 036)
+6. Contacts for runbook A9 (operational questions, incident reporting). (L1)
+7. A design partner: signed agreement, repos in scope, named PR reviewers. (L1)
+8. Optional: counsel on the Semgrep public rule-pack license. (L8)
+
+### Stage 1: run without a laptop, and make each run easy (code)
+9. Deploy per Task 036: VM + RDS, TLS, secrets outside the repo, backups with a test restore,
+   firewall, metadata egress blocked, `doctor` all PASS on the host. S (needs 5). (L1, U2)
+10. Re-run every reliability baseline on the paid model (SQLi, XSS, IDOR x5, dependency, recommendation
+    review). S (needs 1). (L16)
+11. `autosp doctor --live`: relay ping and one model call, replacing the hand-written checks. S. (U7)
+12. Stored, signed authorization record; a run refuses unless one covers that repo. S-M, migration
+    STOP. (L17, U4)
+13. Hosted worker and a simple job queue: fetch by installation token into a disposable workspace,
+    no local checkout, no customer code on a laptop. M. (L13, U2)
+14. Shorter run command: tenant by name, per-repo defaults stored server side. S. (U1)
+15. Operator gaps: `tenant show`, more than one installation per tenant, audited unmap and re-route.
+    S. (L18, U6)
+16. Decide new-tenant defaults for grouping and Slack. S, founder. (U8)
+17. Put the production install link, A9 contacts and hosting URL into the runbook. S. (L1)
+
+### Stage 2: widen the Python ICP (the biggest unlock)
+18. Decision record for the dependency wheelhouse: wheels only, hash-checked, fetched through a
+    PyPI-only proxy in a step that runs no customer code; the test sandbox stays network `none`.
+    STOP. (L2, section 5)
+19. Configurable test command, pytest runner and result parser, RED prompt and baseline guard for
+    pytest, `pytest.ini` added to protected paths. S-M. (L2)
+20. Python version from `requires-python` / `.python-version`, one digest-pinned image per minor
+    version, unknown versions refused. S. (L6)
+21. Dependency wheelhouse as decided in 18. M. (L2)
+22. Repo readiness check (`autosp check-repo`): no model calls, says whether the suite runs and why
+    not. S. (U3)
+23. **Gate:** real-repo measurement on 3-5 public Flask/Django/FastAPI apps, paid model, 5 runs per
+    class, published with failures. S. (L4)
+24. Fix what 23 shows (for example RED building an app context or test client, step budget). M-L.
+    If reproduction on real code is poor, this comes before everything below. (L4)
+
+### Stage 3: trust and sellability (can run alongside Stage 2)
+25. Partner-facing limits sheet: Python only, 2 built-in rules, IDOR's weaker check,
+    recommendations are advice. S. (PROGRESS checklist)
+26. One-page security overview of existing controls (RLS, hash-chained audit, sandbox, never
+    merges, no free-tier models on customer code). S. (L15)
+27. IDOR: clear labelling and a higher false-closure audit sampling rate. S. (L10)
+28. 10-20 more autosp-owned Semgrep rules feeding recommendation mode, each with a hit and a safe
+    miss; or registry packs if 8 says yes. Coverage statement updated. S-M. (L8)
+29. One-page buyer summary per assessment. S. (U9)
+30. Read-only hosted page per tenant. M, needs a founder decision against D-022. (U5)
+
+### Stage 4: Postgres-backed SaaS and real backlogs
+31. Postgres sidecar on an internal-only network, removed with the job. M. (L3)
+32. psycopg 3 and SQLAlchemy SQL capture for the SQLi Gate 2, with known-bad tables per driver.
+    M (needs 31). (L9)
+33. Lockfile upgrades for uv, poetry and pip-tools, reusing the wheelhouse fetch. M (needs 21). (L11)
+34. Backlog burn-down mode (B2). M. (L14)
+35. Re-run retained regression tests on later assessments. M. (L18, backlog)
+36. Test large repos and monorepos; fix what breaks in workspace copying and RED's file reads.
+    S to test, unknown to fix. (L18)
+37. Two more fixable classes, command injection (CWE-78) then path traversal (CWE-22), each with a
+    code-owned Gate 2 and known-bad fixes. M each. (L7)
+
+### Stage 5: big bets (each a founder decision, only when a prospect or the numbers justify it)
+38. Try GitHub Enterprise Server, and add GHES PR links to notifications. S. (L12, L18)
+39. AWS Bedrock as a model route for customers who won't send code to a model vendor. S-M. (L16)
+40. Language-pack interface, then JS/TS for SQLi and XSS. About 5 days, then about 26-29. (L5)
+41. GitLab support, with the merge gate re-proven. L. (L12)
+42. More notification channels (WhatsApp interface is ready, not built). S-M. (L18)
+43. DAST on an authorized staging copy (D0.3), after the egress decision, the authorization table and
+    counsel. L. (D-044)
+44. autosp's own SOC 2. L, founder. (L15)
+
+### Never do (section 5)
+Auto-merge; internet access for the test sandbox; customer code on the free tier; IDOR counted
+as equal to SQLi/XSS; registry rules before the license answer, or rules without hit and safe-miss
+tests; partner jobs on a laptop once hosting exists; D0.4 before D0.3; free-tier or testapp numbers
+quoted as product quality.
