@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { AssessmentView } from '../api';
+import { eventWords } from '../plain';
 import { TONE, clock, shortHash, toneOf } from '../theme';
+import { Term } from './ui';
 
 /** The hash-chained audit log for this assessment, with the chain check the server ran. */
 export function AuditView({ view }: { view: AssessmentView }) {
@@ -40,7 +42,7 @@ export function AuditView({ view }: { view: AssessmentView }) {
                   <span className="link-dot" style={{ background: c }} />
                 </td>
                 <td className="muted tabular" title={a.at}>{clock(a.at)}</td>
-                <td className="mono">{a.kind}</td>
+                <td><Term tip={a.kind}>{eventWords(a.kind)}</Term></td>
                 <td className="muted">{f?.title ?? (a.finding_id ? a.finding_id : 'Assessment')}</td>
                 <td className="mono muted right-align" title={a.hash}>{shortHash(a.hash)}</td>
               </tr>

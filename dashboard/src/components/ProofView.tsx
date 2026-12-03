@@ -1,6 +1,7 @@
 import type { Finding } from '../api';
 import { RESULT, shortHash, variantItems } from '../theme';
 import { FindingHead, GateList, VariantBars } from './Overview';
+import { gateWords, plainDetail } from '../plain';
 import { StatusDot } from './ui';
 
 interface Props {
@@ -45,8 +46,16 @@ export function ProofPanel({ finding, focus, selected, onSelect }: Omit<Props, '
         </>
       ) : (
         <div className="card">
-          <div className="card-head"><span className="card-title">{gate?.name ?? 'Gate'} {gate?.title}</span><span className="meta-text mono">{gate?.status ?? 'not recorded'}</span></div>
-          {(gate?.details.length ? gate.details : ['no detail recorded']).map((d, i) => <p key={i} className="mono detail">{d}</p>)}
+          <div className="card-head"><span className="card-title">{gate ? gateWords(gate, finding).name : 'Check'}</span><span className="meta-text">{gate ? gateWords(gate, finding).result : 'not recorded'}</span></div>
+          {gate && <p className="secondary">{gateWords(gate, finding).checks}.</p>}
+          {(gate?.details.length ? gate.details : ['No detail recorded']).map((d, i) => <p key={i} className="detail">{plainDetail(d)}.</p>)}
+          {gate && gate.details.length > 0 && (
+            <details className="tech">
+              <summary>Technical details</summary>
+              <p className="mono">{gate.name}, {gate.title}: {gate.status}</p>
+              {gate.details.map((d, i) => <p key={i} className="mono">{d}</p>)}
+            </details>
+          )}
         </div>
       )}
       <div className="card evidence">

@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AssessmentView, Finding } from '../api';
-import { ACCENT, GATE_TONE, RESULT, TONE, shortHash, toneOf, variantItems } from '../theme';
-import { SlideToMerge } from './SlideToMerge';
-import { StatusDot } from './ui';
+import { accent, GATE_TONE, TONE, shortHash, toneOf, variantItems } from '../theme';
+import { ReviewAction } from './ReviewAction';
+import { MergedAction } from './MergedAction';
+import { SelectionPill } from './SelectionPill';
+import { explainPlain, gateWords, kindOf, riskWord, statusWords, verdict } from '../plain';
+import { StateIcon, StatusDot, Term } from './ui';
 
 export function headline(view: AssessmentView): string {
   const review = view.summary.by_outcome.review ?? 0;
@@ -29,26 +32,39 @@ export function summaryLine(view: AssessmentView): string {
   return `${total} finding${total === 1 ? '' : 's'} in this assessment${parts.length ? `: ${parts.join(', ')}` : ''}`;
 }
 
-export function FindingsList({ findings, picked, onPick, needs }: { findings: Finding[]; picked: string; onPick: (id: string) => void; needs: number }) {
+/** Findings in the order a person acts on them: the ones that need you first, the rest after. */
+export function inQueueOrder(findings: Finding[]): Finding[] {
+  return [...findings.filter((f) => f.outcome.needs_you), ...findings.filter((f) => !f.outcome.needs_you)];
+}
+
+export function FindingsList({ findings, picked, onPick, total }: { findings: Finding[]; picked: string; onPick: (id: string) => void; total: number }) {
+  const needs = findings.filter((f) => f.outcome.needs_you), done = findings.filter((f) => !f.outcome.needs_you);
+  const row = (f: Finding) => (
+    <button key={f.id} type="button" className={`row tap${f.id === picked ? ' is-on' : ''}`} aria-current={f.id === picked ? 'true' : undefined}
+      data-finding={f.id} onClick={() => onPick(f.id)}>
+      <StateIcon finding={f} />
+      <span className="row-text">
+        <span className="row-title">{f.title}</span>
+        <span className="row-sub">{statusWords(f)}</span>
+      </span>
+    </button>
+  );
   return (
-    <div className="findings panel">
+    <nav className="findings panel" aria-label="Findings">
       <div className="findings-head">
         <span>Findings</span>
-        <span className="meta-text">{needs} need you</span>
+        <span className="meta-text keys" aria-hidden="true"><kbd>j</kbd><kbd>k</kbd> to move</span>
       </div>
-      {findings.length === 0 && <p className="empty">No finding matches that search</p>}
+      {findings.length === 0 && <p className="empty">Nothing matches that search. Pick a suggestion under the search field, or press Esc to clear it.</p>}
       <div className="findings-rows">
-        {findings.map((f) => (
-          <button key={f.id} type="button" className={`row tap${f.id === picked ? ' is-on' : ''}`} aria-pressed={f.id === picked} onClick={() => onPick(f.id)}>
-            <StatusDot color={toneOf(f)} />
-            <span className="row-text">
-              <span className="row-title">{f.title}</span>
-              <span className="row-sub">{f.outcome.label}</span>
-            </span>
-          </button>
-        ))}
+        {needs.length > 0 && <p className="group-head">Needs you <span>{needs.length}</span></p>}
+        {needs.map(row)}
+        {needs.length === 0 && findings.length === total && total > 0 && <p className="group-empty">Nothing needs you. Every finding is resolved or with someone.</p>}
+        {done.length > 0 && <p className="group-head">Done <span>{done.length}</span></p>}
+        {done.map(row)}
+        <SelectionPill items=".row" active=".row.is-on" />
       </div>
-    </div>
+    </nav>
   );
 }
 
@@ -96,14 +112,13 @@ export function VariantBars({ finding, selected, onSelect }: { finding: Finding;
 
 /** Every gate and the merge step as one compact list: a status dot, the step, and its result. */
 export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key: string) => void }) {
-  const v = finding.variants;
-  const rows = finding.gates.map((g) => ({
-    key: g.key, name: g.name, title: g.title || g.key, color: GATE_TONE[g.status] ?? TONE.idle,
-    result: g.key === 'gate2' && v.ran > 0 ? `${v.ran - v.failures} of ${v.ran} ${RESULT.held.word}` : g.status
-  }));
+  const rows = finding.gates.map((g) => {
+    const w = gateWords(g, finding);
+    return { key: g.key, name: w.name, tip: `${w.checks}. Technical name: ${g.name}, ${(g.title || g.key).toLowerCase()}.`, color: GATE_TONE[g.status] ?? TONE.idle, result: w.result };
+  });
   const merge = finding.outcome.key === 'merged'
-    ? { result: `by ${finding.approvals[0]?.approver ?? 'a person'}`, color: TONE.ok }
-    : finding.outcome.key === 'review' ? { result: 'yours, on GitHub', color: ACCENT } : { result: 'nothing offered', color: TONE.idle };
+    ? { result: `done by ${finding.approvals[0]?.approver ?? 'a person'}`, color: TONE.ok }
+    : finding.outcome.key === 'review' ? { result: 'your call, on GitHub', color: accent() } : { result: 'not offered', color: TONE.idle };
   return (
     <div className="card">
       <span className="card-title">Verification</span>
@@ -111,16 +126,16 @@ export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key:
         {rows.map((r) => (
           <li key={r.key}>
             {onOpen ? (
-              <button type="button" className="step tap" onClick={() => onOpen(r.key)}>
-                <StatusDot color={r.color} /><span className="step-name">{r.name}</span><span className="step-title">{r.title}</span><span className="step-result mono">{r.result}</span>
+              <button type="button" className="step tap" onClick={() => onOpen(r.key)} title={r.tip}>
+                <StatusDot color={r.color} /><span className="step-name">{r.name}</span><span className="step-result">{r.result}</span>
               </button>
             ) : (
-              <span className="step"><StatusDot color={r.color} /><span className="step-name">{r.name}</span><span className="step-title">{r.title}</span><span className="step-result mono">{r.result}</span></span>
+              <span className="step"><StatusDot color={r.color} /><Term tip={r.tip} className="step-name">{r.name}</Term><span className="step-result">{r.result}</span></span>
             )}
           </li>
         ))}
         <li>
-          <span className="step"><StatusDot color={merge.color} /><span className="step-name">Merge</span><span className="step-title">By a person</span><span className="step-result mono">{merge.result}</span></span>
+          <span className="step"><StatusDot color={merge.color} /><Term tip="A person merges the fix on GitHub. AUTOSP never merges." className="step-name">Merge</Term><span className="step-result">{merge.result}</span></span>
         </li>
       </ul>
     </div>
@@ -130,31 +145,54 @@ export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key:
 export function FindingHead({ finding }: { finding: Finding }) {
   return (
     <div className="finding-head">
-      <p className="meta-text">{finding.class_name} · {finding.category} · {finding.severity.charAt(0).toUpperCase() + finding.severity.slice(1)} severity</p>
+      <p className="meta-text"><Term tip={`${finding.class_name} · ${finding.category}`}>{kindOf(finding).name}</Term> · {riskWord(finding.severity)}</p>
       <h2 className="title">{finding.title}</h2>
-      <p className="secondary"><span className="mono">{finding.location}</span> found by {finding.source_tool}</p>
+      <p className="secondary">{where(finding.location)} Found by {finding.source_tool}.</p>
     </div>
   );
 }
 
-export function OutcomeCard({ finding, onProof }: { finding: Finding; onProof: () => void }) {
+/** "app/db.py:15" as "In app/db.py, line 15." with the path kept in monospace. */
+function where(loc: string) {
+  const m = loc.match(/^(.*?):(\d+)$/);
+  return m ? <>In <span className="mono">{m[1]}</span>, line {m[2]}.</> : <>In <span className="mono">{loc}</span>.</>;
+}
+
+export { verdict };
+
+export function OutcomeCard({ finding, onProof, onCopied }: { finding: Finding; onProof: () => void; onCopied: (msg: string) => void }) {
   const o = finding.outcome;
   const pr = finding.pull_request;
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    if (!finding.patch_sha256) return;
+    try {
+      await navigator.clipboard.writeText(finding.patch_sha256);
+      setCopied(true); onCopied('Patch id copied');
+      clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch { onCopied('Copying was blocked by the browser'); }
+  };
   return (
     <div className="card outcome">
-      <span className="outcome-label"><StatusDot color={toneOf(finding)} />{o.label}</span>
-      {o.reason && <span className="secondary">{o.reason}</span>}
+      <span className="outcome-label is-small"><StatusDot color={toneOf(finding)} />{statusWords(finding)}</span>
+      <p className="verdict">{verdict(finding)}</p>
+      <p className="risk"><span className="risk-label">{o.key === 'merged' ? 'What it could have done' : 'If left unfixed'}</span>{kindOf(finding).risk}</p>
       {o.key === 'review' && pr ? (
-        <SlideToMerge key={finding.id} findingId={finding.id} pr={pr} />
+        <ReviewAction key={finding.id} pr={pr} title={finding.title} />
+      ) : o.key === 'merged' && pr ? (
+        <MergedAction key={finding.id} findingId={finding.id} pr={pr} title={finding.title} by={finding.approvals[0]?.approver} />
       ) : (
-        <>
-          <button type="button" className="button is-primary tap" onClick={onProof}>Open the proof</button>
-          <span className="caption">
-            {o.key === 'merged' ? `Merged after approval by ${finding.approvals[0]?.approver ?? 'a person'}` : 'Nothing is offered for merge'}
-          </span>
-        </>
+        <button type="button" className="button is-primary tap" onClick={onProof}>{o.key === 'inconclusive' ? 'See what was not tested' : 'See why this needs you'}</button>
       )}
-      <span className="caption mono">patch {shortHash(finding.patch_sha256)}</span>
+      {finding.patch_sha256 && (
+        <button type="button" className="copy-id tap" onClick={copy} aria-label={`Copy patch id ${finding.patch_sha256}`}>
+          <span className="mono">patch {shortHash(finding.patch_sha256)}</span>
+          <span className="copy-word" aria-hidden="true">{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -173,8 +211,17 @@ export function Explain({ finding }: { finding: Finding }) {
         {ASKS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={ask === k} className={`tab${ask === k ? ' is-on' : ''}`} onClick={() => setAsk(k)}>{label}</button>
         ))}
+        <SelectionPill items=".tab" active=".tab.is-on" shape="capsule" />
       </div>
-      <p className="answer" role="tabpanel" key={`${finding.id}-${ask}`}>{finding.explain[ask]}</p>
+      <div role="tabpanel" key={`${finding.id}-${ask}`}>
+        <p className="answer">{explainPlain(finding)[ask]}</p>
+        {finding.explain[ask] && (
+          <details className="tech">
+            <summary>Technical details</summary>
+            <p className="mono">{finding.explain[ask]}</p>
+          </details>
+        )}
+      </div>
     </div>
   );
 }

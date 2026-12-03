@@ -1,4 +1,4 @@
-// Types mirror src/autosp/dashboard/view.py. The API is read-only: GET only.
+// Types mirror src/autosp/dashboard/view.py. The data API is read-only: GET only.
 
 export type Tone = 'ok' | 'bad' | 'wait' | 'idle';
 export type OutcomeKey =
@@ -86,6 +86,14 @@ export class ApiError extends Error {
   }
 }
 
+export interface Session {
+  required: boolean;
+  user: { login: string } | null;
+}
+
+/** Fired when the server answers 401: the session ended while the app was open. */
+export const SIGNED_OUT_EVENT = 'autosp:signed-out';
+
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
@@ -96,6 +104,7 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   }
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) {
+    if (res.status === 401) dispatchEvent(new Event(SIGNED_OUT_EVENT));
     const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : res.statusText;
     throw new ApiError(res.status, message);
   }
@@ -110,6 +119,18 @@ interface Snapshot { taken_at: string; assessments: AssessmentSummary[]; views: 
 export const snapshot: Snapshot | undefined = (globalThis as { AUTOSP_SNAPSHOT?: Snapshot }).AUTOSP_SNAPSHOT;
 
 export const api = {
+  session: (signal?: AbortSignal): Promise<Session> => {
+    const open: Session = { required: false, user: null };
+    if (snapshot) return Promise.resolve(open);
+    return get<Session>('/api/session', signal).catch((err: unknown) => {
+      if (err instanceof ApiError && err.status === 404) return open;   // a server from before sign-in
+      throw err;
+    });
+  },
+  signOut: async () => {
+    const res = await fetch('/auth/logout', { method: 'POST' });
+    if (!res.ok) throw new ApiError(res.status, 'sign out failed');
+  },
   assessments: (signal?: AbortSignal) =>
     snapshot ? Promise.resolve(snapshot.assessments)
       : get<{ assessments: AssessmentSummary[] }>('/api/assessments', signal).then((r) => r.assessments),

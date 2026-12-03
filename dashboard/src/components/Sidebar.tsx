@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { View } from './ui';
+import { SelectionPill } from './SelectionPill';
 import { LogoMark } from './Logo';
+import { useViewer } from './SignIn';
 
 interface Props {
   view: View;
@@ -33,7 +35,7 @@ function Icon({ d }: { d: string }) {
 
 /**
  * The sidebar: a narrow rail that opens into a labelled menu on hover or keyboard focus (or stays
- * open when pinned). One indicator slides between views; labels follow the width with a short stagger.
+ * open when pinned). One pill slides between views; labels follow the width with a short stagger.
  */
 export function Sidebar({ view, onView, needsYou, project, limitations }: Props) {
   const [peek, setPeek] = useState(false);
@@ -42,7 +44,7 @@ export function Sidebar({ view, onView, needsYou, project, limitations }: Props)
   const timer = useRef(0);
   const nav = useRef<HTMLElement>(null);
   const open = peek || pinned || about;
-  const index = Math.max(0, ITEMS.findIndex((i) => i.view === view));
+  const viewer = useViewer();
 
   const hold = (next: boolean, delay: number) => {
     clearTimeout(timer.current);
@@ -87,9 +89,7 @@ export function Sidebar({ view, onView, needsYou, project, limitations }: Props)
       <span className="side-rule" aria-hidden="true" />
       <span className="side-heading" style={{ ['--i' as string]: 1 }}>Views</span>
 
-      <div className="side-list" style={{ ['--at' as string]: index }}>
-        <span className="side-active" aria-hidden="true" />
-        <span className="side-tick" aria-hidden="true" />
+      <div className="side-list">
         <ul>
         {ITEMS.map((item, i) => {
           const on = item.view === view;
@@ -109,6 +109,7 @@ export function Sidebar({ view, onView, needsYou, project, limitations }: Props)
           );
         })}
         </ul>
+        <SelectionPill items=".side-item" active=".side-item.is-on" shape="item" />
       </div>
 
       <span className="side-rule" aria-hidden="true" />
@@ -130,7 +131,12 @@ export function Sidebar({ view, onView, needsYou, project, limitations }: Props)
           <span className="side-avatar" aria-hidden="true">{project.slice(0, 1).toUpperCase()}</span>
           <span className="side-words" style={{ ['--i' as string]: 6 }}>
             <span className="side-project">{project}</span>
-            <span className="side-byline">Read-only</span>
+            {viewer ? (
+              <>
+                <span className="side-byline side-viewer">{viewer.login}</span>
+                <button type="button" className="text-button side-signout" onClick={viewer.signOut}>Sign out</button>
+              </>
+            ) : <span className="side-byline">Read-only</span>}
           </span>
         </div>
       )}

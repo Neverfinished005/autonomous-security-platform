@@ -49,5 +49,5 @@ and the hash-chained audit log with the chain check. It never writes.
 - [ ] Founder reviews the views on real assessments from the dev database.
 
 ## Open
-- No login. Before it is reachable beyond localhost it needs authentication and per-user tenants.
+- Login: added in Task 052. One dashboard process still serves one tenant.
 - CI does not build the frontend yet.

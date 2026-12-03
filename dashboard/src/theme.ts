@@ -1,19 +1,64 @@
 import type { Finding, Tone, VariantResult } from './api';
 
+/*
+ * Colours for scripts and canvases. The stylesheet holds the same palette as variables; these read the
+ * current theme (html[data-theme]) each time they are used, so a component picks up a theme change on its
+ * next render and a canvas on its next frame.
+ */
+export type ThemeName = 'dark' | 'light';
+export const themeName = (): ThemeName => (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+
+const THEME_KEY = 'autosp-theme';
+
+/** The saved choice, else dark: the light theme is opt-in, for presenting. */
+export function initialTheme(): ThemeName {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch { /* storage can be unavailable; use the default */ }
+  return 'dark';
+}
+
+/** Puts a theme on the page and remembers it for this browser. */
+export function applyTheme(t: ThemeName, remember: boolean): void {
+  document.documentElement.dataset.theme = t;
+  if (!remember) return;
+  try { localStorage.setItem(THEME_KEY, t); } catch { /* not remembered; the choice still holds for this visit */ }
+}
+
+const pick = (dark: string, light: string) => (themeName() === 'light' ? light : dark);
+
 /** The one accent: the sky blue of the autosp poster. Used for the selection, the primary action and the patch line. */
-export const ACCENT = '#4C9EF0';
+export const accent = () => pick('#4C9EF0', '#1F6FD1');
 
-/** Semantic colours, toned to sit inside the graphite ramp. They only ever mean a result. */
-export const TONE: Record<Tone, string> = { ok: '#4CC38A', bad: '#E5484D', wait: '#D9A441', idle: '#85858B' };
+/** Semantic colours, toned to sit inside each theme's ramp. They only ever mean a result. */
+export const TONE: Record<Tone, string> = {
+  get ok() { return pick('#4CC38A', '#17834F'); },
+  get bad() { return pick('#E5484D', '#C62A30'); },
+  get wait() { return pick('#D9A441', '#8F5C05'); },
+  get idle() { return pick('#85858B', '#73737B'); },
+};
 
-export const GATE_TONE: Record<string, string> = { pass: TONE.ok, fail: TONE.bad, inconclusive: TONE.wait, 'n/a': TONE.idle };
+export const GATE_TONE: Record<string, string> = {
+  get pass() { return TONE.ok; }, get fail() { return TONE.bad; }, get inconclusive() { return TONE.wait; }, get 'n/a'() { return TONE.idle; },
+};
+
+/** Neutrals for canvases: text roles, surfaces, and the light-on-dark ink at any alpha. */
+export const INK = {
+  get t1() { return pick('#EDEDED', '#17171A'); },
+  get t2() { return pick('#A1A1A6', '#45454D'); },
+  get t3() { return pick('#85858B', '#5C5C65'); },
+  get bg() { return pick('#141415', '#F3F3F1'); },
+  get raised() { return pick('#232325', '#FFFFFF'); },
+  a(alpha: number) { return pick(`rgba(237,237,237,${alpha})`, `rgba(24,24,27,${alpha})`); },
+};
 
 /** Colours for a variant result: the mark itself, and the neutral it sits on. */
 export const RESULT: Record<VariantResult, { body: string; tip: string; word: string }> = {
-  held: { body: '#4CC38A', tip: '#EDEDED', word: 'held' },
-  breached: { body: '#E5484D', tip: '#EDEDED', word: 'got through' },
-  mixed: { body: '#D9A441', tip: '#EDEDED', word: 'mixed' },
-  'not-run': { body: '#85858B', tip: '#A1A1A6', word: 'not sent' }
+  held: { get body() { return TONE.ok; }, get tip() { return INK.t1; }, word: 'held' },
+  breached: { get body() { return TONE.bad; }, get tip() { return INK.t1; }, word: 'got through' },
+  mixed: { get body() { return TONE.wait; }, get tip() { return INK.t1; }, word: 'mixed' },
+  'not-run': { get body() { return TONE.idle; }, get tip() { return INK.t2; }, word: 'not sent' },
 };
 
 export function toneOf(f: Finding): string {

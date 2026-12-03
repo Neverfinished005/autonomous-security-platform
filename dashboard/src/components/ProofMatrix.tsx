@@ -1,20 +1,19 @@
 import { useEffect, useRef } from 'react';
 import type { Finding } from '../api';
-import { ACCENT, GATE_TONE, RESULT, TONE, variantItems } from '../theme';
-import { StatusDot } from './ui';
+import { INK, accent, RESULT, themeName, variantItems } from '../theme';
 
 interface Props {
   finding: Finding;
   selected: number;
   onSelect: (index: number) => void;
   replay: number;
-  onGate: (key: string) => void;
 }
 
-const FONT = "'Inter Tight Variable', 'Inter Tight', system-ui, sans-serif";
-const MONO = "'IBM Plex Mono', ui-monospace, monospace";
-const OFF = 'rgba(237,237,237,0.05)';
-const INK = [237, 237, 237] as const;     // primary text of the graphite ramp
+const FONT = "'Inter Variable', system-ui, sans-serif";
+const MONO = "'JetBrains Mono Variable', ui-monospace, monospace";
+// the display's neutrals, per theme: unlit dots, the dial face (the page colour, slightly open) and lit ink
+const off = () => INK.a(themeName() === 'light' ? 0.09 : 0.05);
+const face = () => (themeName() === 'light' ? 'rgba(255,255,255,0.84)' : 'rgba(20,20,21,0.84)');
 
 // 5×7 dot-matrix numerals for the readout
 const DIGITS: Record<string, string[]> = {
@@ -42,7 +41,7 @@ const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5),
  * Held variants stop under the line; ones that got through break it and continue into the code.
  * The record keeps totals only, so "mixed" colours every tip the same and says so.
  */
-export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props) {
+export function ProofRing({ finding, selected, onSelect, replay }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const live = useRef({ finding, selected, onSelect });
   live.current = { finding, selected, onSelect };
@@ -75,7 +74,7 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
       const v = f.variants;
       const look = RESULT[v.result];
       const tipC = hex(look.body);
-      const lineC = hex(ACCENT);
+      const lineC = hex(accent());
       const R = Math.max(96, Math.min(W * 0.4, H * 0.42, 236)); // 0.4 of the width leaves room for the rim labels
       const K = 21;                                   // dots from centre to rim
       const p = R / (K + 0.5);                        // pitch
@@ -102,13 +101,17 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, W, H);
 
+      // the dial: a nearly solid face, so the moving backdrop never competes with the readout
+      g.fillStyle = face();
+      g.beginPath(); g.arc(cx, cy, R + p * 0.9, 0, Math.PI * 2); g.fill();
+
       // the display: every LED, off
-      g.fillStyle = OFF;
+      g.fillStyle = off();
       for (let gy = -K; gy <= K; gy++) for (let gx = -K; gx <= K; gx++) {
         if (!inside(gx, gy)) continue;
         g.beginPath(); g.arc(cx + gx * p, cy + gy * p, dot, 0, Math.PI * 2); g.fill();
       }
-      g.strokeStyle = 'rgba(237,237,237,0.08)'; g.lineWidth = 1;
+      g.strokeStyle = INK.a(0.08); g.lineWidth = 1;
       g.beginPath(); g.arc(cx, cy, R + p * 0.9, 0, Math.PI * 2); g.stroke();
 
       const lit = (gx: number, gy: number, c: readonly number[], a: number, r = dot) => {
@@ -140,7 +143,7 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
           const gy = bottom - k;
           const toward = (k + 1) / L;                   // 0 at the start of the column, 1 at the line
           const a = on ? 0.5 + 0.5 * toward : hot ? 0.35 + 0.45 * toward : 0.1 + 0.42 * toward;
-          lit(gx, gy, on ? lineC : INK, a);
+          lit(gx, gy, on ? lineC : hex(INK.t1), a);
         }
         if (v.result === 'not-run') return;
         const since = t - delay - fly;
@@ -159,7 +162,7 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         }
         if (on) { g.fillStyle = rgb(lineC, 0.9); g.fillRect(cx + gx * p - p * 0.32, cy + (bottom + 1.4) * p, p * 0.64, 1.5); }
       });
-      broken.forEach((gx) => { g.fillStyle = '#141415'; g.beginPath(); g.arc(cx + gx * p, cy + patchRow * p, dot * 1.6, 0, Math.PI * 2); g.fill(); });
+      broken.forEach((gx) => { g.fillStyle = INK.bg; g.beginPath(); g.arc(cx + gx * p, cy + patchRow * p, dot * 1.6, 0, Math.PI * 2); g.fill(); });
 
       // the readout, drawn in the same dots
       const count = v.result === 'breached' ? v.failures : v.result === 'held' ? v.ran : Math.max(0, v.ran - v.failures - v.errors);
@@ -172,16 +175,16 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         const x0 = -Math.floor(totalW / 2) + ci * (dw + gap);
         glyph?.forEach((row, ry) => [...row].forEach((bit, rx) => {
           if (bit !== '1') return;
-          for (let sy = 0; sy < scale; sy++) for (let sx = 0; sx < scale; sx++) lit(x0 + rx * scale + sx, top + ry * scale + sy, INK, 0.92);
+          for (let sy = 0; sy < scale; sy++) for (let sx = 0; sx < scale; sx++) lit(x0 + rx * scale + sx, top + ry * scale + sy, hex(INK.t1), 0.92);
         }));
       });
-      g.textAlign = 'center'; g.font = `400 13px ${FONT}`; g.fillStyle = '#a1a1a6';
+      g.textAlign = 'center'; g.font = `400 13px ${FONT}`; g.fillStyle = INK.t2;
       const caption = v.result === 'not-run' || n === 0 ? (n ? `${n} variants not sent` : 'Gate 2 did not run')
         : v.result === 'breached' ? `of ${n} got through the patch` : v.result === 'mixed' ? `of ${n} held, by totals` : `of ${n} variants held`;
       g.fillText(caption, cx, cy + (top - 1.9) * p);
 
       // quiet labels at the rim
-      g.font = `400 12px ${MONO}`; g.fillStyle = '#85858b';
+      g.font = `400 12px ${MONO}`; g.fillStyle = INK.t3;
       g.textAlign = 'left'; g.fillText(f.patch_sha256 ? 'patch' : f.upgrade ? 'new pin' : 'no patch', cx + (half + 1.4) * p, cy + patchRow * p + 3.5);
       g.textAlign = 'center'; g.fillText('code', cx, cy - (K - 1.6) * p);
 
@@ -193,9 +196,9 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
         g.font = `500 12px ${MONO}`;
         const tw = g.measureText(text).width + 26, x = Math.min(W - tw / 2 - 8, Math.max(tw / 2 + 8, cx + (cols[hv] ?? 0) * p));
         const y = cy + R + p * 2.6;
-        g.fillStyle = '#232325'; g.beginPath(); g.roundRect(x - tw / 2, y, tw, 28, 8); g.fill();
-        g.strokeStyle = 'rgba(237,237,237,0.1)'; g.lineWidth = 1; g.stroke();
-        g.fillStyle = '#ededed'; g.fillText(text, x, y + 18);
+        g.fillStyle = INK.raised; g.beginPath(); g.roundRect(x - tw / 2, y, tw, 28, 8); g.fill();
+        g.strokeStyle = INK.a(0.1); g.lineWidth = 1; g.stroke();
+        g.fillStyle = INK.t1; g.fillText(text, x, y + 18);
       }
     };
 
@@ -241,23 +244,6 @@ export function ProofRing({ finding, selected, onSelect, replay, onGate }: Props
   return (
     <div className="matrix">
       <canvas ref={canvas} className="ring" role="img" aria-label={summary} />
-      {finding.gates.length > 0 && (
-        <ol className="gate-rail" aria-label="Verification gates, in order">
-          {finding.gates.map((gate) => {
-            const tone = GATE_TONE[gate.status] ?? TONE.idle;
-            const note = gate.key === 'gate2' && v.ran > 0 ? `${v.ran - v.failures} of ${v.ran} held` : gate.status;
-            return (
-              <li key={gate.key} className={gate.key === 'gate2' ? 'is-shown' : undefined}>
-                <button type="button" className="tap" onClick={() => onGate(gate.key)} aria-label={`${gate.name}, ${gate.title}: ${note}. Open in the proof`}>
-                  <StatusDot color={tone} />
-                  <span className="rail-name">{gate.name}</span>
-                  <span className="rail-note mono">{note}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
     </div>
   );
 }

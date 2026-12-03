@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Finding, Gate } from '../api';
 import { prefersReducedMotion } from '../merge';
-import { ACCENT, GATE_TONE, RESULT, TONE, toneOf, variantItems } from '../theme';
+import { INK, accent, GATE_TONE, RESULT, TONE, toneOf, variantItems } from '../theme';
+import { gateWords, kindOf, plainDetail, statusWords } from '../plain';
 import { StatusDot } from './ui';
 
 /*
@@ -198,7 +199,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
         const q = point(inOut(clamp01(raw)) - k * 0.016);
         el.style.left = `${q.x}%`;
         el.style.top = `${q.y}%`;
-        el.style.background = k === 0 ? '#ededed' : p.tone;
+        el.style.background = k === 0 ? INK.t1 : p.tone;
         el.style.opacity = raw < 1 + k * 0.035 && raw > 0 ? String(((TRAIL - k) / TRAIL) * fadeOut) : '0';
       });
       if (raw >= 1 && !p.fired) { p.fired = true; if (p.end !== 'fade') setMark({ kind: p.end, id: p.id, i: L.shownIndex }); }
@@ -260,7 +261,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
     if (still.current) { if (finding.variants.result === 'held') setMark({ kind: 'absorb', id }); if (finding.variants.result === 'breached') setMark({ kind: 'hit', id }); return; }
     const r = finding.variants.result;
     const segs = r === 'breached' ? [{ el: leaf, reverse: true }, { el: gate, reverse: true }] : [{ el: leaf, reverse: true }];
-    A.current.pulse = { t0: performance.now() + 140, ms: r === 'breached' ? 1250 : 780, segs, end: r === 'held' ? 'absorb' : r === 'breached' ? 'hit' : 'fade', tone: ACCENT, id, fired: false };
+    A.current.pulse = { t0: performance.now() + 140, ms: r === 'breached' ? 1250 : 780, segs, end: r === 'held' ? 'absorb' : r === 'breached' ? 'hit' : 'fade', tone: accent(), id, fired: false };
     kick();
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -322,12 +323,12 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
   return (
     <section ref={stage} className={`stage proof graph${hover ? ' is-skim' : ''}`} aria-label="Proof" key={finding.id}>
       <div className="stage-title">
-        <p className="muted small">Proof · {finding.class_name}</p>
+        <p className="muted small">Proof · {kindOf(finding).name}</p>
         <h1>{finding.title}</h1>
         <nav className="crumbs small" aria-label="Where you are in the proof">
           <span className="mono">{finding.location}</span>
           <span className="crumb-sep" aria-hidden="true" />
-          <span key={`g-${shown}`} className="crumb">{focusedGate ? `${focusedGate.name} · ${focusedGate.title}` : 'No gates recorded'}</span>
+          <span key={`g-${shown}`} className="crumb">{focusedGate ? `${focusedGate.name} · ${gateWords(focusedGate, finding).name}` : 'No checks recorded'}</span>
           {isVariants && n > 0 && (
             <>
               <span className="crumb-sep" aria-hidden="true" />
@@ -341,12 +342,12 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
         {gates.map((g, i) => (
           <path key={g.key} ref={(el) => { gatePaths.current[i] = el; }} className={edgeCls('gate', i, g.key === focus)}
             vectorEffect="non-scaling-stroke" fill="none"
-            stroke={g.key === focus ? ACCENT : 'rgba(237,237,237,0.22)'} strokeWidth={g.key === focus ? 1.5 : 1} />
+            stroke={g.key === focus ? accent() : INK.a(0.22)} strokeWidth={g.key === focus ? 1.5 : 1} />
         ))}
         {leaves.map((l, i) => (
           <path key={`${shown}-${i}`} ref={(el) => { leafPaths.current[i] = el; }} className={edgeCls('leaf', i, l.on)}
             vectorEffect="non-scaling-stroke" fill="none"
-            stroke={l.on ? ACCENT : 'rgba(237,237,237,0.24)'} strokeWidth={l.on ? 1.5 : 1} />
+            stroke={l.on ? accent() : INK.a(0.24)} strokeWidth={l.on ? 1.5 : 1} />
         ))}
       </svg>
 
@@ -359,13 +360,13 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
       <div className={`orb-big${mark?.kind === 'hit' ? ' is-hit' : ''}`} key={mark?.kind === 'hit' ? `hit-${mark.id}` : 'orb'} aria-hidden="true" style={{ ['--tone' as string]: look.body }}>
         <span className="code-node"><StatusDot color={c} /><span className="mono">{'</>'}</span></span>
       </div>
-      <p className="orb-label"><span className="mono">{finding.location}</span><span className="muted small">{finding.outcome.label}</span></p>
+      <p className="orb-label"><span className="mono">{finding.location}</span><span className="muted small">{statusWords(finding)}</span></p>
 
       {gates.length === 0 && <p className="empty-tree muted">No verification record is stored for this job, so there are no gates to show.</p>}
 
       {gates.map((g, i) => {
         const tone = gateTone(g), on = g.key === focus, dim = onPath('gate', i) === false;
-        const count = g.key === 'gate2' && finding.variants.ran > 0 ? `${finding.variants.ran - finding.variants.failures} of ${finding.variants.ran} ${RESULT.held.word}` : g.status;
+        const words = gateWords(g, finding), count = words.result;
         return (
           <button key={g.key} ref={(el) => { gateBtns.current[i] = el; }} type="button"
             className={`gate-node tap${on ? ' is-on' : ''}${dim ? ' is-dim' : ''}`} aria-pressed={on}
@@ -380,7 +381,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
               </>
             )}
             <span className="gate-name"><StatusDot color={tone} />{g.name}</span>
-            <span className="gate-sub muted small">{g.title}</span>
+            <span className="gate-sub muted small">{words.name}</span>
             <span className="gate-count small">{count}</span>
           </button>
         );
@@ -397,7 +398,7 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
               onClick={() => pickLeaf(i)} onKeyDown={(e) => leafKey(e, i)}
               onPointerEnter={() => enter({ kind: 'leaf', i })} onPointerLeave={leave}>
               <span className={`leaf-dot${firing ? ' is-firing' : ''}`} key={firing ? `f-${mark?.id}` : 'd'}
-                style={{ background: isVariants && finding.variants.result !== 'not-run' ? look.body : 'transparent', borderColor: isVariants && finding.variants.result !== 'not-run' ? look.body : 'rgba(237,237,237,0.3)', ['--tone' as string]: look.body }} />
+                style={{ background: isVariants && finding.variants.result !== 'not-run' ? look.body : 'transparent', borderColor: isVariants && finding.variants.result !== 'not-run' ? look.body : INK.a(0.3), ['--tone' as string]: look.body }} />
               <span className="mono">{l.text}</span>
             </button>
           );
@@ -428,9 +429,9 @@ export function ProofTree({ finding, focus, onFocus, selected, onSelect }: Props
             )}
             {cardGate && (
               <>
-                <span className="gate-name small"><span className="sq" style={{ background: gateTone(cardGate) }} />{cardGate.name} · {cardGate.status}</span>
-                <span className="small">{cardGate.title}</span>
-                <span className="muted small">{cardGate.details.length ? `${cardGate.details.length} recorded line${cardGate.details.length === 1 ? '' : 's'}` : 'No detail recorded'}{cardGate.key === focus ? '' : ' · click to open'}</span>
+                <span className="gate-name small"><span className="sq" style={{ background: gateTone(cardGate) }} />{gateWords(cardGate, finding).name} · {gateWords(cardGate, finding).result}</span>
+                <span className="small">{gateWords(cardGate, finding).checks}</span>
+                <span className="muted small">{cardGate.details.length ? plainDetail(cardGate.details[0]!) : 'No detail recorded'}{cardGate.key === focus ? '' : ' · click to open'}</span>
               </>
             )}
           </div>

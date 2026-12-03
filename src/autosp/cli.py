@@ -23,6 +23,7 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from autosp import (
     backfill,
@@ -44,6 +45,8 @@ from autosp.agents.model_client import ModelClient
 from autosp.cost import load_prices
 from autosp.cost_report import build_report as build_cost_report
 from autosp.cost_report import write_report as write_cost_report
+from autosp.dashboard.auth import AuthConfigError
+from autosp.dashboard.auth import config_from_env as dashboard_auth_config
 from autosp.dashboard.server import make_server as dashboard_server
 from autosp.db import append_audit, tenant_session
 from autosp.export import export_assessment
@@ -322,13 +325,27 @@ def _serve(args: argparse.Namespace, dsn: str, stop: threading.Event | None = No
 
 
 def _dashboard(args: argparse.Namespace, dsn: str, stop: threading.Event | None = None) -> int:
-    server = dashboard_server(dsn, args.tenant, args.host, args.port)
+    local = ("127.0.0.1", "::1", "localhost")
+    try:
+        shown = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+        login = dashboard_auth_config(os.environ, f"http://{shown}:{args.port}")
+    except AuthConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    server = dashboard_server(dsn, args.tenant, args.host, args.port, auth_config=login)
     host, port = str(server.server_address[0]), int(server.server_address[1])
-    if host not in ("127.0.0.1", "::1", "localhost"):
+    if login is None and host not in local:
         print(
             "warning: the dashboard has no login; anyone who can reach it can read it",
             file=sys.stderr,
         )
+    if login is not None:
+        print(f"GitHub sign-in on; callback URL: {login.callback_url}", flush=True)
+        if not login.secure and urlsplit(login.public_url).hostname not in local:
+            print(
+                "warning: sign-in over plain http can be intercepted; put TLS in front of it",
+                file=sys.stderr,
+            )
     print(f"dashboard on http://{host}:{port}/ (read-only, Ctrl+C to stop)", flush=True)
     stop = stop or threading.Event()
     on_main = threading.current_thread() is threading.main_thread()
