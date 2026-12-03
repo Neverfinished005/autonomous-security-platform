@@ -73,10 +73,23 @@ export function TabBar({ view, onView, needsYou }: { view: View; onView: (v: Vie
 
 export function LimitStrip({ limitations }: { limitations: string[] }) {
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // Open, it covers the screen behind it, so a tap anywhere else or Escape closes it.
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
   const first = limitations[0];
   if (!first) return null;
   return (
-    <div className={`m-limit${open ? ' is-open' : ''}`}>
+    <div ref={box} className={`m-limit${open ? ' is-open' : ''}`}>
       <button type="button" className="m-limit-button" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
           <path d="M12 8v.01 M11 12h1v4h1 M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />

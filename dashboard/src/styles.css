@@ -500,6 +500,9 @@ a.merge-close { display: inline-flex; align-items: center; text-decoration: none
 .is-tablet .right .centre, .is-phone .centre { position: relative; inset: auto; height: auto; margin: 4px 0; }
 .is-tablet .right .ring { height: min(360px, calc(100vw - 460px)); min-height: 260px; }
 .is-tablet .right .centre-caption, .is-phone .centre-caption { margin: 4px 0 0; }
+/* The replay links are one line of text; give a thumb a taller target without changing how they look. */
+.is-phone :is(.centre-caption .text-button, .replay-merge) { position: relative; }
+.is-phone :is(.centre-caption .text-button, .replay-merge)::after { content: ''; position: absolute; inset: -12px -8px; }
 
 /* ---------- phone: list first, a screen per finding, the views in a tab bar ---------- */
 .page.is-phone { height: auto; min-height: 100dvh; overflow: visible; --dock-h: 120px; }

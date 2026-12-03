@@ -1,0 +1,25 @@
+# Task 053: check the dashboard in the light theme and on a phone
+
+Status: FIXED IN THE BROWSER, NOT YET VERIFIED (2026-12-03). `bash scripts/verify.sh` not run.
+
+## Goal
+The two layouts Tasks 051 and 052 left unchecked work as the desktop dark theme does.
+
+## Plan
+1. Walk the views in the light theme at 1366x820.
+2. Walk the views at 375x812 (emulated in a browser, not a real phone).
+3. Fix what is broken.
+4. Rebuild and re-check.
+5. `bash scripts/verify.sh`.
+
+## Acceptance criteria
+- [x] Light theme, desktop: overview, proof, audit log, search panel and "What this covers" are
+      readable.
+- [x] Phone: no sideways scroll on the five sample findings.
+- [x] Phone: the label beside the dial ("patch", "no patch", "new pin") is not cut off.
+- [x] Phone: the opened limitation note closes on a tap elsewhere or Escape.
+- [x] Phone: the replay links have a touch target at least 40px tall (44px).
+- [ ] `bash scripts/verify.sh` passes.
+
+## Not covered
+- A real phone. Print summary in either theme. The sign-in screen on a phone.

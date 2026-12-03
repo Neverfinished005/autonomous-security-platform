@@ -1,7 +1,8 @@
 # Task 052: GitHub sign-in for the dashboard
 
-Status: BUILT, NOT YET VERIFIED (2026-12-03). Real GitHub sign-in and sign-out work (below).
-`bash scripts/verify.sh` has not passed: the build machine has no Docker.
+Status: DONE (2026-12-03), merged in pull request #1. Real GitHub sign-in and sign-out work (below).
+`bash scripts/verify.sh` passed with the tests run one at a time (`CI=true`) and CI was green. With 8
+parallel workers on that PC, 9 Docker tests failed; all 9 passed when re-run one at a time.
 
 ## Goal
 Only people who can access a repository where the tenant's AUTOSP GitHub App is installed may
@@ -36,7 +37,7 @@ to one repository shows the whole tenant: the dashboard has no per-repository fi
       unmapped.
 - [x] No GitHub token is stored after the sign-in request or written to any output.
 - [x] With sign-in off, the dashboard behaves as in Task 051.
-- [ ] `bash scripts/verify.sh` passes on a machine with Docker.
+- [x] `bash scripts/verify.sh` passes on a machine with Docker.
 - [x] A real sign-in with a GitHub App installation: 2026-12-03, `yug0973`, app
       `autosp-dev-jaymin`, installation 171107036 mapped to the sample tenant. Data answered 200
       signed in and 401 after sign out.

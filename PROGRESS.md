@@ -3,9 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
-- Task 052 (2026-12-02), built, not yet verified: GitHub sign-in for the dashboard (D-046). Auth,
-  server and database tests pass; real sign-in and sign-out worked on 2026-12-03; verify.sh not run
-  with Docker. The App had to be public for a non-owner to sign in. See tasks/052.
+- Task 053 (2026-12-03), not yet verified with verify.sh: light theme and phone layout checked in a
+  browser. Fixed on phones: cut-off label beside the dial, limitation note that stayed open, small
+  replay targets. See tasks/053.
+- Task 052 (2026-12-03), done and merged (pull request #1): GitHub sign-in for the dashboard (D-046).
+  verify.sh passed with tests run one at a time; CI green. The App had to be public for a non-owner
+  to sign in. See tasks/052.
 - Task 051 (2026-11-30): read-only web dashboard, `python -m autosp dashboard --tenant <uuid>`,
   app in `dashboard/`. Built from the 2026-11-29 zip; verify.sh not yet run with Docker. See
   tasks/051 for what it shows, what it refuses to claim, and what is still open (no login).

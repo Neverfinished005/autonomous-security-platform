@@ -75,7 +75,10 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
       const look = RESULT[v.result];
       const tipC = hex(look.body);
       const lineC = hex(accent());
-      const R = Math.max(96, Math.min(W * 0.4, H * 0.42, 236)); // 0.4 of the width leaves room for the rim labels
+      // The label right of the dial must stay on the canvas, so on a narrow screen it limits the radius.
+      const rim = f.patch_sha256 ? 'patch' : f.upgrade ? 'new pin' : 'no patch';
+      g.font = `400 12px ${MONO}`;
+      const R = Math.min(Math.max(96, Math.min(W * 0.4, H * 0.42, 236)), W / 2 - g.measureText(rim).width - 4);
       const K = 21;                                   // dots from centre to rim
       const p = R / (K + 0.5);                        // pitch
       const dot = Math.max(1.1, p * 0.26);
@@ -185,7 +188,7 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
 
       // quiet labels at the rim
       g.font = `400 12px ${MONO}`; g.fillStyle = INK.t3;
-      g.textAlign = 'left'; g.fillText(f.patch_sha256 ? 'patch' : f.upgrade ? 'new pin' : 'no patch', cx + (half + 1.4) * p, cy + patchRow * p + 3.5);
+      g.textAlign = 'left'; g.fillText(rim, cx +(half + 1.4) * p, cy + patchRow * p + 3.5);
       g.textAlign = 'center'; g.fillText('code', cx, cy - (K - 1.6) * p);
 
       // hover: the payload, under the display
