@@ -184,3 +184,11 @@ D-040a, D-041, D-042, D-045.
   - RED is told once at finish when its test defines PAYLOAD without using it (same step budget,
     like the Task 037 deferral).
   - Found in the Task 038 baseline (SQLi run 1: 18/18 "passed" with an unused PAYLOAD).
+- **D-046 Dashboard access follows GitHub App installation access (DECIDED 2026-12-02, founder;
+  Task 052).** Sign-in uses the GitHub App's own web flow. A user may read a tenant's dashboard when
+  their user token lists an installation mapped to that tenant.
+  - Chosen over an allow-list of usernames: a client's people get access without autosp keeping a
+    user table, and it follows GitHub's permissions.
+  - Cost, accepted for now: access to one repository in the installation shows all of the tenant's
+    findings, and access removed on GitHub lasts until the session ends (at most one hour).
+  - No token is stored, no new dependency, no migration.

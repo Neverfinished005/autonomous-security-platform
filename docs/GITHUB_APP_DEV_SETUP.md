@@ -66,3 +66,17 @@ python -m autosp serve            # binds 127.0.0.1:8080, Ctrl+C for a clean shu
 ```
 It needs `AUTOSP_DATABASE_URL`, `AUTOSP_GITHUB_WEBHOOK_SECRET` and `AUTOSP_GITHUB_BOT_LOGIN`. It logs
 only delivery id, event and outcome, never secrets or payloads.
+
+## 6. Dashboard sign-in (optional, Task 052)
+
+1. In the App's settings, under **Callback URL**, add `http://127.0.0.1:8787/auth/callback`
+   (or your `AUTOSP_DASHBOARD_URL` plus `/auth/callback`).
+2. Copy the **Client ID** (not the App ID), then **Generate a new client secret**.
+3. Put them in `.env` yourself: `AUTOSP_GITHUB_CLIENT_ID`, `AUTOSP_GITHUB_CLIENT_SECRET`, and
+   `AUTOSP_DASHBOARD_URL` if people open the dashboard at another address. Never commit the secret.
+4. Map the installation to the tenant if it is not mapped yet:
+   `python -m autosp tenant map-installation --tenant <uuid> --installation <id>`.
+5. Restart `python -m autosp dashboard --tenant <uuid>`; it prints the callback URL it expects.
+
+Anyone with read, write or admin access to any repository in a mapped installation can then read
+that tenant's whole dashboard. Over a network, put the dashboard behind HTTPS.
