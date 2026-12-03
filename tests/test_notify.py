@@ -186,6 +186,9 @@ class _Redirecting(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         type(self).hits += 1
+        # Read the body first: on Windows, closing with unread data resets the connection and the
+        # client fails with WinError 10053 before it sees the 302.
+        self.rfile.read(int(self.headers["Content-Length"]))
         self.send_response(302)
         self.send_header("Location", "/elsewhere")
         self.end_headers()
