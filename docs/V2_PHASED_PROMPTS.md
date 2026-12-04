@@ -3,6 +3,18 @@
 Read `docs/BLUEPRINT_V2.md` first. This file gives the order of work and the exact instruction for each phase.
 Do NOT start a phase until the founder sends "Start Phase X" in chat. A phase file in the repo is not permission.
 
+## Where things stand (2026-12-04)
+
+- Done: D0.1 built-in scanning, D0.2 recommendation mode (frozen again after); Phase A (A1-A5,
+  complete 2026-11-05); B1 compliance export (built, awaiting founder approval).
+- Built by the team, **not yet verified with Docker**: Task 051 read-only web dashboard
+  (`dashboard/`, `python -m autosp dashboard`) and Task 052 GitHub sign-in for it (D-046). Merged to
+  main via PR #1. Open: `verify.sh` with Docker, CI doesn't build the frontend, and whether the
+  GitHub App is public or private (`config/github_app.json` says private; sign-in needed public).
+- Next, in order: "Finish the dashboard" below, then Phase P (partner readiness and the Python
+  widening), which comes from section 7 of docs/product-gaps-and-roadmap.md. Phases B2+, C, D and E
+  wait until Phase P's real-repo measurement (P5) is in.
+
 ## Standing rules for every phase
 
 1. For each feature: write a brief in `tasks/NNN-*.md`, STOP, and wait for approval. Build only after approval.
@@ -13,6 +25,40 @@ Do NOT start a phase until the founder sends "Start Phase X" in chat. A phase fi
 6. After each feature: update PROGRESS, the decisions index, the architecture doc and `docs/ROADMAP.md`.
 7. Flag any scope change, conflict with an existing decision, or need for a new external account before acting.
 8. At the end of each phase: a short phase report (what's done, what's deferred, reliability results, open questions).
+9. Only one session works on autosp at a time. If another session or teammate is pushing or running tests on the same machine, stop and tell the founder.
+10. Start Docker Desktop before `verify.sh`; a run with Docker down fails by design. Pull first (`git pull --ff-only`): teammates push to the same main.
+11. Dashboard changes also need `npm install && npm run build` in `dashboard/` to pass, until CI builds it.
+
+---
+
+## Finish the dashboard (Tasks 051 and 052)
+
+Trigger: founder says "Finish the dashboard".
+
+```
+Read AGENTS.md, PROGRESS.md, tasks/051-web-dashboard.md and tasks/052-dashboard-github-signin.md. Standing rules in docs/V2_PHASED_PROMPTS.md apply.
+1. With Docker running, run bash scripts/verify.sh and paste the real output. Fix any failure at its root cause; tick the open acceptance criteria only on real output.
+2. Brief (tasks/NNN-*.md, then STOP): add the dashboard's npm build and tsc to CI and verify.sh, without slowing the Python suite.
+3. List for me the decision on the GitHub App being public vs private (config/github_app.json says private; sign-in from another account needed public), with the risks of each. Don't change it.
+4. Run the dashboard on the dev database's real assessments and give me the URL and anything it shows wrongly, for my review.
+```
+
+## Phase P: Partner readiness and the Python widening
+
+From section 7 of docs/product-gaps-and-roadmap.md (stages 1-3). Trigger: founder says "Start Phase P"
+or "Start P<n>". Founder items (paid key, counsel template, production App, AWS, partner) run alongside;
+P1-P5 don't need them. P6 needs the AWS account and the key.
+
+```
+Start Phase P<n> from docs/V2_PHASED_PROMPTS.md. Read AGENTS.md, PROGRESS.md and section 7 of docs/product-gaps-and-roadmap.md first. Standing rules apply. One brief at a time; STOP for my approval before building.
+```
+
+- **P1 (steps 19-20, L2 + L6): test runner.** Configurable test command per tenant/repo; pytest runner and result parser beside unittest (testing.py, unittest_output.py and every user of DEFAULT_TEST_COMMAND: agents/red.py, verifier/trigate.py, retention.py); RED prompt and baseline guard for pytest; `pytest.ini` protected in policy.py; Python version from `requires-python` / `.python-version`, one digest-pinned image per minor version, unknown versions refused. No third-party installs in P1; the sandbox stays network `none`.
+- **P2 (step 18, then 21): dependencies.** Decision record first, no code: wheels only, hash-checked, fetched through a PyPI-only proxy in a step that runs no customer code; the test sandbox gets the wheelhouse read-only and keeps network `none`. Build only after I approve the decision and the brief.
+- **P3 (step 22, U3): `autosp check-repo`.** Runs the unpatched suite in the sandbox, no model calls, says pass or exactly why not.
+- **P4 (steps 11, 14, 15, 25-27): ease of use and trust.** `doctor --live` (signed relay ping + one model call), tenant by name and per-repo defaults, `tenant show` and installation unmap/re-route, the partner limits sheet, a one-page security overview, IDOR labelling and higher audit sampling.
+- **P5 (steps 23-24, L4): real-repo measurement. Gate.** 3-5 public Flask/Django/FastAPI apps, paid model, 5 runs per class, published with failures. If reproduction on real code is poor, fixing that comes before anything else.
+- **P6 (steps 9-10, 12-13): hosting.** Deploy per Task 036, re-run the baselines on the paid model, a stored authorization record (migration STOP), the hosted worker so no customer code is on a laptop. The dashboard (051/052) moves to the host behind TLS.
 
 ---
 
@@ -75,7 +121,9 @@ For B3: tell me before building what test workspaces you need.
 
 ## Phase C: Coverage
 
-Trigger: founder says "Start Phase C". C3 has its own trigger (see below).
+Trigger: founder says "Start Phase C", after Phase P's P5 measurement. C3 has its own trigger (see below).
+Then, per section 7 of the gaps doc: Postgres test sidecar and psycopg/SQLAlchemy SQL capture, and
+lockfile upgrades (reusing P2's wheelhouse) come before more classes.
 
 ```
 Start Phase C1 and C2 from docs/BLUEPRINT_V2.md. Standing rules apply.

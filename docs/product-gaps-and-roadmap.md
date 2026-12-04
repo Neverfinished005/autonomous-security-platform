@@ -312,6 +312,10 @@ and hard to trust, and they cap how many partners one operator can serve.
   (evidence_pack.py, evidence_html.py); PRs and Slack are the only live surfaces; no dashboard (D-022).
 - **Fix:** a read-only hosted page per tenant (open findings, verified fixes, recommendations,
   evidence pack download). M. Needs a founder decision, since D-022 says no dashboard.
+- **Update 2026-12-04:** the team built it: Task 051 read-only dashboard (`dashboard/`,
+  `python -m autosp dashboard`) and Task 052 GitHub sign-in (D-046). Not yet verified with Docker;
+  CI doesn't build the frontend; local only until hosting (P6). What's left is "Finish the
+  dashboard" in docs/V2_PHASED_PROMPTS.md.
 
 #### U6. Small operator gaps
 - Same as L18: no `tenant show`, one installation per tenant, no audited unmap or re-route.
@@ -520,7 +524,8 @@ M 1-2 weeks, L 3+ weeks). "Gate" marks a point where the result decides what com
 28. 10-20 more autosp-owned Semgrep rules feeding recommendation mode, each with a hit and a safe
     miss; or registry packs if 8 says yes. Coverage statement updated. S-M. (L8)
 29. One-page buyer summary per assessment. S. (U9)
-30. Read-only hosted page per tenant. M, needs a founder decision against D-022. (U5)
+30. Read-only page per tenant: built by the team (Tasks 051, 052). Left: verify with Docker, build
+    it in CI, decide public vs private GitHub App, host it behind TLS with step 13. (U5)
 
 ### Stage 4: Postgres-backed SaaS and real backlogs
 31. Postgres sidecar on an internal-only network, removed with the job. M. (L3)
