@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { Finding } from '../api';
 import { INK, accent, RESULT, themeName, variantItems } from '../theme';
 
@@ -40,15 +40,22 @@ const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5),
  * marks). Each column rises from below to the patch line; its height is the payload's real length.
  * Held variants stop under the line; ones that got through break it and continue into the code.
  * The record keeps totals only, so "mixed" colours every tip the same and says so.
+ *
+ * The patch line is elastic: a held variant dents it and it springs back; one that got through tears it,
+ * and the tear stays open with its edges lifted. The dial takes keyboard focus (arrows step through the
+ * variants, Enter replays the selected one) and draws only while something moves, then stops.
  */
 export function ProofRing({ finding, selected, onSelect, replay }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const live = useRef({ finding, selected, onSelect });
   live.current = { finding, selected, onSelect };
-  const run = useRef({ key: '', start: 0, hover: -1 });
-  const redraw = useRef<() => void>(() => undefined);
+  const run = useRef({ key: '', start: 0, hover: -1, poke: { col: -1, at: 0 } });
+  const wake = useRef<() => void>(() => undefined);
+  const hint = useId();
 
   useEffect(() => { run.current.key = ''; }, [finding.id, replay]);
+  // the loop sleeps once the dial is still; anything that changes the picture wakes it
+  useEffect(() => { wake.current(); }, [finding, selected, replay]);
 
   useEffect(() => {
     const el = canvas.current;
@@ -58,10 +65,11 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
     let W = 0, H = 0, dpr = 1, time = 0, last = 0, raf = 0;
     let geo: null | { cx: number; cy: number; p: number; R: number; cols: number[] } = null;
 
-    const draw = () => {
+    /** Draws one frame; returns true while anything is still moving. */
+    const draw = (): boolean => {
       const { finding: f, selected: sel } = live.current;
       const rect = el.getBoundingClientRect();
-      if (rect.width < 2 || rect.height < 2) return;
+      if (rect.width < 2 || rect.height < 2) return false;
       dpr = Math.min(2, devicePixelRatio || 1);
       if (rect.width !== W || rect.height !== H) {
         W = rect.width; H = rect.height;
@@ -117,20 +125,45 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
       g.strokeStyle = INK.a(0.08); g.lineWidth = 1;
       g.beginPath(); g.arc(cx, cy, R + p * 0.9, 0, Math.PI * 2); g.stroke();
 
-      const lit = (gx: number, gy: number, c: readonly number[], a: number, r = dot) => {
+      const lit = (gx: number, gy: number, c: readonly number[], a: number, r = dot, dy = 0) => {
         if (!inside(gx, gy) || a <= 0.01) return;
-        g.fillStyle = rgb(c, a); g.beginPath(); g.arc(cx + gx * p, cy + gy * p, r, 0, Math.PI * 2); g.fill();
+        g.fillStyle = rgb(c, a); g.beginPath(); g.arc(cx + gx * p, cy + gy * p + dy, r, 0, Math.PI * 2); g.fill();
       };
 
-      // the patch line: the signature, in the accent
+      // where each variant meets the line: held ones strike it, ones that got through tear it
+      const since = (i: number) => t - (0.45 + i * 0.07) - 0.55;
+      const hits: { gx: number; s: number }[] = [];
+      const torn = new Map<number, number>();
+      if (v.result !== 'not-run') cols.forEach((gx, i) => {
+        const s = since(i);
+        if (s < 0) return;
+        if (v.result === 'breached') torn.set(gx, s); else hits.push({ gx, s });
+      });
+      const poke = run.current.poke, poked = poke.col >= 0 && poke.col < n ? time - poke.at : Infinity;
+      if (poked < 1.8) hits.push({ gx: cols[poke.col] ?? 0, s: poked });
+
+      // the patch line: the signature, in the accent. Elastic: each strike dents it and it rings out.
       const lineIn = outCubic((t - 0.05) / 0.7);
       const half = Math.floor(Math.sqrt(K * K - patchRow * patchRow));
-      const broken = new Set<number>();
       for (let gx = -half; gx <= half; gx++) {
         const reach = Math.abs(gx) / half;
-        if (reach > lineIn) continue;
-        lit(gx, patchRow, lineC, 0.55);
+        if (reach > lineIn || torn.has(gx)) continue;
+        let dy = 0, struck = 0;
+        if (!reduce) for (const h of hits) {
+          const d = gx - h.gx, near = Math.exp(-(d * d) / 5), ring = Math.exp(-h.s * 3.2);
+          dy += p * 1.1 * ring * Math.cos(h.s * 15) * near;
+          struck = Math.max(struck, ring * near);
+        }
+        if (torn.has(gx - 1) || torn.has(gx + 1)) dy -= p * 0.35;  // the lifted edges of a tear
+        lit(gx, patchRow, lineC, 0.55 + 0.35 * struck, dot, dy);
       }
+      // pieces of a tear drift up into the code and fade
+      if (!reduce) torn.forEach((s, gx) => {
+        if (s >= 1.4) return;
+        const fade = 1 - s / 1.4;
+        lit(gx - 1, patchRow - 1, lineC, 0.6 * fade, dot * 0.9, -s * 1.6 * p);
+        lit(gx + 1, patchRow - 1, lineC, 0.5 * fade, dot * 0.9, -s * 1.1 * p);
+      });
 
       // the columns: each variant travels up to the line
       let arrived = 0;
@@ -149,23 +182,26 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
           lit(gx, gy, on ? lineC : hex(INK.t1), a);
         }
         if (v.result === 'not-run') return;
-        const since = t - delay - fly;
-        if (since >= 0) {
+        const s = t - delay - fly;
+        if (s >= 0) {
           if (v.result === 'breached') {
-            broken.add(gx);
-            const up = Math.min(6, Math.floor(since * 14));
+            const up = Math.min(6, Math.floor(s * 14));
             for (let k = 0; k <= up; k++) lit(gx, patchRow - k, tipC, 0.95 - k * 0.12);
           } else {
             lit(gx, patchRow + 1, on ? lineC : tipC, 0.95, dot * 1.1);
-            if (since < 0.7 && !reduce) {                  // the line takes the hit
-              const fade = 1 - since / 0.7;
-              for (let d = -1; d <= 1; d++) lit(gx + d, patchRow, lineC, (0.9 - Math.abs(d) * 0.3) * fade);
-            }
           }
         }
         if (on) { g.fillStyle = rgb(lineC, 0.9); g.fillRect(cx + gx * p - p * 0.32, cy + (bottom + 1.4) * p, p * 0.64, 1.5); }
       });
-      broken.forEach((gx) => { g.fillStyle = INK.bg; g.beginPath(); g.arc(cx + gx * p, cy + patchRow * p, dot * 1.6, 0, Math.PI * 2); g.fill(); });
+      torn.forEach((_s, gx) => { g.fillStyle = INK.bg; g.beginPath(); g.arc(cx + gx * p, cy + patchRow * p, dot * 1.6, 0, Math.PI * 2); g.fill(); });
+
+      // keyboard focus: a frame around the selected column (only for keyboard focus, not a mouse click)
+      const pickedCol = sel >= 0 && sel < n ? sel : -1;
+      if (pickedCol >= 0 && el.matches(':focus-visible')) {
+        const fx = cx + (cols[pickedCol] ?? 0) * p, L = colLen[pickedCol] ?? 3;
+        g.strokeStyle = rgb(lineC, 0.95); g.lineWidth = 2;
+        g.beginPath(); g.roundRect(fx - p * 0.9, cy + (patchRow + 0.5) * p, p * 1.8, (L + 1.5) * p, 6); g.stroke();
+      }
 
       // the readout, drawn in the same dots
       const count = v.result === 'breached' ? v.failures : v.result === 'held' ? v.ran : Math.max(0, v.ran - v.failures - v.errors);
@@ -203,15 +239,26 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
         g.strokeStyle = INK.a(0.1); g.lineWidth = 1; g.stroke();
         g.fillStyle = INK.t1; g.fillText(text, x, y + 18);
       }
+
+      // still moving: the columns' flight, the line ringing out, a tear's pieces, a keyboard replay
+      const settle = 0.45 + Math.max(0, n - 1) * 0.07 + 0.55 + 1.6;
+      return !reduce && (t < settle || poked < 1.8);
     };
 
-    redraw.current = draw;
+    // Draw only while something moves, then sleep; kick() wakes the loop.
+    let running = false;
     const frame = (now: number) => {
       const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016);
       last = now; time += dt;
-      draw();
+      if (draw()) raf = requestAnimationFrame(frame);
+      else { running = false; last = 0; }
+    };
+    const kick = () => {
+      if (running) return;
+      running = true; last = 0;
       raf = requestAnimationFrame(frame);
     };
+    wake.current = kick;
     const which = (e: PointerEvent | MouseEvent) => {
       if (!geo || !geo.cols.length) return -1;
       const r = el.getBoundingClientRect();
@@ -223,30 +270,82 @@ export function ProofRing({ finding, selected, onSelect, replay }: Props) {
     };
     const onMove = (e: PointerEvent) => {
       const h = which(e);
-      if (h !== run.current.hover) { run.current.hover = h; el.style.cursor = h >= 0 ? 'pointer' : 'default'; }
+      if (h !== run.current.hover) { run.current.hover = h; el.style.cursor = h >= 0 ? 'pointer' : 'default'; kick(); }
     };
-    const onLeave = () => { run.current.hover = -1; };
+    const onLeave = () => { if (run.current.hover !== -1) { run.current.hover = -1; kick(); } };
     const onClick = (e: MouseEvent) => { const h = which(e); if (h >= 0) live.current.onSelect(h); };
+    // keyboard: arrows step through the variants, Home/End jump, Enter or Space replays the selected one
+    const onKey = (e: KeyboardEvent) => {
+      const { finding: f, selected: sel, onSelect: pick } = live.current;
+      const count = variantItems(f).n;
+      if (!count) return;
+      const cur = sel >= 0 && sel < count ? sel : -1;
+      let next = -1;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = Math.min(count - 1, cur + 1);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = Math.max(0, cur - 1);
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = count - 1;
+      else if ((e.key === 'Enter' || e.key === ' ') && cur >= 0) {
+        e.preventDefault();
+        run.current.poke = { col: cur, at: time };
+        kick();
+        return;
+      } else return;
+      e.preventDefault();
+      if (next === cur) return;
+      live.current.selected = next;  // a second key press before React re-renders steps on from here
+      pick(next);
+    };
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerleave', onLeave);
     el.addEventListener('click', onClick);
-    raf = requestAnimationFrame(frame);
+    el.addEventListener('keydown', onKey);
+    el.addEventListener('focus', kick);
+    el.addEventListener('blur', kick);
+    // a new size or theme, or the fonts arriving, changes the picture while it is still
+    const sized = new ResizeObserver(kick);
+    sized.observe(el);
+    const themed = new MutationObserver(kick);
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    document.fonts?.ready.then(kick, () => undefined);
+    kick();
     return () => {
       cancelAnimationFrame(raf);
+      sized.disconnect();
+      themed.disconnect();
+      wake.current = () => undefined;
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerleave', onLeave);
       el.removeEventListener('click', onClick);
+      el.removeEventListener('keydown', onKey);
+      el.removeEventListener('focus', kick);
+      el.removeEventListener('blur', kick);
     };
   }, []);
 
-  const { n } = variantItems(finding);
+  const { n, texts } = variantItems(finding);
   const v = finding.variants;
   const summary = n
     ? `Gate 2: ${v.ran} of ${v.expected} attack variants ran; ${v.failures} failed, ${v.errors} errored. One column per variant; column height is payload length.`
     : 'Gate 2 did not run for this finding.';
+  if (!n) {
+    return (
+      <div className="matrix">
+        <canvas ref={canvas} className="ring" role="img" aria-label={summary} />
+      </div>
+    );
+  }
+  const cur = selected >= 0 && selected < n ? selected : 0;
+  const payload = texts[cur];
   return (
     <div className="matrix">
-      <canvas ref={canvas} className="ring" role="img" aria-label={summary} />
+      <canvas
+        ref={canvas} className="ring" tabIndex={0} role="slider"
+        aria-label="Attack variant" aria-describedby={hint}
+        aria-valuemin={1} aria-valuemax={n} aria-valuenow={cur + 1}
+        aria-valuetext={`Variant ${cur + 1} of ${n}${payload ? `: ${payload}` : ''}`}
+      />
+      <p id={hint} className="sr-only">{summary} Arrow keys step through the variants; Enter replays the selected one.</p>
     </div>
   );
 }

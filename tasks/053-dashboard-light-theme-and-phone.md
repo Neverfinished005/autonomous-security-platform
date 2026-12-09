@@ -24,6 +24,11 @@ The two layouts Tasks 051 and 052 left unchecked work as the desktop dark theme 
 ## Also in this task (2026-12-09)
 - Backdrop cut from four ridges to one low ridge, chosen by the founder from a set of calm options.
   Checked on the sign-in screen in both themes at 1366x820.
+- Proof dial (ProofMatrix.tsx): the patch line is elastic (a held variant dents it and it springs back;
+  one that got through tears it, edges lifted, pieces drifting up). The dial takes keyboard focus as a
+  slider: arrows step through the variants, Home/End jump, Enter or Space replays the selected one, and
+  a focus frame marks the column. The draw loop sleeps once the dial is still (0 frames when idle).
+  Checked with sample findings in a browser; not yet on real records.
 
 ## Not covered
 - A real phone. Print summary in either theme. The sign-in screen on a phone.

@@ -263,6 +263,7 @@ kbd {
 .centre { position: absolute; left: var(--left); right: var(--right); top: 80px; bottom: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .matrix { flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; }
 .ring { width: 100%; height: clamp(300px, calc(100vh - 330px), 600px); flex: none; display: block; }
+.ring:focus { outline: none; }  /* the dial draws its own focus frame round the selected column */
 .centre-caption { display: flex; align-items: center; gap: 12px; margin: 12px 0 8px; padding: 6px 14px; font-size: 12px; color: var(--t2); }
 
 /* right panel */
