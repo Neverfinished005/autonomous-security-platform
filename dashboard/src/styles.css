@@ -72,18 +72,15 @@ h1, h2, p { margin: 0; }
 
 .page { position: relative; height: 100vh; min-height: 640px; overflow: hidden; background: var(--bg); }
 .main { position: absolute; inset: 0; z-index: 2; }
-/* graphite sky, and along the bottom the still ridges of Backdrop.tsx: tone steps and hairlines only */
+/* graphite sky, and along the bottom the one still ridge of Backdrop.tsx: a tone step and a hairline only */
 .backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: var(--bg); }
 .land { position: absolute; left: 0; bottom: 0; width: 100%; height: 46vh; transition: opacity var(--enter) var(--ease); }
 .backdrop.is-plain .land { opacity: 0; }
 .ridge { animation: ridge-settle 1400ms var(--ease) both; }
-.ridge-2 { animation-delay: 60ms; } .ridge-3 { animation-delay: 120ms; } .ridge-4 { animation-delay: 180ms; }
 @keyframes ridge-settle { from { opacity: 0; transform: translateY(24px); } }
-.ridge-crest { fill: none; stroke: rgb(var(--ink) / 0.12); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.ridge-1 .ridge-fill { fill: color-mix(in srgb, var(--bg), rgb(var(--ink)) 9%); }
-.ridge-2 .ridge-fill { fill: color-mix(in srgb, var(--bg), rgb(var(--ink)) 6.5%); }
-.ridge-3 .ridge-fill { fill: color-mix(in srgb, var(--bg), rgb(var(--ink)) 4%); }
-.ridge-4 .ridge-fill { fill: color-mix(in srgb, var(--bg), rgb(var(--ink)) 1.5%); }
+@media (prefers-reduced-motion: reduce) { .ridge { animation: none; } }
+.ridge-crest { fill: none; stroke: rgb(var(--ink) / 0.08); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ridge-fill { fill: color-mix(in srgb, var(--bg), rgb(var(--ink)) 3%); }
 
 /* surfaces: solid steps of the neutral ramp with a hairline. No glass, no cast shadow. */
 :is(.sidebar, .findings.panel, .right.panel, .audit.panel) { background: var(--card); border: 1px solid var(--line); }

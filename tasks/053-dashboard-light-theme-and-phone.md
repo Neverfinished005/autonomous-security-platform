@@ -21,5 +21,9 @@ The two layouts Tasks 051 and 052 left unchecked work as the desktop dark theme 
 - [x] Phone: the replay links have a touch target at least 40px tall (44px).
 - [ ] `bash scripts/verify.sh` passes.
 
+## Also in this task (2026-12-09)
+- Backdrop cut from four ridges to one low ridge, chosen by the founder from a set of calm options.
+  Checked on the sign-in screen in both themes at 1366x820.
+
 ## Not covered
 - A real phone. Print summary in either theme. The sign-in screen on a phone.
