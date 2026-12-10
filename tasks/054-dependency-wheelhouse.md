@@ -1,6 +1,6 @@
 # Task 054: customer dependencies through a hash-checked wheel cache (Phase P2)
 
-Status: APPROVED 2026-12-10 with: hashed requirements files and uv.lock (poetry.lock to item 6);
+Status: DONE 2026-12-10 (see Result at the end). APPROVED 2026-12-10 with: hashed requirements files and uv.lock (poetry.lock to item 6);
 `dependencies = "off"` by default; uv in its own small image, not the test images; and the three
 changes below (pip locked down in code, target-platform fetch, BLUE's dependency-file check named).
 Window: Phase P, P2 (gaps doc section 7 steps 18 and 21; L2 part b). Decision: D-048 (decided
@@ -165,6 +165,30 @@ check-repo will say when imports fail. poetry.lock (item 6). Dependency-upgrade 
 2. Cache with atomic write and re-hash on read, tests first.
 3. Fetch builder in docker_runner and the `/deps` mount rule, policy tests first.
 4. Unpack, TestPlan wiring at the existing call sites, pipeline and retention hooks, audit event.
-5. uv export conversion (if question 1 is approved), uv in the test images.
+5. uv export conversion in its own autosp-uv image (approved answer 1; not the test images).
 6. BLUE's dependency-file refusal; testapp and Docker end-to-end tests.
 7. Docs, PROGRESS, verify.sh, push.
+
+## Result (2026-12-10)
+Built as approved: src/autosp/deps.py, the `run_fetch` builder and `/deps` mount rule in
+sandbox/docker_runner.py, TestPlan `dependencies`/`deps_dir`, `run --dependencies`, the
+`dependencies.prepared` audit event and an evidence-pack section, `policy.is_dependency_file` with
+BLUE's write_file refusal and the pipeline check, the autosp-uv image, testapps/deps_sqli_app and
+testapps/deps_uv_app. Tests: tests/test_deps.py, test_sandbox_policy.py, test_blue.py,
+test_pipeline.py.
+
+Where it differs from the brief:
+- The cache is tried on its own first. pip prefers the index over `--find-links` even for the same
+  file, so a fetch with both downloaded everything again. Now: if the cache holds wheels for the
+  lock, a `pip download --no-index --find-links /workspace/have` runs with network `none`; only if
+  that fails does the networked fetch run (fixed flags, PyPI only, no `--find-links`). A lock the
+  cache holds only in part is downloaded whole (marked `shortcut:` in the code).
+- A corrupted cache entry is deleted on read and the wheel is fetched again from PyPI; the fresh
+  download is re-hashed, and a mismatch there fails the run. No separate "second mismatch" counter.
+- The sdist-only refusal test uses pywin32==311 (Windows wheels only) on the Linux image: the same
+  `--only-binary=:all:` path and the same "no wheel for <name>==<version>; autosp does not build
+  packages" message. Resolving a real sdist-only pin for a fixture was refused by the session's
+  automatic permission check and not retried; a dedicated sdist fixture needs the founder's go-ahead.
+- On Windows the cache path uses the `\\?\` long-path prefix: <root>/<sha256>/<wheel name> passed
+  260 characters under pytest's temp folders.
+- `doctor`'s "test images" check also requires the uv image.

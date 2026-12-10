@@ -3,6 +3,16 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 054 (2026-12-10, Phase P2, D-048): customer dependencies. Off by default; the operator turns
+  it on per repo (`dependencies = "auto"` or a list of files, or `run --dependencies`). Hash-pinned
+  requirements files and uv.lock (via `uv export --frozen` in the autosp-uv image, no network);
+  unhashed pins are refused by line with the pip-compile / uv fix. Wheels only, PyPI only, fetched
+  for the test image's tags with pip flags fixed in code (PIP_* and pip.conf proven ignored), in
+  one hash-keyed cache shared by tenants (atomic writes, re-hashed on every read); unpacked with
+  network `none` and mounted read-only at /deps for every test run. BLUE may not write dependency
+  files (tool refusal plus a pipeline check before regression). testapps/deps_sqli_app (markupsafe
+  compiled, six pure) goes to VERIFIED_FIXED. The sdist-only fixture was not built (see tasks/054);
+  pywin32 covers the same refusal. Next: P3 `check-repo` brief.
 - Task 053 (2026-12-10, Phase P1, D-047): pytest runner and Python version per repo. One TestPlan
   (src/autosp/testplan.py) drives RED, BLUE, the regression gate, Tri-Gate and retention; the runner
   is an operator setting (config/tenant_policies.toml, per tenant and per repo, or `run` flags);

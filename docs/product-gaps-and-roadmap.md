@@ -502,13 +502,16 @@ M 1-2 weeks, L 3+ weeks). "Gate" marks a point where the result decides what com
 ### Stage 2: widen the Python ICP (the biggest unlock)
 18. Decision record for the dependency wheelhouse: wheels only, hash-checked, fetched through a
     PyPI-only proxy in a step that runs no customer code; the test sandbox stays network `none`.
-    STOP. (L2, section 5)
+    STOP. (L2, section 5) **DONE 2026-12-10 (D-048):** no proxy; pip is locked to PyPI by fixed
+    flags instead, and one hash-keyed cache is shared across tenants.
 19. Configurable test command, pytest runner and result parser, RED prompt and baseline guard for
     pytest, `pytest.ini` added to protected paths. S-M. (L2) **DONE 2026-12-10 (Task 053, D-047):**
     RED still writes TestCase classes; fixture-based RED tests wait for step 23.
 20. Python version from `requires-python` / `.python-version`, one digest-pinned image per minor
     version, unknown versions refused. S. (L6) **DONE 2026-12-10 (Task 053, D-047):** 3.10-3.14.
-21. Dependency wheelhouse as decided in 18. M. (L2)
+21. Dependency wheelhouse as decided in 18. M. (L2) **DONE 2026-12-10 (Task 054):** hashed
+    requirements files and uv.lock, off by default, turned on per repo; poetry.lock waits for step
+    33; sdists and private indexes are refused.
 22. Repo readiness check (`autosp check-repo`): no model calls, says whether the suite runs and why
     not. S. (U3)
 23. **Gate:** real-repo measurement on 3-5 public Flask/Django/FastAPI apps, paid model, 5 runs per

@@ -188,6 +188,24 @@ scripts/setup-test-images.sh from a digest-pinned base plus hash-pinned pytest, 
 assertion failure counts as a failure, so a crashing RED test never reaches E2. RED writes
 unittest.TestCase classes in both modes, because the Gate 2 rules drive those.
 
+### Customer dependencies (Task 054, D-048; src/autosp/deps.py)
+Off unless the operator sets `dependencies` for a repo ("auto": uv.lock, else requirements.txt; or a
+list of files). Once per run, before any model call: the lock is parsed strictly on the host
+(exact `name==version` pins with sha256 hashes only; options, URLs, VCS, paths, ranges and unhashed
+pins refused with the line), uv.lock first converted by `uv export --frozen` in the autosp-uv image
+with network `none`, seeing only pyproject.toml and uv.lock. autosp renders the requirements pip
+reads. The test image is probed (network `none`) for its wheel tags. Fetch is the one sandbox run
+with a network (`run_fetch`, bridge; every other control unchanged): `pip download` with fixed
+flags `--isolated --no-deps --only-binary=:all: --require-hashes --index-url
+https://pypi.org/simple` and the image's tags, sees no repo. Every file is re-hashed against the
+lock and stored in one cache shared by tenants (~/.cache/autosp/wheels/<sha256>/, written
+atomically, re-hashed on every read); a run the cache can serve whole uses no network. Unpack
+installs the wheels with network `none` into an `autosp-deps-*` directory, which every test run
+mounts read-only at /deps (PYTHONPATH). Audit: `dependencies.prepared` (lock sha256, each wheel).
+BLUE may not write dependency files (requirements*.txt, requirements/*.txt, uv.lock, poetry.lock,
+Pipfile, Pipfile.lock): refused in its write_file tool, then checked again in pipeline.py before
+the regression gate. Dependency-upgrade jobs (remediate_deps) run without /deps for now.
+
 ## Storage (implemented today, Task 011)
 - PostgreSQL via psycopg 3, plain SQL in migrations/ applied by src/autosp/db/migrate.py.
 - Every tenant-owned table has tenant_id + FORCE ROW LEVEL SECURITY. The app works as role

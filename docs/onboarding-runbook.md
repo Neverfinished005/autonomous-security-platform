@@ -37,16 +37,21 @@ through these steps:
 - treats code, comments or scanner text as instructions.
 
 Supported today:
-- **Languages:** Python 3.10-3.14 repositories with a `unittest` or `pytest` test suite that
-  needs only the standard library (installing your dependencies is not supported yet). We set the
+- **Languages:** Python 3.10-3.14 repositories with a `unittest` or `pytest` test suite. We set the
   runner per repository; the Python version comes from `.python-version` or `requires-python`.
+- **Dependencies:** off unless we turn them on for a repository. When on, we install the packages
+  pinned with hashes in your `requirements*.txt` (as `pip-compile --generate-hashes` or
+  `uv pip compile --generate-hashes` write them) or your `uv.lock`, as wheels from PyPI only. Pins
+  without hashes, private indexes, Git or URL requirements, and packages that only ship source (no
+  wheel for Linux) are refused, and the message names them. `poetry.lock` is not supported yet.
 - **Classes:** SQL injection, cross-site scripting, insecure direct object references, and
   dependency upgrades.
 
 ### A2. Before we start
 - A signed scope and authorization document that names the repositories in scope.
 - The names of the people who will review autosp's pull requests.
-- A test suite that runs offline: no network and no external services during tests.
+- A test suite that runs offline: no network and no external services during tests. If it needs
+  third-party packages, a hash-pinned requirements file or `uv.lock` (see A1).
 
 ### A3. Install the autosp GitHub App
 1. Open the installation link we send you and choose **Only select repositories**. Pick the
