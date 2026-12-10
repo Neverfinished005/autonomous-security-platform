@@ -14,11 +14,12 @@ import re
 import subprocess
 import tomllib
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from autosp.sandbox import SandboxResult
+from autosp.sandbox.docker_runner import DEPS_TARGET, Mount
 from autosp.tenant_policy import DEFAULT_PATH as POLICY_PATH
 from autosp.tenant_policy import TEST_KEYS
 from autosp.unittest_output import UnitTestRun, parse_pytest, parse_unittest
@@ -27,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGES_PATH = ROOT / "config" / "python_images.toml"
 BUILD_DIR = ROOT / "docker" / "python-test"
 IMAGE_REPO = "autosp-python"  # local only: the sandbox runs autosp-* images with --pull never
+UV_BUILD_DIR = ROOT / "docker" / "uv"
+UV_IMAGE_REPO = "autosp-uv"
 RUNNERS = frozenset({"unittest", "pytest"})
 SETTING_RUNNERS = RUNNERS | {"auto"}
 DEFAULT_RUNNER = "unittest"
@@ -70,12 +73,17 @@ def load_images(path: Path = IMAGES_PATH) -> dict[str, PythonImage]:
     return images
 
 
-def image_tag(img: PythonImage, build_dir: Path = BUILD_DIR) -> str:
-    """Local tag of the test image; it changes whenever the base or the pytest pins change."""
+def image_tag(img: PythonImage, build_dir: Path = BUILD_DIR, repo: str = IMAGE_REPO) -> str:
+    """Local tag of a built image; it changes whenever the base or the pinned packages change."""
     h = hashlib.sha256(img.base.encode())
     for name in ("Dockerfile", "requirements.txt"):
         h.update((build_dir / name).read_bytes().replace(b"\r\n", b"\n"))
-    return f"{IMAGE_REPO}:{img.minor}-{h.hexdigest()[:12]}"
+    return f"{repo}:{img.minor}-{h.hexdigest()[:12]}"
+
+
+def uv_image() -> str:
+    """Task 054: uv only, for `uv export --frozen` with no network; never runs tests."""
+    return image_tag(load_images()[DEFAULT_PYTHON], UV_BUILD_DIR, UV_IMAGE_REPO)
 
 
 @dataclass(frozen=True)
@@ -84,8 +92,23 @@ class TestPlan:
     runner: str = DEFAULT_RUNNER
     python: str = DEFAULT_PYTHON
     args: tuple[str, ...] = ()
+    dependencies: tuple[str, ...] = ()  # Task 054: () off, ("auto",), or hashed requirements files
+    deps_dir: str | None = None  # set by autosp.deps.prepared: unpacked wheels, mounted read-only
+
+    @property
+    def env(self) -> tuple[tuple[str, str], ...]:
+        base = (("PYTHONDONTWRITEBYTECODE", "1"),)
+        return base + ((("PYTHONPATH", DEPS_TARGET),) if self.deps_dir else ())
+
+    @property
+    def mounts(self) -> tuple[Mount, ...]:
+        return (Mount(Path(self.deps_dir), DEPS_TARGET),) if self.deps_dir else ()
 
     def __post_init__(self) -> None:
+        deps = self.dependencies
+        mixed = len(deps) > 1 and ("auto" in deps or "off" in deps)
+        if any(not d or "\0" in d for d in deps) or mixed or deps == ("off",):
+            raise TestSetupError('dependencies: "off", "auto" or a list of requirements files')
         if self.runner not in RUNNERS:
             raise TestSetupError(f"test runner must be one of {sorted(RUNNERS)}: {self.runner!r}")
         if self.python not in load_images():
@@ -188,6 +211,7 @@ def plan_for(
     runner: str | None = None,
     python: str | None = None,
     args: tuple[str, ...] | None = None,
+    dependencies: tuple[str, ...] | None = None,
     path: Path = POLICY_PATH,
 ) -> TestPlan:
     """The plan for one run: CLI flags, then the operator's settings, then the repo's files."""
@@ -195,17 +219,25 @@ def plan_for(
     chosen = runner or s.get("test_runner", DEFAULT_RUNNER)
     version = python or s.get("python")
     argv = args if args is not None else s.get("test_args", [])
+    deps = dependencies if dependencies is not None else s.get("dependencies", "off")
+    if isinstance(deps, str):
+        deps = (deps,)
+    if isinstance(deps, list | tuple) and list(deps) == ["off"]:
+        deps = ()
     if (
         not isinstance(chosen, str)
         or not (version is None or isinstance(version, str))
         or not isinstance(argv, list | tuple)
         or not all(isinstance(a, str) for a in argv)
+        or not isinstance(deps, list | tuple)
+        or not all(isinstance(d, str) for d in deps)
     ):
         raise TestSetupError(
             'tenant_policies.toml: test_runner and python are strings (python = "3.12"), '
-            "test_args a list of strings"
+            'test_args a list of strings, dependencies "off", "auto" or a list of files'
         )
-    return resolve(repo, runner=chosen, python=version, args=tuple(argv))
+    plan = resolve(repo, runner=chosen, python=version, args=tuple(argv))
+    return replace(plan, dependencies=tuple(deps))
 
 
 def _pyproject(repo: Path) -> dict:  # type: ignore[type-arg]
@@ -278,6 +310,23 @@ def build_image(minor: str) -> str:
     ).stdout.split()  # fmt: skip
     if not got or got[0] != img.version:
         raise RuntimeError(f"{tag}: expected Python {img.version}, image reports {got}")
+    return tag
+
+
+def build_uv_image() -> str:
+    """Build (or reuse) the uv image (Task 054). Needs network; no customer code."""
+    img = load_images()[DEFAULT_PYTHON]
+    tag = uv_image()
+    if not image_present(tag):
+        subprocess.run(
+            ["docker", "build", "-q", "-t", tag, "--build-arg", f"BASE={img.base}",
+             str(UV_BUILD_DIR)],
+            check=True, capture_output=True,
+        )  # fmt: skip
+    subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", tag, "uv", "--version"],
+        capture_output=True, check=True,
+    )  # fmt: skip
     return tag
 
 

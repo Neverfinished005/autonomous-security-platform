@@ -20,6 +20,7 @@ import re
 import tarfile
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -28,6 +29,7 @@ from typing import Any
 import psycopg
 
 from autosp.db import append_audit
+from autosp.deps import prepared
 from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
@@ -181,7 +183,8 @@ def rerun_on_tree(
         image=plan.image,
         command=plan.command(TEST_DIR),
         workspace=tree,
-        env=(("PYTHONDONTWRITEBYTECODE", "1"),),
+        env=plan.env,
+        extra_mounts=plan.mounts,
         timeout_s=120.0,
     )
     result = runner(spec)
@@ -343,7 +346,8 @@ def prepare_group(
     tarball = client.download(
         f"/repos/{first.repo}/tarball/{first.merge_commit_sha}", MAX_TARBALL_BYTES
     )
-    with job_workspace(prefix="autosp-retain-") as ws:
+    with ExitStack() as stack:
+        ws = stack.enter_context(job_workspace(prefix="autosp-retain-"))
         extract_tarball(tarball, ws)
         for path in sources:
             if (ws / path).exists():
@@ -354,6 +358,7 @@ def prepare_group(
             plan = plan_for(ws, tenant_id, first.repo) if tenant_id else TestPlan()
             if runner is sandbox_run:
                 require_image(plan)
+            plan, _ = stack.enter_context(prepared(ws, plan, runner=runner))  # Task 054
         except TestSetupError as exc:
             return None, None, f"test setup refused: {exc}", left_out
         run = rerun_on_tree(ws, files, runner, usage, first, plan)

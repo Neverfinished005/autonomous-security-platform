@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from autosp import pipeline
+from autosp.agents.blue import BluePatch, BlueRun
 from autosp.agents.model_client import FakeModelClient, ModelClient
 from autosp.cli import build_parser, load_factory
 from autosp.cost import ModelPrice, PriceTable
@@ -21,10 +23,11 @@ from autosp.pipeline import (
     finalize_completed,
     run_pipeline,
 )
-from autosp.state_machine import State
-from autosp.testplan import TestSetupError, build_image, resolve
+from autosp.sandbox import SandboxResult, SandboxSpec
+from autosp.state_machine import State, transition
+from autosp.testplan import TestPlan, TestSetupError, build_image, resolve
 from tests.fake_github import fake_github
-from tests.test_blue import patch_script
+from tests.test_blue import PATCHED_DB, patch_script
 from tests.test_red import APP, REPRO_TEST, script_for
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sarif" / "semgrep_sqli.sarif"
@@ -216,6 +219,76 @@ def test_pytest_repo_on_python_313_end_to_end(
     gate2 = next(g for g in run.verification.gates if g.gate == "gate2")
     assert "rule=sqli-queryshape-v1" in gate2.details, gate2  # the code-owned rule, no fallback
     assert run.job.state is State.MERGE_REVIEW
+
+
+@pytest.mark.usefixtures("docker")
+def test_dependencies_installed_for_every_stage(
+    postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    """Task 054: the suite needs markupsafe (compiled) and six; every stage runs with them."""
+    app = APP.parent / "deps_sqli_app"
+    plan = TestPlan(dependencies=("requirements.txt",))
+    with fake_github() as gh:
+        cfg = config(tenant, tmp_path, repo=app, test_plan=plan)
+        deps = PipelineDeps(
+            dsn=postgres_dsn,
+            model_factory=factory(patch_script),
+            github=GitHubClient(gh.base_url, gh.installation_token),
+        )
+        (run,) = run_pipeline(FIXTURE.read_bytes(), cfg, deps).runs
+    assert run.patch is not None and "exit=0" in run.patch.test_results, run.patch
+    assert run.verification is not None, run.notes
+    assert run.verification.outcome is VerificationOutcome.VERIFIED_FIXED, run.verification
+    with tenant_session(postgres_dsn, tenant) as conn:
+        row = conn.execute(
+            "SELECT entry FROM audit_log WHERE kind = 'dependencies.prepared' "
+            "AND entry->>'assessment_id' = %s",
+            (cfg.assessment_id,),
+        ).fetchone()
+    assert row is not None
+    entry = row[0]
+    assert entry["sources"][0]["path"] == "requirements.txt"
+    assert [w["file"].split("-")[0] for w in entry["wheels"]] == ["markupsafe", "six"]
+
+
+def test_unhashed_lock_is_refused_before_any_model_call(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "requirements.txt").write_text("flask==3.0.0\n", "utf-8")
+    cfg = config(uuid.uuid4(), tmp_path, repo=repo, test_plan=TestPlan(dependencies=("auto",)))
+
+    def no_model(stage: str) -> ModelClient:
+        raise AssertionError("no model call may happen")
+
+    def no_sandbox(spec: SandboxSpec) -> SandboxResult:
+        raise AssertionError("refused before any container")
+
+    deps = PipelineDeps(dsn="postgresql://unused", model_factory=no_model, runner=no_sandbox)
+    with pytest.raises(TestSetupError, match="line 1: flask==3.0.0.*--generate-hashes"):
+        run_pipeline(FIXTURE.read_bytes(), cfg, deps)
+
+
+@pytest.mark.usefixtures("docker")
+def test_blue_patch_touching_a_dependency_file_escalates_before_regression(
+    postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 054: the pipeline checks BLUE's patch itself, outside BLUE's own tool checks."""
+
+    def sneaky(finding, job, repo, **kw):  # type: ignore[no-untyped-def]
+        transition(job, State.TESTING)
+        files: dict[str, str | None] = {"app/db.py": PATCHED_DB, "requirements-dev.txt": "x\n"}
+        return BlueRun(BluePatch("d", "r", list(files), [], files, [], "", "", ""))
+
+    def no_regression(*a: object, **kw: object) -> None:
+        raise AssertionError("the regression gate must not run")
+
+    monkeypatch.setattr(pipeline, "remediate", sneaky)
+    monkeypatch.setattr(pipeline, "run_regression", no_regression)
+    cfg = config(tenant, tmp_path, github_repo=None)
+    deps = PipelineDeps(dsn=postgres_dsn, model_factory=factory(patch_script))
+    (run,) = run_pipeline(FIXTURE.read_bytes(), cfg, deps).runs
+    assert run.job.state is State.ESCALATED
+    assert any("dependency files: requirements-dev.txt" in n for n in run.notes), run.notes
 
 
 def test_unsupported_python_is_refused_before_any_work(tmp_path: Path) -> None:

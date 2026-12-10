@@ -20,7 +20,7 @@ from typing import Any
 from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
-from autosp.policy import SUPPRESSION_MARKERS, is_protected
+from autosp.policy import SUPPRESSION_MARKERS, is_dependency_file, is_protected
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
@@ -139,7 +139,8 @@ def remediate(
             image=plan.image,
             command=plan.command(),
             workspace=ws,
-            env=(("PYTHONDONTWRITEBYTECODE", "1"),),
+            env=plan.env,
+            extra_mounts=plan.mounts,
             timeout_s=120.0,
         )
         result = runner(spec)
@@ -209,6 +210,8 @@ def remediate(
                     reason = f"write outside workspace: {rel!r}"
                 elif is_protected(rel):
                     reason = f"write to protected path: {rel!r}"
+                elif is_dependency_file(rel):  # Task 054: a code fix never changes the locks
+                    reason = f"write to dependency file: {rel!r}"
                 elif SUPPRESSION_MARKERS.search(content):
                     reason = f"suppression marker in write to {rel!r}"
                 elif len(content.encode()) > MAX_WRITE_BYTES:
@@ -232,6 +235,7 @@ def remediate(
         files = changed_files(before, snapshot(ws))
         diff = unified_diff(repo, ws, files)
         escalate.extend(f"protected path changed: {f}" for f in files if is_protected(f))
+        escalate.extend(f"dependency file changed: {f}" for f in files if is_dependency_file(f))
         if SUPPRESSION_MARKERS.search(_added_lines(diff)):
             escalate.append("suppression marker in final diff")
 

@@ -48,3 +48,17 @@ def is_protected(rel: str) -> bool:
     p = rel.replace("\\", "/").lower()
     name = PurePosixPath(p).name
     return any(fnmatchcase(p, g) or fnmatchcase(name, g) for g in PROTECTED_GLOBS)
+
+
+# Task 054: the locks autosp installs from. A code fix (BLUE) must never change them; dependency
+# upgrades (remediate_deps) do, through their own checks, so these are not PROTECTED_GLOBS.
+DEPENDENCY_NAMES = frozenset({"uv.lock", "poetry.lock", "pipfile", "pipfile.lock"})
+
+
+def is_dependency_file(rel: str) -> bool:
+    p = PurePosixPath(rel.replace("\\", "/").lower())
+    return (
+        p.name in DEPENDENCY_NAMES
+        or fnmatchcase(p.name, "requirements*.txt")
+        or ("requirements" in p.parts[:-1] and p.suffix == ".txt")
+    )

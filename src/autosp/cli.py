@@ -84,6 +84,11 @@ def _test_flags(p: argparse.ArgumentParser) -> None:
         help="argument for the suite's test command (repeatable; --test-arg=-k for dashes)",
     )
     p.add_argument("--python", help="Python minor version for the tests, e.g. 3.12")
+    p.add_argument(
+        "--dependencies",
+        action="append",
+        help="off, auto, or a hashed requirements file / uv.lock in the repo (repeatable; D-048)",
+    )
 
 
 def _test_plan(args: argparse.Namespace) -> TestPlan:
@@ -94,6 +99,7 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         runner=args.test_runner,
         python=args.python,
         args=tuple(args.test_arg) if args.test_arg else None,
+        dependencies=tuple(args.dependencies) if args.dependencies else None,
     )
 
 

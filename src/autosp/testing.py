@@ -79,7 +79,8 @@ def _run(
         image=plan.image,
         command=plan.command(),
         workspace=ws,
-        env=(("PYTHONDONTWRITEBYTECODE", "1"),),
+        env=plan.env,
+        extra_mounts=plan.mounts,
         timeout_s=300.0,
     )
     result = runner(spec)

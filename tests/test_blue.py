@@ -126,6 +126,15 @@ def test_protected_writes_escalate_and_discard_patch(path: str) -> None:
     assert f.patch_ref is None
 
 
+@pytest.mark.parametrize("path", ["requirements.txt", "uv.lock", "requirements/dev.txt"])
+def test_dependency_file_writes_are_refused(path: str) -> None:
+    """Task 054: a code fix never changes the lock the tests were installed from."""
+    _, job, result, _, _ = go(patch_script(path=path, content="six==1.0\n"))
+    assert result.patch is None and result.needs_human_review
+    assert f"write_file: write to dependency file: {path!r}" in result.rejected_tool_calls
+    assert job.state is State.ESCALATED
+
+
 def test_suppression_marker_escalates() -> None:
     content = PATCHED_DB.replace("return cur.fetchall()", "return cur.fetchall()  # nosemgrep")
     _, job, result, _, _ = go(patch_script(content=content))

@@ -174,7 +174,8 @@ def _run_tests(
         image=plan.image,
         command=plan.command(SCRATCH),
         workspace=ws,
-        env=(("PYTHONDONTWRITEBYTECODE", "1"),),
+        env=plan.env,
+        extra_mounts=plan.mounts,
         timeout_s=60.0,
     )
     result = runner(spec)

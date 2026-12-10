@@ -22,6 +22,9 @@ notifications = "off"
 # pytest.ini, a root conftest.py or [tool.pytest*] in pyproject.toml). Optional test_args (argv list,
 # no shell) and python ("3.12"; default: the repo's .python-version, then requires-python, then 3.11).
 # Set per repo under the tenant: [tenant."<id>".repo."owner/name"]. `run` flags win over this file.
+# dependencies (Task 054, D-048): "off" (default everywhere), "auto" (uv.lock, else requirements.txt)
+# or a list of hash-pinned requirements files. Wheels from PyPI only, checked against the lock's
+# hashes; unhashed pins and packages without a wheel for the test image are refused. Per repo only.
 test_runner = "unittest"
 
 # Dev tenant only (autosp-test and testapps).
@@ -37,3 +40,4 @@ slack_webhook_env = "AUTOSP_SLACK_WEBHOOK_URL"
 # test_runner = "pytest"
 # test_args = ["tests/unit"]
 # python = "3.12"
+# dependencies = "auto"

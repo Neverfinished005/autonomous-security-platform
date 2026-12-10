@@ -12,7 +12,8 @@ import hashlib
 import re
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +40,7 @@ from autosp.db import (
     save_pull_request,
     tenant_session,
 )
+from autosp.deps import prepared
 from autosp.discovery import Discovery
 from autosp.false_closure import SamplingPolicy, decide, load_policy, summary
 from autosp.github.client import GitHubClient, GitHubError
@@ -48,6 +50,7 @@ from autosp.ingest import parse_sarif
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
 from autosp.notify import Event, Notification, dispatch
+from autosp.policy import is_dependency_file
 from autosp.recommend import (
     ADVISED_RULE,
     Evidence,
@@ -323,14 +326,27 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
         raise ScopeError(f"repository {cfg.repo} is not available")
 
     _check_provider_scope(cfg, deps)
-    ingest = parse_sarif(sarif, cfg.assessment_id)
-    result = _record_assessment(
-        cfg, deps, ingest.raw_sha256, len(sarif), ingest.findings, ingest.warnings
-    )
-    runs = _process_all(result.proceed, cfg, deps)
-    if cfg.advise:
-        _recommend_unsupported(cfg, deps, result)
+    with _dependencies(cfg, deps) as cfg:
+        ingest = parse_sarif(sarif, cfg.assessment_id)
+        result = _record_assessment(
+            cfg, deps, ingest.raw_sha256, len(sarif), ingest.findings, ingest.warnings
+        )
+        runs = _process_all(result.proceed, cfg, deps)
+        if cfg.advise:
+            _recommend_unsupported(cfg, deps, result)
     return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
+
+
+@contextmanager
+def _dependencies(cfg: PipelineConfig, deps: PipelineDeps) -> Iterator[PipelineConfig]:
+    """Task 054 (D-048): fetch and unpack the repo's locked wheels once, before any model call.
+    A lock autosp refuses raises DepsError (a TestSetupError) here; the tests see /deps."""
+    with prepared(cfg.repo, cfg.tests, runner=deps.runner) as (plan, record):
+        if record is not None:
+            with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+                entry = {"assessment_id": cfg.assessment_id, **record}
+                append_audit(conn, cfg.tenant_id, "dependencies.prepared", entry)
+        yield replace(cfg, test_plan=plan)
 
 
 def _check_provider_scope(cfg: PipelineConfig, deps: PipelineDeps) -> None:
@@ -527,7 +543,8 @@ def run_resume(cfg: PipelineConfig, deps: PipelineDeps) -> PipelineResult:
         finding.patch_ref = None
         finding.cost_to_close = None
     resumed = replace(cfg, resume_jobs=frozenset(str(r[0]) for r in rows))
-    return PipelineResult("", len(findings), 0, _process_all(findings, resumed, deps))
+    with _dependencies(resumed, deps) as resumed:
+        return PipelineResult("", len(findings), 0, _process_all(findings, resumed, deps))
 
 
 def run_scan(cfg: PipelineConfig, deps: PipelineDeps, found: Discovery) -> list[PipelineResult]:
@@ -903,6 +920,8 @@ def _group_attempt(
         if blue.patch is None:
             why = f"BLUE produced no acceptable patch for the group: {blue.escalation_reason}"
             return _GroupAttempt(reason=why, escalate=blue.needs_human_review)
+        if why := _touches_dependencies(blue.patch):
+            return _GroupAttempt(reason=why, escalate=True)
         regression = run_regression(
             cfg.repo,
             blue.patch,
@@ -1054,6 +1073,12 @@ def _investigate(run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> st
     return run.red.report.evidence_refs[0]
 
 
+def _touches_dependencies(patch: BluePatch) -> str:
+    """Task 054: checked here too, outside BLUE: a code fix never changes a dependency lock."""
+    bad = sorted(f for f in patch.patched_files if is_dependency_file(f))
+    return f"BLUE's patch changes dependency files: {', '.join(bad)}" if bad else ""
+
+
 def _fix(
     run: FindingRun, red_test_ref: str, started: float, cfg: PipelineConfig, deps: PipelineDeps
 ) -> FindingRun:
@@ -1079,6 +1104,10 @@ def _fix(
             if job.state is State.REMEDIATION:
                 transition(job, State.ESCALATED)
             run.notes.append(f"BLUE produced no acceptable patch: {blue.escalation_reason}")
+            break
+        if why := _touches_dependencies(blue.patch):
+            transition(job, State.ESCALATED)
+            run.notes.append(why)
             break
         run.patch = blue.patch
         regression = run_regression(

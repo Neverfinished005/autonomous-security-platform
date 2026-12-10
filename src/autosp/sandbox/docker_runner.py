@@ -25,6 +25,9 @@ SANDBOX_USER = "65532:65532"
 NETWORK_NONE = "none"
 INTERNAL_PREFIX = "autosp-int-"
 LOCAL_IMAGE_PREFIX = "autosp-"  # Task 053: test images built by scripts/setup-test-images.sh
+DEPS_PREFIX = "autosp-deps-"  # Task 054: per-run directories of unpacked wheels
+DEPS_TARGET = "/deps"
+FETCH_NETWORK = "bridge"  # D-048: only run_fetch uses it; a SandboxSpec can never ask for it
 
 # Sources that must never be mounted into a job, matched on path components.
 _FORBIDDEN_NAMES = (
@@ -94,11 +97,25 @@ def _check_mount_source(src: Path, workspace: Path) -> None:
         raise SandboxPolicyError(f"mount source {src} is outside the job workspace {ws}")
 
 
+def _in_deps_dir(src: Path) -> bool:
+    """True for a path inside a directory autosp created with job_workspace(prefix=DEPS_PREFIX)."""
+    try:
+        rel = src.expanduser().resolve().relative_to(Path(tempfile.gettempdir()).resolve())
+    except ValueError:
+        return False
+    return len(rel.parts) > 0 and rel.parts[0].startswith(DEPS_PREFIX)
+
+
 def validate(spec: SandboxSpec) -> None:
     if not spec.command:
         raise SandboxPolicyError("command is empty")
     _check_mount_source(spec.workspace, spec.workspace)
     for m in spec.extra_mounts:
+        if _in_deps_dir(m.source):  # Task 054: the unpacked wheels, never anything else, read-only
+            _check_mount_source(m.source, m.source)
+            if not m.read_only or m.target != DEPS_TARGET:
+                raise SandboxPolicyError(f"dependencies must mount read-only at {DEPS_TARGET}")
+            continue
         _check_mount_source(m.source, spec.workspace)
         if m.target in ("/var/run/docker.sock", "/run/docker.sock"):
             raise SandboxPolicyError("docker socket target is forbidden")
@@ -184,6 +201,23 @@ def run(spec: SandboxSpec) -> SandboxResult:
     name = f"autosp-job-{uuid.uuid4().hex[:12]}"
     args = build_run_args(spec, name)
     _assert_internal(spec.network)
+    return _execute(args, spec, name)
+
+
+def run_fetch(spec: SandboxSpec) -> SandboxResult:
+    """D-048: the one sandbox run with internet access, for downloading wheels (autosp.deps).
+
+    Every other control stays; only the network changes, and only here. Callers pass a spec with
+    network `none`; the command and its pip flags are fixed by autosp.deps.fetch_command."""
+    if spec.network != NETWORK_NONE:
+        raise SandboxPolicyError("a fetch spec must not name a network")
+    name = f"autosp-fetch-{uuid.uuid4().hex[:12]}"
+    args = build_run_args(spec, name)
+    args[args.index("--network") + 1] = FETCH_NETWORK
+    return _execute(args, spec, name)
+
+
+def _execute(args: list[str], spec: SandboxSpec, name: str) -> SandboxResult:
     start = time.monotonic()
     try:
         proc = subprocess.run(args, capture_output=True, text=True, timeout=spec.timeout_s)

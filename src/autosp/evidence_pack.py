@@ -160,6 +160,15 @@ def collect(
         (aids,),
     )
     discovery_by = {d["entry"]["assessment_id"]: d["entry"] for d in discovered}
+    deps_by = {  # Task 054: the customer wheels the tests ran with (audit: dependencies.prepared)
+        d["entry"]["assessment_id"]: d["entry"]
+        for d in _rows(
+            conn,
+            "SELECT entry FROM audit_log WHERE kind = 'dependencies.prepared' "
+            "AND entry->>'assessment_id' = ANY(%s) ORDER BY seq",
+            (aids,),
+        )
+    }
     recommendations = [  # Task 040: advice, counted separately from verified fixes
         r["entry"]["recommendation"]
         for r in _rows(
@@ -384,6 +393,7 @@ def collect(
                     r["sha256"] for r in raw if r["assessment_id"] == a["assessment_id"]
                 ),
                 "discovery": discovery_by.get(a["assessment_id"]),
+                "dependencies": deps_by.get(a["assessment_id"]),
             }
             for a in assessments
         ],
@@ -553,6 +563,16 @@ def render_markdown(data: dict[str, Any]) -> str:
             sums = "; ".join(scanner_summary(sc) for sc in a["discovery"].get("scanners", []))
             lines.append(f"- {a['assessment_id']}: {sums}")
         lines.append(f"- {discovered[-1]['discovery'].get('coverage', '')}")
+    with_deps = [a for a in data["assessments"] if a.get("dependencies")]
+    if with_deps:
+        lines += ["", "### Dependencies (hash-checked wheels; audit event dependencies.prepared)"]
+        for a in with_deps:
+            d = a["dependencies"]
+            locks = ", ".join(f"{s['path']} ({s['sha256'][:16]})" for s in d["sources"])
+            lines.append(
+                f"- {a['assessment_id']}: {len(d['wheels'])} wheels from {locks}, "
+                f"Python {d['python']} on {d['platform']}"
+            )
     lines += [
         "",
         "## Headline numbers",

@@ -21,7 +21,7 @@ from autosp.agents.transports import TRANSPORTS
 from autosp.github.app_auth import make_app_jwt
 from autosp.github.client import GitHubClient, GitHubError
 from autosp.tenant_policy import DEFAULT_PATH as TENANT_POLICIES
-from autosp.testplan import image_tag, load_images
+from autosp.testplan import image_tag, load_images, uv_image
 from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
 from autosp.verifier.rescan import load_scanner
 
@@ -180,11 +180,13 @@ def check_local_tools(docker: Docker = _docker, osv: OsvConfig | None = None) ->
     missing = [
         m for m, img in images.items() if docker(["image", "inspect", image_tag(img)]).returncode
     ]
+    if docker(["image", "inspect", uv_image()]).returncode:  # Task 054: uv.lock conversion
+        missing.append("uv")
     checks.append(
         Check(
             "test images",
             "FAIL" if missing else "PASS",
-            f"missing Python {', '.join(missing)} (run scripts/setup-test-images.sh)"
+            f"missing {', '.join(missing)} (run scripts/setup-test-images.sh)"
             if missing
             else f"Python {', '.join(images)} built",
         )

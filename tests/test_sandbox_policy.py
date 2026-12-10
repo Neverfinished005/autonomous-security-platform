@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from autosp.sandbox import docker_runner
 from autosp.sandbox.docker_runner import (
+    DEPS_PREFIX,
     Mount,
     SandboxPolicyError,
     SandboxSpec,
@@ -137,3 +139,38 @@ def test_local_test_images_are_never_pulled(tmp_path: Path) -> None:
     assert flag_value(local, "--pull") == "never"
     assert local.index("--pull") < local.index("autosp-python:3.11-abc")
     assert "--pull" not in build_run_args(spec(tmp_path), "n")
+
+
+# ---------- Task 054: the dependency directory and the fetch run ----------
+
+
+def test_deps_dir_mounts_read_only_at_deps(tmp_path: Path) -> None:
+    with job_workspace(prefix=DEPS_PREFIX) as deps:
+        args = build_run_args(spec(tmp_path, extra_mounts=(Mount(deps / "site", "/deps"),)), "n")
+        assert f"type=bind,src={(deps / 'site').resolve()},dst=/deps,readonly" in args
+        for bad in (Mount(deps / "site", "/deps", read_only=False), Mount(deps, "/workspace/x")):
+            with pytest.raises(SandboxPolicyError, match="read-only at /deps"):
+                build_run_args(spec(tmp_path, extra_mounts=(bad,)), "n")
+
+
+def test_deps_prefix_outside_the_temp_root_is_not_a_deps_dir(tmp_path: Path) -> None:
+    fake = tmp_path / f"{DEPS_PREFIX}x"  # under pytest's own folder, not made by job_workspace
+    fake.mkdir()
+    with job_workspace() as ws, pytest.raises(SandboxPolicyError, match="outside"):
+        build_run_args(spec(ws, extra_mounts=(Mount(fake, "/deps"),)), "n")
+
+
+def test_only_run_fetch_gets_a_network_and_keeps_every_other_control(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[list[str]] = []
+    monkeypatch.setattr(docker_runner, "_execute", lambda args, s, n: seen.append(args))
+    docker_runner.run_fetch(spec(tmp_path))
+    (args,) = seen
+    assert flag_value(args, "--network") == "bridge"
+    assert args[args.index("--cap-drop") + 1] == "ALL" and "--read-only" in args
+    assert flag_value(args, "--user") == "65532:65532"
+    with pytest.raises(SandboxPolicyError, match="network"):
+        docker_runner.run_fetch(spec(tmp_path, network="autosp-int-x"))
+    with pytest.raises(SandboxPolicyError, match="network"):  # a test spec can never ask for it
+        build_run_args(spec(tmp_path, network="bridge"), "n")
