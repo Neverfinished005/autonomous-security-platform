@@ -35,7 +35,8 @@ from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, TransitionError, transition
 from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tree
-from autosp.unittest_output import UnitTestRun, parse_unittest
+from autosp.testplan import TestPlan
+from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
 from autosp.verifier import sqli_oracle
 from autosp.verifier.rescan import ScannerConfig
@@ -44,7 +45,6 @@ from autosp.verifier.xss_oracle import ORACLE_VERSION, build_oracle_test
 from autosp.workspace import EXCLUDED
 
 STAGE = "verifier"
-VERIFIER_IMAGE = "python:3.11.9-slim-bookworm"
 SCRATCH = "autosp_verify"
 CORPUS_DIR = Path(__file__).parent / "payloads"
 SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw"})
@@ -123,21 +123,22 @@ def _run_tests(
     usage: UsageLog,
     job_id: str,
     finding_id: str,
+    plan: TestPlan,
 ) -> UnitTestRun:
     (tree / SCRATCH).mkdir(exist_ok=True)
     (tree / SCRATCH / "__init__.py").write_text("", "utf-8")
     for name, source in tests.items():
         (tree / SCRATCH / name).write_text(source, "utf-8")
     spec = SandboxSpec(
-        image=VERIFIER_IMAGE,
-        command=("python", "-m", "unittest", "discover", "-s", SCRATCH, "-t", ".", "-v"),
+        image=plan.image,
+        command=plan.command(SCRATCH),
         workspace=tree,
         env=(("PYTHONDONTWRITEBYTECODE", "1"),),
         timeout_s=120.0,
     )
     result = runner(spec)
     usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
-    return parse_unittest(result)
+    return plan.parse(result)
 
 
 # ---------- Gate 2 helpers: substitute payload literals in RED's test ----------
@@ -358,9 +359,11 @@ def verify(
     usage: UsageLog,
     runner: Runner = sandbox_run,
     scanner: ScannerConfig | None = None,
+    plan: TestPlan | None = None,
 ) -> VerificationResult:
     if job.state is not State.RETEST:
         raise ValueError(f"job must be in RETEST, not {job.state}")
+    plan = plan or TestPlan()
     transition(job, State.VERIFICATION)
     gates: list[GateResult] = []
     red_src, red_sha = _load_artifact(artifact_dir, red_test_ref)
@@ -375,12 +378,12 @@ def verify(
                 original, ws, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDED)
             )
             on_orig = _run_tests(
-                ws, {"test_red.py": red_src}, runner, usage, job.job_id, finding.finding_id
+                ws, {"test_red.py": red_src}, runner, usage, job.job_id, finding.finding_id, plan
             )
         with job_workspace(prefix="autosp-g1p-") as ws:
             build_patched_tree(original, patch, ws)
             on_patch = _run_tests(
-                ws, {"test_red.py": red_src}, runner, usage, job.job_id, finding.finding_id
+                ws, {"test_red.py": red_src}, runner, usage, job.job_id, finding.finding_id, plan
             )
         detail = [
             f"original: ran={on_orig.ran} failures={on_orig.failures} errors={on_orig.errors}",
@@ -449,7 +452,7 @@ def verify(
     else:
         with job_workspace(prefix="autosp-g2-") as ws:
             build_patched_tree(original, patch, ws)
-            run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id)
+            run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id, plan)
         fallback: list[str] = []
         unreachable = False
         if gate2_rule == sqli_oracle.ORACLE_VERSION and run.skipped:
@@ -468,7 +471,9 @@ def verify(
                 expected = len(variants)
                 with job_workspace(prefix="autosp-g2f-") as ws:
                     build_patched_tree(original, patch, ws)
-                    run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id)
+                    run = _run_tests(
+                        ws, variants, runner, usage, job.job_id, finding.finding_id, plan
+                    )
         detail = [
             f"variants={expected} ran={run.ran} failures={run.failures} errors={run.errors}",
             f"rule={gate2_rule}",

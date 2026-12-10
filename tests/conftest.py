@@ -6,7 +6,9 @@ from collections.abc import Iterator
 
 import pytest
 
-SANDBOX_IMAGES = ("busybox:1.36.1", "python:3.11.9-slim-bookworm")
+from autosp.testplan import DEFAULT_PYTHON, build_image
+
+SANDBOX_IMAGES = ("busybox:1.36.1",)
 POSTGRES_IMAGE = "postgres:16.4"
 
 
@@ -24,6 +26,7 @@ def docker() -> None:
     if _docker_available():
         for image in SANDBOX_IMAGES:
             subprocess.run(["docker", "pull", "-q", image], capture_output=True, check=False)
+        build_image(DEFAULT_PYTHON)  # Task 053: the autosp test image every sandboxed run uses
         return
     if os.environ.get("CI") == "true" or os.environ.get("AUTOSP_REQUIRE_DOCKER") == "1":
         pytest.fail("Docker is required here for sandbox integration tests")

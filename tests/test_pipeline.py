@@ -22,6 +22,7 @@ from autosp.pipeline import (
     run_pipeline,
 )
 from autosp.state_machine import State
+from autosp.testplan import TestSetupError, build_image, resolve
 from tests.fake_github import fake_github
 from tests.test_blue import patch_script
 from tests.test_red import APP, REPRO_TEST, script_for
@@ -188,6 +189,41 @@ def test_sqli_end_to_end_to_human_approved_merge(
         ).fetchone()
         assert saved is not None and saved[0] == "verified" and saved[1] is not None
         assert verify_chain(conn, tenant).ok
+
+
+@pytest.mark.usefixtures("docker")
+def test_pytest_repo_on_python_313_end_to_end(
+    postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    """Task 053: pytest suite with fixtures, version from requires-python, every stage on it."""
+    app = APP.parent / "pytest_sqli_app"
+    plan = resolve(app, runner="auto")
+    assert (plan.runner, plan.python) == ("pytest", "3.13")
+    build_image("3.13")
+    with fake_github() as gh:
+        cfg = config(tenant, tmp_path, repo=app, test_plan=plan)
+        deps = PipelineDeps(
+            dsn=postgres_dsn,
+            model_factory=factory(patch_script),
+            github=GitHubClient(gh.base_url, gh.installation_token),
+        )
+        result = run_pipeline(FIXTURE.read_bytes(), cfg, deps)
+    (run,) = result.runs
+    assert run.finding.reproduction is not None
+    assert "pytest on Python 3.13" in run.finding.reproduction
+    assert run.verification is not None, run.notes
+    assert run.verification.outcome is VerificationOutcome.VERIFIED_FIXED, run.verification
+    gate2 = next(g for g in run.verification.gates if g.gate == "gate2")
+    assert "rule=sqli-queryshape-v1" in gate2.details, gate2  # the code-owned rule, no fallback
+    assert run.job.state is State.MERGE_REVIEW
+
+
+def test_unsupported_python_is_refused_before_any_work(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".python-version").write_text("3.9\n", "utf-8")
+    with pytest.raises(TestSetupError, match=".python-version"):
+        config(uuid.uuid4(), tmp_path, repo=repo)
 
 
 @pytest.mark.usefixtures("docker")

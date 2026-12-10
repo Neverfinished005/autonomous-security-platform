@@ -18,6 +18,11 @@ grouping = "off"
 # notifications (Task 047): "off" (default) or "slack". "slack" also needs slack_webhook_env, the NAME
 # of the environment variable holding that tenant's webhook URL. The URL never goes in this file.
 notifications = "off"
+# Tests (Task 053): test_runner is "unittest" (default), "pytest" or "auto" (pytest when the repo has
+# pytest.ini, a root conftest.py or [tool.pytest*] in pyproject.toml). Optional test_args (argv list,
+# no shell) and python ("3.12"; default: the repo's .python-version, then requires-python, then 3.11).
+# Set per repo under the tenant: [tenant."<id>".repo."owner/name"]. `run` flags win over this file.
+test_runner = "unittest"
 
 # Dev tenant only (autosp-test and testapps).
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376"]
@@ -28,3 +33,7 @@ slack_webhook_env = "AUTOSP_SLACK_WEBHOOK_URL"
 # [tenant."<tenant uuid>"]
 # major_version_jumps = "review"
 # retention = "off"
+# [tenant."<tenant uuid>".repo."owner/name"]
+# test_runner = "pytest"
+# test_args = ["tests/unit"]
+# python = "3.12"

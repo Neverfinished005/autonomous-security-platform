@@ -21,6 +21,7 @@ from autosp.agents.transports import TRANSPORTS
 from autosp.github.app_auth import make_app_jwt
 from autosp.github.client import GitHubClient, GitHubError
 from autosp.tenant_policy import DEFAULT_PATH as TENANT_POLICIES
+from autosp.testplan import image_tag, load_images
 from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
 from autosp.verifier.rescan import load_scanner
 
@@ -164,6 +165,7 @@ def check_local_tools(docker: Docker = _docker, osv: OsvConfig | None = None) ->
     )
     if not up:
         checks.append(Check("semgrep image", "SKIP", "needs Docker"))
+        checks.append(Check("test images", "SKIP", "needs Docker"))
         return checks
     image = load_scanner().image
     present = docker(["image", "inspect", "--format", "{{.Id}}", image]).returncode == 0
@@ -172,6 +174,19 @@ def check_local_tools(docker: Docker = _docker, osv: OsvConfig | None = None) ->
             "semgrep image",
             "PASS" if present else "FAIL",
             "pinned image present" if present else "missing (run scripts/setup-scanners.sh)",
+        )
+    )
+    images = load_images()  # Task 053: one per supported Python version
+    missing = [
+        m for m, img in images.items() if docker(["image", "inspect", image_tag(img)]).returncode
+    ]
+    checks.append(
+        Check(
+            "test images",
+            "FAIL" if missing else "PASS",
+            f"missing Python {', '.join(missing)} (run scripts/setup-test-images.sh)"
+            if missing
+            else f"Python {', '.join(images)} built",
         )
     )
     return checks

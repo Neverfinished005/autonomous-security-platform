@@ -64,7 +64,8 @@ from autosp.sandbox import run as sandbox_run
 from autosp.speed import job_line
 from autosp.state_machine import TERMINAL, Job, State, transition
 from autosp.tenant_policy import TenantPolicy, load_tenant_policy
-from autosp.testing import DEFAULT_TEST_COMMAND, Baseline, RegressionReport, run_regression
+from autosp.testing import Baseline, RegressionReport, run_regression
+from autosp.testplan import TestPlan, plan_for, require_image
 from autosp.triage import TriagePolicy, TriageResult, triage
 from autosp.usage import LlmUsage, UsageEvent, UsageLog
 from autosp.verifier import VerificationResult, verify
@@ -109,7 +110,7 @@ class PipelineConfig:
     max_wall_seconds: float = 3600.0
     github_repo: str | None = None
     base_branch: str = "main"
-    test_command: tuple[str, ...] = DEFAULT_TEST_COMMAND
+    test_plan: TestPlan | None = None  # None: tenant/github_repo settings, then the repo's files
     false_closure: SamplingPolicy = field(default_factory=load_policy)
     osv: OsvConfig | None = None  # None: config/scanners.toml (tests pass the fixture database)
     tenant_policy: TenantPolicy | None = None  # None: config/tenant_policies.toml for this tenant
@@ -123,6 +124,14 @@ class PipelineConfig:
                 "assessment id must be 1-64 characters: letters, digits, '.', '_' or '-', "
                 "starting with a letter or digit"
             )
+        if self.test_plan is None:  # Task 053: refused here (TestSetupError), before any model call
+            plan = plan_for(self.repo, self.tenant_id, self.github_repo)
+            object.__setattr__(self, "test_plan", plan)
+
+    @property
+    def tests(self) -> TestPlan:
+        assert self.test_plan is not None  # set in __post_init__
+        return self.test_plan
 
 
 @dataclass
@@ -329,6 +338,13 @@ def _check_provider_scope(cfg: PipelineConfig, deps: PipelineDeps) -> None:
     check = getattr(deps.model_factory, "check_repo", None)
     if callable(check):
         check(cfg.repo)
+    _check_test_image(cfg, deps)
+
+
+def _check_test_image(cfg: PipelineConfig, deps: PipelineDeps) -> None:
+    """Task 053: refuse before any model call when the repo's test image isn't built."""
+    if deps.runner is sandbox_run:  # injected runners (tests) don't use Docker images
+        require_image(cfg.tests)
 
 
 # ---------- Task 040: recommendation mode ----------
@@ -540,6 +556,7 @@ def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pip
         raise ScopeError("no authorization basis recorded for this assessment")
     if not cfg.repo.is_dir():
         raise ScopeError(f"repository {cfg.repo} is not available")
+    _check_test_image(cfg, deps)
 
     pairs = parse_osv(osv, cfg.assessment_id, cfg.repo)
     raw_sha = hashlib.sha256(osv).hexdigest()
@@ -877,7 +894,7 @@ def _group_attempt(
             client=_model("blue", leader, cfg, deps),
             usage=shared,
             runner=deps.runner,
-            test_command=cfg.test_command,
+            plan=cfg.tests,
             also=tuple(r.finding for r in alive[1:]),
         )
         with tenant_session(deps.dsn, cfg.tenant_id) as conn:
@@ -893,7 +910,7 @@ def _group_attempt(
             finding_id=leader.finding.finding_id,
             usage=shared,
             runner=deps.runner,
-            command=cfg.test_command,
+            plan=cfg.tests,
             baseline=baseline,
         )
         baseline = regression.baseline
@@ -924,6 +941,7 @@ def _verify_member(
         artifact_dir=cfg.artifact_dir,
         usage=run.usage,
         runner=deps.runner,
+        plan=cfg.tests,
     )
     run.verification = result
     detail = {"outcome": result.outcome.value, "group_id": group_id}
@@ -1006,6 +1024,7 @@ def _investigate(run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> st
         job_id=job.job_id,
         artifact_dir=cfg.artifact_dir,
         runner=deps.runner,
+        plan=cfg.tests,
     )
     tier = run.red.report.evidence_tier
     rejected = list(run.red.rejected_tool_calls)
@@ -1053,7 +1072,7 @@ def _fix(
             client=_model("blue", run, cfg, deps),
             usage=run.usage,
             runner=deps.runner,
-            test_command=cfg.test_command,
+            plan=cfg.tests,
         )
         _persist(cfg, deps, run, "blue.completed", {"escalation": blue.escalation_reason})
         if blue.patch is None:
@@ -1069,7 +1088,7 @@ def _fix(
             finding_id=finding.finding_id,
             usage=run.usage,
             runner=deps.runner,
-            command=cfg.test_command,
+            plan=cfg.tests,
             baseline=baseline,
         )
         baseline = regression.baseline
@@ -1087,6 +1106,7 @@ def _fix(
             artifact_dir=cfg.artifact_dir,
             usage=run.usage,
             runner=deps.runner,
+            plan=cfg.tests,
         )
         _persist(
             cfg, deps, run, "verification.completed", {"outcome": run.verification.outcome.value}
@@ -1143,7 +1163,7 @@ def _process_dependency(
         finding_id=finding.finding_id,
         usage=run.usage,
         runner=deps.runner,
-        command=cfg.test_command,
+        plan=cfg.tests,
     )
     _persist(cfg, deps, run, "regression.completed", {"outcome": regression.outcome.value})
     if current_state(job) is State.REMEDIATION:

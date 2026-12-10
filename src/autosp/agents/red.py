@@ -29,11 +29,11 @@ from autosp.models import Finding, FindingStatus
 from autosp.payload import payload_unused
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
-from autosp.unittest_output import UnitTestRun, parse_unittest
+from autosp.testplan import TestPlan
+from autosp.unittest_output import UnitTestRun
 from autosp.usage import LlmUsage, SandboxUsage, UsageLog
 
 STAGE = "red"
-RED_IMAGE = "python:3.11.9-slim-bookworm"
 RED_TOOLS = ("read_file", "write_test", "run_tests", "finish")
 SCRATCH = "autosp_red"  # importable package name; unittest discovery needs one
 MAX_READ_BYTES = 20_000
@@ -48,6 +48,16 @@ SYSTEM_PROMPT = (
     "network. Tools: read_file(path), write_test(filename, content), run_tests(), "
     "finish(hypothesis, prerequisites, expected_result, confidence). " + UNTRUSTED_NOTICE
 )
+# Task 053: still unittest.TestCase classes under pytest; the Gate 2 rules drive those (D-047).
+PYTEST_NOTE = (
+    " This repo's tests run under pytest with its own pytest configuration and root "
+    "conftest.py; still write unittest.TestCase classes, without pytest fixture arguments."
+)
+
+
+def system_prompt(plan: TestPlan) -> str:
+    return SYSTEM_PROMPT + (PYTEST_NOTE if plan.runner == "pytest" else "")
+
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 
@@ -158,18 +168,18 @@ def _store_artifact(artifact_dir: Path, data: bytes) -> str:
 
 
 def _run_tests(
-    ws: Path, runner: Runner, usage: UsageLog, job_id: str, finding_id: str
+    ws: Path, runner: Runner, usage: UsageLog, job_id: str, finding_id: str, plan: TestPlan
 ) -> UnitTestRun:
     spec = SandboxSpec(
-        image=RED_IMAGE,
-        command=("python", "-m", "unittest", "discover", "-s", SCRATCH, "-t", ".", "-v"),
+        image=plan.image,
+        command=plan.command(SCRATCH),
         workspace=ws,
         env=(("PYTHONDONTWRITEBYTECODE", "1"),),
         timeout_s=60.0,
     )
     result = runner(spec)
     usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
-    return parse_unittest(result)
+    return plan.parse(result)
 
 
 def reproduce(
@@ -182,7 +192,9 @@ def reproduce(
     artifact_dir: Path,
     runner: Runner = sandbox_run,
     max_steps: int = 8,
+    plan: TestPlan | None = None,
 ) -> RedRun:
+    plan = plan or TestPlan()
     target = _target_path(finding)
     run = RedRun(
         report=RedReport(
@@ -226,7 +238,7 @@ def reproduce(
 
         for _ in range(max_steps):
             response = client.complete(
-                ModelRequest(STAGE, SYSTEM_PROMPT, tuple(messages), RED_TOOLS)
+                ModelRequest(STAGE, system_prompt(plan), tuple(messages), RED_TOOLS)
             )
             usage.record(
                 LlmUsage(
@@ -287,7 +299,7 @@ def reproduce(
                 run.tool_log.append("write_test: ok")
                 messages.append(Message("tool", f"wrote {SCRATCH}/{name}"))
             elif call.name == "run_tests":
-                tr = _run_tests(ws, runner, usage, job_id, finding.finding_id)
+                tr = _run_tests(ws, runner, usage, job_id, finding.finding_id, plan)
                 last_run = tr
                 summary = f"ran={tr.ran} failures={tr.failures} errors={tr.errors}"
                 run.tool_log.append(f"run_tests: {summary}")
@@ -307,7 +319,7 @@ def reproduce(
 
         if test_name is not None:
             source = (ws / SCRATCH / test_name).read_text("utf-8")
-            final = _run_tests(ws, runner, usage, job_id, finding.finding_id)  # independent run
+            final = _run_tests(ws, runner, usage, job_id, finding.finding_id, plan)  # independent
             report.test_identifier = f"{SCRATCH}/{test_name}"
             report.observed_result = (
                 f"ran={final.ran} failures={final.failures} errors={final.errors}"
@@ -333,7 +345,7 @@ def reproduce(
 
     report.cleanup_status = "workspace deleted"
     if report.evidence_tier is EvidenceTier.E2:
-        finding.reproduction = f"{report.test_identifier} (unittest, sandboxed)"
+        finding.reproduction = f"{report.test_identifier} ({plan.label}, sandboxed)"
         finding.evidence_refs.extend(report.evidence_refs)
         finding.status = FindingStatus.CONFIRMED
     return run

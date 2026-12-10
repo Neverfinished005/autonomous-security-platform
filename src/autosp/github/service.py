@@ -436,7 +436,7 @@ class WebhookService:
         else:
             client = self.cfg.github(installation, fix_pr.repo)
             files, run, reason, left_out = prepare_group(
-                reqs, client, self.cfg.artifact_dir, self.cfg.runner, UsageLog()
+                reqs, client, self.cfg.artifact_dir, self.cfg.runner, UsageLog(), tenant
             )
         if files is None or run is None:
             with tenant_session(self.cfg.dsn, tenant) as conn:

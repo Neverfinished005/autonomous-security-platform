@@ -3,10 +3,18 @@ from pathlib import Path
 import pytest
 
 from autosp.agents.model_client import FakeModelClient, ToolCall
-from autosp.agents.red import SCRATCH, SYSTEM_PROMPT, EvidenceTier, Runner, reproduce
+from autosp.agents.red import (
+    PYTEST_NOTE,
+    SCRATCH,
+    SYSTEM_PROMPT,
+    EvidenceTier,
+    Runner,
+    reproduce,
+)
 from autosp.ingest import parse_sarif
 from autosp.models import Finding, FindingStatus
 from autosp.sandbox import SandboxResult, SandboxSpec
+from autosp.testplan import TestPlan
 from autosp.usage import LlmUsage, SandboxUsage, UsageLog
 
 APP = Path(__file__).resolve().parents[1] / "testapps" / "sqli_app"
@@ -123,6 +131,49 @@ def test_write_test_filename_restricted(tmp_path: Path, name: str) -> None:
     _, result, _, _ = go(tmp_path, script, runner)
     assert any(r.startswith("write_test") for r in result.rejected_tool_calls)
     assert result.report.test_identifier is None
+
+
+PYTEST = TestPlan("pytest")
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        "FAILED autosp_red/test_repro.py::Repro::test_x - ZeroDivisionError: division by zero\n"
+        "=== 1 failed in 0.1s ===\n",  # a crash is not a reproduction
+        "=== 1 xfailed in 0.1s ===\n",
+        "=== 1 skipped in 0.1s ===\n",
+        "=== 1 passed in 0.1s ===\n",
+    ],
+)
+def test_pytest_crash_xfail_or_skip_never_reaches_e2(tmp_path: Path, stdout: str) -> None:
+    """Task 053: under pytest only an assertion failure counts as 'fails on the original'."""
+    runner, calls = fake_runner(stdout=stdout, stderr="")
+    f = sqli_finding()
+    run = reproduce(
+        f, APP, client=FakeModelClient(script_for(REPRO_TEST, "h")), usage=UsageLog(),
+        job_id="j1", artifact_dir=tmp_path / "art", runner=runner, plan=PYTEST,
+    )  # fmt: skip
+    assert run.report.evidence_tier is not EvidenceTier.E2
+    assert calls[0].command[:3] == ("python", "-m", "pytest")
+    assert calls[0].image == PYTEST.image
+
+
+def test_pytest_assertion_failure_reaches_e2_and_prompt_names_pytest(tmp_path: Path) -> None:
+    stdout = (
+        "FAILED autosp_red/test_repro.py::Repro::test_x - AssertionError: rows\n"
+        "=== 1 failed in 0.1s ===\n"
+    )
+    runner, _ = fake_runner(stdout=stdout, stderr="")
+    f = sqli_finding()
+    client = FakeModelClient(script_for(REPRO_TEST, "h"))
+    run = reproduce(
+        f, APP, client=client, usage=UsageLog(), job_id="j1", artifact_dir=tmp_path / "art",
+        runner=runner, plan=PYTEST,
+    )  # fmt: skip
+    assert run.report.evidence_tier is EvidenceTier.E2
+    assert "pytest on Python 3.11" in (f.reproduction or "")
+    assert client.requests[0].system == SYSTEM_PROMPT + PYTEST_NOTE
 
 
 def test_scanner_text_only_inside_untrusted_block(tmp_path: Path) -> None:

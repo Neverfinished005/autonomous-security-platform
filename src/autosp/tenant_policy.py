@@ -16,6 +16,8 @@ ISSUE_POLICIES = frozenset({"off", "on"})
 GROUPING_POLICIES = frozenset({"off", "same_function"})
 NOTIFICATION_POLICIES = frozenset({"off", "slack"})
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+# Task 053: how tests run; read by autosp.testplan (also per repo, [tenant."<id>".repo."o/n"]).
+TEST_KEYS = frozenset({"test_runner", "test_args", "python"})
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,8 @@ class TenantPolicy:
 def load_tenant_policy(tenant_id: uuid.UUID, path: Path = DEFAULT_PATH) -> TenantPolicy:
     data = tomllib.loads(path.read_text("utf-8")) if path.is_file() else {}
     merged = {**data.get("default", {}), **data.get("tenant", {}).get(str(tenant_id), {})}
-    policy = TenantPolicy(**{k: str(v) for k, v in merged.items()})
+    skip = TEST_KEYS | {"repo"}
+    policy = TenantPolicy(**{k: str(v) for k, v in merged.items() if k not in skip})
     if policy.major_version_jumps not in MAJOR_JUMP_POLICIES:
         raise ValueError(
             "tenant_policies.toml: major_version_jumps must be one of "

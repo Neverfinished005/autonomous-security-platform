@@ -24,11 +24,11 @@ from autosp.policy import SUPPRESSION_MARKERS, is_protected
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
+from autosp.testplan import TestPlan
 from autosp.usage import LlmUsage, SandboxUsage, UsageLog
 from autosp.workspace import changed_files, disposable_copy, snapshot, unified_diff
 
 STAGE = "blue"
-BLUE_IMAGE = "python:3.11.9-slim-bookworm"
 BLUE_TOOLS = ("read_file", "write_file", "run_tests", "finish")
 MAX_READ_BYTES = 20_000
 MAX_WRITE_BYTES = 200_000
@@ -120,16 +120,7 @@ def remediate(
     usage: UsageLog,
     runner: Runner = sandbox_run,
     max_steps: int = 10,
-    test_command: tuple[str, ...] = (
-        "python",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests",
-        "-t",
-        ".",
-    ),
+    plan: TestPlan | None = None,
     also: tuple[Finding, ...] = (),  # Task 046: same root cause; locations only, never RED's tests
 ) -> BlueRun:
     if finding.status is not FindingStatus.CONFIRMED:
@@ -141,10 +132,12 @@ def remediate(
     escalate: list[str] = []
     last_test_output = ""
 
+    plan = plan or TestPlan()
+
     def run_tests(ws: Path) -> str:
         spec = SandboxSpec(
-            image=BLUE_IMAGE,
-            command=test_command,
+            image=plan.image,
+            command=plan.command(),
             workspace=ws,
             env=(("PYTHONDONTWRITEBYTECODE", "1"),),
             timeout_s=120.0,
@@ -262,7 +255,7 @@ def remediate(
         affected_files=files,
         test_additions=[],
         patched_files=patched_files,
-        test_commands=[" ".join(test_command)],
+        test_commands=[" ".join(plan.command()) + f" ({plan.label})"],
         test_results=final_tests,
         residual_concerns=str(finish_args.get("residual_concerns", "")),
         rollback_instructions="Revert with `git apply -R` on this diff or revert the merge.",

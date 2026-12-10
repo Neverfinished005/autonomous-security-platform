@@ -71,7 +71,30 @@ from autosp.pipeline import (
     run_resume,
     run_scan,
 )
+from autosp.testplan import SETTING_RUNNERS, TestPlan, TestSetupError, plan_for
 from autosp.usage import UsageLog
+
+
+def _test_flags(p: argparse.ArgumentParser) -> None:
+    """Task 053: one-off test settings; they win over config/tenant_policies.toml."""
+    p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS))
+    p.add_argument(
+        "--test-arg",
+        action="append",
+        help="argument for the suite's test command (repeatable; --test-arg=-k for dashes)",
+    )
+    p.add_argument("--python", help="Python minor version for the tests, e.g. 3.12")
+
+
+def _test_plan(args: argparse.Namespace) -> TestPlan:
+    return plan_for(
+        args.repo,
+        args.tenant,
+        args.github_repo,
+        runner=args.test_runner,
+        python=args.python,
+        args=tuple(args.test_arg) if args.test_arg else None,
+    )
 
 
 def load_factory(spec: str) -> Callable[[str], ModelClient]:
@@ -124,6 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--max-cost-usd", type=float, default=25.0)
     r.add_argument("--github-repo")
     r.add_argument("--base-branch", default="main")
+    _test_flags(r)
     e = sub.add_parser("export", help="export one assessment with its audit trail")
     e.add_argument("--tenant", type=uuid.UUID, required=True)
     e.add_argument("--assessment", required=True)
@@ -205,6 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
     rs.add_argument("--max-cost-usd", type=float, default=25.0)
     rs.add_argument("--github-repo")
     rs.add_argument("--base-branch", default="main")
+    _test_flags(rs)
     bf = sub.add_parser("backfill-records", help="fill per-job records from report files (049)")
     bf.add_argument("--tenant", type=uuid.UUID, required=True)
     bf.add_argument("--artifacts", type=Path, default=Path("artifacts"))
@@ -420,10 +445,11 @@ def _resume(args: argparse.Namespace, dsn: str) -> int:
             max_cost_usd=args.max_cost_usd,
             github_repo=args.github_repo,
             base_branch=args.base_branch,
+            test_plan=_test_plan(args),
         )
         deps = PipelineDeps(dsn, load_factory(args.model_factory), github=github)
         result = run_resume(cfg, deps)
-    except (ScopeError, providers.DevRepoRefused) as exc:
+    except (ScopeError, TestSetupError, providers.DevRepoRefused) as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
     except providers.ProviderConfigError as exc:
@@ -681,8 +707,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             advise=args.advise,
             github_repo=args.github_repo,
             base_branch=args.base_branch,
+            test_plan=_test_plan(args),
         )
-    except ScopeError as exc:  # e.g. an assessment id unfit for job ids and branch names
+    except (ScopeError, TestSetupError) as exc:  # e.g. an assessment id unfit for branch names
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
     try:
@@ -701,7 +728,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             results = [run_pipeline_osv(args.osv.read_bytes(), cfg, deps)]
         else:
             results = [run_pipeline(args.sarif.read_bytes(), cfg, deps)]
-    except (ScopeError, providers.DevRepoRefused) as exc:
+    except (ScopeError, TestSetupError, providers.DevRepoRefused) as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
     for result in results:

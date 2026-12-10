@@ -27,6 +27,9 @@ PROTECTED_GLOBS = (
     "pyproject.toml",
     "setup.cfg",
     "tox.ini",
+    "pytest.ini",  # Task 053: test runner and Python version
+    "*/pytest.ini",
+    ".python-version",
     "ruff.toml",
     ".ruff.toml",
     ".flake8",

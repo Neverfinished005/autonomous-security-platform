@@ -31,7 +31,9 @@ from autosp.db import append_audit
 from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
-from autosp.unittest_output import UnitTestRun, parse_unittest
+from autosp.sandbox import run as sandbox_run
+from autosp.testplan import TestPlan, TestSetupError, plan_for, require_image
+from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
 from autosp.verifier.rescan import readable_by_sandbox
 
@@ -39,7 +41,6 @@ STAGE = "retention"
 REGRESSION_BRANCH_PREFIX = "autosp/regression-test/"
 TEST_DIR = "tests/autosp"
 CHECK_NAME = "autosp regression test"
-RETENTION_IMAGE = "python:3.11.9-slim-bookworm"
 MAX_TARBALL_BYTES = 200 * 1024 * 1024
 MAX_TAR_MEMBERS = 50_000
 
@@ -162,8 +163,14 @@ def extract_tarball(data: bytes, dest: Path) -> None:
 
 
 def rerun_on_tree(
-    tree: Path, files: dict[str, str], runner: Runner, usage: UsageLog, req: RetentionRequest
+    tree: Path,
+    files: dict[str, str],
+    runner: Runner,
+    usage: UsageLog,
+    req: RetentionRequest,
+    plan: TestPlan | None = None,
 ) -> UnitTestRun:
+    plan = plan or TestPlan()
     for rel, content in files.items():
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         (tree / rel).write_text(content, "utf-8")
@@ -171,8 +178,8 @@ def rerun_on_tree(
     # Desktop does not enforce it); the mount stays read-only.
     readable_by_sandbox(tree)
     spec = SandboxSpec(
-        image=RETENTION_IMAGE,
-        command=("python", "-m", "unittest", "discover", "-s", TEST_DIR, "-t", ".", "-v"),
+        image=plan.image,
+        command=plan.command(TEST_DIR),
         workspace=tree,
         env=(("PYTHONDONTWRITEBYTECODE", "1"),),
         timeout_s=120.0,
@@ -181,7 +188,7 @@ def rerun_on_tree(
     usage.record(
         SandboxUsage(req.job_id, req.finding_id, STAGE, result.wall_seconds, float(spec.cpus))
     )
-    return parse_unittest(result)
+    return plan.parse(result)
 
 
 def pr_body(
@@ -312,6 +319,7 @@ def prepare_group(
     artifact_dir: Path,
     runner: Runner,
     usage: UsageLog,
+    tenant_id: uuid.UUID | None = None,  # Task 053: the tenant's test settings for this repo
 ) -> tuple[dict[str, str] | None, UnitTestRun | None, str, list[str]]:
     """Task 046: one test file per member, all re-run together on the one merged tree. Task 049: a
     member with no usable RED test is left out and named; the others still get their tests."""
@@ -342,7 +350,13 @@ def prepare_group(
                 return None, None, f"{path} already exists in the merged tree", left_out
         if not (ws / TEST_DIR / "__init__.py").exists():
             files[f"{TEST_DIR}/__init__.py"] = ""
-        run = rerun_on_tree(ws, files, runner, usage, first)
+        try:
+            plan = plan_for(ws, tenant_id, first.repo) if tenant_id else TestPlan()
+            if runner is sandbox_run:
+                require_image(plan)
+        except TestSetupError as exc:
+            return None, None, f"test setup refused: {exc}", left_out
+        run = rerun_on_tree(ws, files, runner, usage, first, plan)
     if not run.all_passed:
         return (
             None,

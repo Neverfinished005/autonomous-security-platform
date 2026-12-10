@@ -39,7 +39,10 @@ from autosp.rollback import ROLLBACK_BRANCH_PREFIX
 
 CLASS_NAMES = {"CWE-89": "SQLi", "CWE-79": "XSS", "CWE-639": "IDOR", "SCA": "Dependency"}
 SQL_FALLBACK = "red-assertions (no observable SQL)"
-LANGUAGE_NOTE = "Python repositories only (unittest); other languages are not supported yet."
+LANGUAGE_NOTE = (
+    "Python repositories only (3.10-3.14, unittest or pytest, standard-library dependencies); "
+    "other languages are not supported yet."
+)
 
 # Fixed escalation categories, in display order.
 NO_REPRO = "No reproduction (RED did not produce a failing test)"

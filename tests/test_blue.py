@@ -191,6 +191,10 @@ def test_sandbox_locked_down_and_usage_recorded() -> None:
         ("pyproject.toml", True),
         ("src/conftest.py", True),
         ("app/testing_utils.py", False),
+        ("pytest.ini", True),  # Task 053
+        ("sub/pytest.ini", True),
+        (".python-version", True),
+        ("app/version.py", False),
     ],
 )
 def test_is_protected(path: str, expected: bool) -> None:

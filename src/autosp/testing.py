@@ -19,13 +19,12 @@ from autosp.policy import is_protected
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, TransitionError, transition
-from autosp.unittest_output import UnitTestRun, parse_unittest
+from autosp.testplan import TestPlan
+from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
 from autosp.workspace import EXCLUDED
 
 STAGE = "testing"
-TEST_IMAGE = "python:3.11.9-slim-bookworm"
-DEFAULT_TEST_COMMAND = ("python", "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v")
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 
@@ -74,18 +73,18 @@ def _run(
     usage: UsageLog,
     job_id: str,
     finding_id: str,
-    command: tuple[str, ...],
+    plan: TestPlan,
 ) -> UnitTestRun:
     spec = SandboxSpec(
-        image=TEST_IMAGE,
-        command=command,
+        image=plan.image,
+        command=plan.command(),
         workspace=ws,
         env=(("PYTHONDONTWRITEBYTECODE", "1"),),
         timeout_s=300.0,
     )
     result = runner(spec)
     usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
-    return parse_unittest(result)
+    return plan.parse(result)
 
 
 def measure_baseline(
@@ -95,11 +94,11 @@ def measure_baseline(
     finding_id: str,
     usage: UsageLog,
     runner: Runner = sandbox_run,
-    command: tuple[str, ...] = DEFAULT_TEST_COMMAND,
+    plan: TestPlan | None = None,
 ) -> Baseline:
     with job_workspace(prefix="autosp-base-") as ws:
         shutil.copytree(original, ws, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDED))
-        return Baseline(_run(ws, runner, usage, job_id, finding_id, command))
+        return Baseline(_run(ws, runner, usage, job_id, finding_id, plan or TestPlan()))
 
 
 def run_regression(
@@ -110,22 +109,23 @@ def run_regression(
     finding_id: str,
     usage: UsageLog,
     runner: Runner = sandbox_run,
-    command: tuple[str, ...] = DEFAULT_TEST_COMMAND,
+    plan: TestPlan | None = None,
     baseline: Baseline | None = None,
 ) -> RegressionReport:
     if job.state is not State.TESTING:
         raise ValueError(f"job must be in TESTING, not {job.state}")
+    plan = plan or TestPlan()
     baseline = baseline or measure_baseline(
         original,
         job_id=job.job_id,
         finding_id=finding_id,
         usage=usage,
         runner=runner,
-        command=command,
+        plan=plan,
     )
     with job_workspace(prefix="autosp-reg-") as ws:
         ignored = build_patched_tree(original, patch, ws)
-        run = _run(ws, runner, usage, job.job_id, finding_id, command)
+        run = _run(ws, runner, usage, job.job_id, finding_id, plan)
 
     reasons: list[str] = []
     if not baseline.run.all_passed:
