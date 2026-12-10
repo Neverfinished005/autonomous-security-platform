@@ -129,3 +129,11 @@ def test_workspace_deleted_after_job() -> None:
     with job_workspace() as path:
         (path / "file").write_text("x")
     assert not path.exists()
+
+
+def test_local_test_images_are_never_pulled(tmp_path: Path) -> None:
+    """Task 053: autosp-python:* is built locally; a same-named registry image must never run."""
+    local = build_run_args(spec(tmp_path, image="autosp-python:3.11-abc"), "n")
+    assert flag_value(local, "--pull") == "never"
+    assert local.index("--pull") < local.index("autosp-python:3.11-abc")
+    assert "--pull" not in build_run_args(spec(tmp_path), "n")

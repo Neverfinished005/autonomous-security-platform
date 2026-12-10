@@ -1,0 +1,290 @@
+"""How a repo's tests run (Task 053, D-047): runner, Python version and the autosp test image.
+
+Every stage that runs tests (RED, BLUE, the regression gate, the verifier, retention) takes a
+TestPlan instead of a fixed command and image. The runner and version come from the operator's
+settings or, failing that, from files in the repo; anything autosp can't map to a supported runner
+or Python version is refused with the reason, never run on a guess.
+"""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import re
+import subprocess
+import tomllib
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from autosp.sandbox import SandboxResult
+from autosp.tenant_policy import DEFAULT_PATH as POLICY_PATH
+from autosp.tenant_policy import TEST_KEYS
+from autosp.unittest_output import UnitTestRun, parse_pytest, parse_unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+IMAGES_PATH = ROOT / "config" / "python_images.toml"
+BUILD_DIR = ROOT / "docker" / "python-test"
+IMAGE_REPO = "autosp-python"  # local only: the sandbox runs autosp-* images with --pull never
+RUNNERS = frozenset({"unittest", "pytest"})
+SETTING_RUNNERS = RUNNERS | {"auto"}
+DEFAULT_RUNNER = "unittest"
+DEFAULT_PYTHON = "3.11"
+MAX_ARGS = 20
+# -vv: the summary keeps each failure's exception type, which the parser needs; -rs: skip reasons,
+# which the SQLi Gate 2 rule reads. No cache: the workspace is read-only.
+_PYTEST = (
+    "python", "-m", "pytest", "-p", "no:cacheprovider", "--rootdir=.", "-vv", "-rfEs", "--tb=short",
+)  # fmt: skip
+_OPS = {
+    "==": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+    "<=": lambda a, b: a <= b,
+    ">=": lambda a, b: a >= b,
+    "<": lambda a, b: a < b,
+    ">": lambda a, b: a > b,
+}
+
+
+class TestSetupError(ValueError):
+    """A test setup autosp refuses to guess: unknown runner, unsupported Python, bad settings."""
+
+    __test__ = False  # not a pytest test class
+
+
+@dataclass(frozen=True)
+class PythonImage:
+    minor: str
+    version: str  # full X.Y.Z of the pinned base, compared against requires-python
+    base: str
+
+
+@functools.cache
+def load_images(path: Path = IMAGES_PATH) -> dict[str, PythonImage]:
+    data = tomllib.loads(path.read_text("utf-8")).get("images", {})
+    images = {m: PythonImage(m, str(v["version"]), str(v["base"])) for m, v in data.items()}
+    for img in images.values():
+        if "@sha256:" not in img.base or not img.version.startswith(img.minor + "."):
+            raise ValueError(f"python_images.toml: {img.minor} must pin a digest and its version")
+    return images
+
+
+def image_tag(img: PythonImage, build_dir: Path = BUILD_DIR) -> str:
+    """Local tag of the test image; it changes whenever the base or the pytest pins change."""
+    h = hashlib.sha256(img.base.encode())
+    for name in ("Dockerfile", "requirements.txt"):
+        h.update((build_dir / name).read_bytes().replace(b"\r\n", b"\n"))
+    return f"{IMAGE_REPO}:{img.minor}-{h.hexdigest()[:12]}"
+
+
+@dataclass(frozen=True)
+class TestPlan:
+    __test__ = False  # not a pytest test class
+    runner: str = DEFAULT_RUNNER
+    python: str = DEFAULT_PYTHON
+    args: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.runner not in RUNNERS:
+            raise TestSetupError(f"test runner must be one of {sorted(RUNNERS)}: {self.runner!r}")
+        if self.python not in load_images():
+            raise TestSetupError(
+                f"Python {self.python} is not supported; autosp runs {', '.join(load_images())}"
+            )
+        if len(self.args) > MAX_ARGS or any(not a or "\0" in a for a in self.args):
+            raise TestSetupError(f"test args: at most {MAX_ARGS} non-empty strings without NUL")
+
+    @property
+    def image(self) -> str:
+        return image_tag(load_images()[self.python])
+
+    @property
+    def label(self) -> str:
+        return f"{self.runner} on Python {self.python}"
+
+    def command(self, target: str | None = None) -> tuple[str, ...]:
+        """The repo's suite, or (target) only autosp's own test directory, e.g. RED's scratch."""
+        if self.runner == "unittest":
+            if target is None and self.args:
+                return ("python", "-m", "unittest", *self.args)
+            start = target or "tests"
+            return ("python", "-m", "unittest", "discover", "-s", start, "-t", ".", "-v")
+        if target is not None:  # our files are test_*.py whatever the repo's python_files says
+            return (*_PYTEST, "-o", "python_files=test_*.py", target)
+        return (*_PYTEST, *self.args)
+
+    def parse(self, result: SandboxResult) -> UnitTestRun:
+        return parse_unittest(result) if self.runner == "unittest" else parse_pytest(result)
+
+
+def detect_runner(repo: Path) -> str:
+    """`auto`: pytest when the repo configures pytest, otherwise unittest."""
+    if (repo / "pytest.ini").is_file() or (repo / "conftest.py").is_file():
+        return "pytest"
+    pyproject = _pyproject(repo)
+    return "pytest" if "pytest" in pyproject.get("tool", {}) else "unittest"
+
+
+def repo_python(repo: Path) -> str:
+    """Minor version for the repo: .python-version, then requires-python, then the default."""
+    images = load_images()
+    supported = ", ".join(images)
+    pin = repo / ".python-version"
+    if pin.is_file():
+        lines = [s.strip() for s in pin.read_text("utf-8", "replace").splitlines()]
+        line = next((s for s in lines if s and not s.startswith("#")), "")
+        m = re.fullmatch(r"(\d+)\.(\d+)(?:\.\d+)?", line)
+        if m is None or f"{m[1]}.{m[2]}" not in images:
+            raise TestSetupError(f".python-version says {line[:40]!r}; autosp runs {supported}")
+        return f"{m[1]}.{m[2]}"
+    spec = _pyproject(repo).get("project", {}).get("requires-python")
+    if spec is None:
+        return DEFAULT_PYTHON
+    if not isinstance(spec, str):
+        raise TestSetupError("pyproject.toml: requires-python must be a string")
+    ok = [m for m, img in images.items() if satisfies(img.version, spec)]
+    if not ok:
+        raise TestSetupError(f"requires-python {spec!r} matches none of {supported}")
+    return max(ok, key=lambda m: tuple(int(p) for p in m.split(".")))
+
+
+def resolve(
+    repo: Path,
+    *,
+    runner: str = DEFAULT_RUNNER,
+    python: str | None = None,
+    args: tuple[str, ...] = (),
+) -> TestPlan:
+    if runner not in SETTING_RUNNERS:
+        raise TestSetupError(f"test runner must be one of {sorted(SETTING_RUNNERS)}")
+    chosen = detect_runner(repo) if runner == "auto" else runner
+    return TestPlan(chosen, python or repo_python(repo), tuple(args))
+
+
+def load_settings(
+    tenant_id: uuid.UUID, github_repo: str | None, path: Path = POLICY_PATH
+) -> dict[str, Any]:
+    """Operator test settings: [default], then [tenant."<id>"], then its repo."owner/name" table."""
+    data = tomllib.loads(path.read_text("utf-8")) if path.is_file() else {}
+    tenant = data.get("tenant", {}).get(str(tenant_id), {})
+    layers = [data.get("default", {}), tenant]
+    if github_repo:
+        layers.append(tenant.get("repo", {}).get(github_repo, {}))
+        unknown = set(layers[-1]) - TEST_KEYS
+        if unknown:
+            raise TestSetupError(f"tenant_policies.toml: unknown repo settings {sorted(unknown)}")
+    out: dict[str, Any] = {}
+    for layer in layers:
+        out.update({k: v for k, v in layer.items() if k in TEST_KEYS})
+    return out
+
+
+def plan_for(
+    repo: Path,
+    tenant_id: uuid.UUID,
+    github_repo: str | None,
+    *,
+    runner: str | None = None,
+    python: str | None = None,
+    args: tuple[str, ...] | None = None,
+    path: Path = POLICY_PATH,
+) -> TestPlan:
+    """The plan for one run: CLI flags, then the operator's settings, then the repo's files."""
+    s = load_settings(tenant_id, github_repo, path)
+    chosen = runner or s.get("test_runner", DEFAULT_RUNNER)
+    version = python or s.get("python")
+    argv = args if args is not None else s.get("test_args", [])
+    if (
+        not isinstance(chosen, str)
+        or not (version is None or isinstance(version, str))
+        or not isinstance(argv, list | tuple)
+        or not all(isinstance(a, str) for a in argv)
+    ):
+        raise TestSetupError(
+            'tenant_policies.toml: test_runner and python are strings (python = "3.12"), '
+            "test_args a list of strings"
+        )
+    return resolve(repo, runner=chosen, python=version, args=tuple(argv))
+
+
+def _pyproject(repo: Path) -> dict:  # type: ignore[type-arg]
+    path = repo / "pyproject.toml"
+    if not path.is_file():
+        return {}
+    try:
+        return tomllib.loads(path.read_text("utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise TestSetupError(f"pyproject.toml can't be read: {exc}") from exc
+
+
+_CLAUSE = re.compile(r"(~=|==|!=|<=|>=|<|>)\s*(\d+(?:\.\d+)*)(\.\*)?")
+
+
+def _release(text: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in text.split("."))
+
+
+def satisfies(version: str, spec: str) -> bool:
+    """PEP 440 check of a final X.Y.Z release against a requires-python specifier set.
+
+    Release versions only: `===`, pre/post/dev releases and local versions are refused.
+    """
+    v = _release(version)
+    for raw in spec.split(","):
+        clause = raw.strip()
+        if not clause:
+            continue
+        m = _CLAUSE.fullmatch(clause)
+        if m is None or (m[3] and m[1] not in ("==", "!=")):
+            raise TestSetupError(f"requires-python clause {clause!r} is not supported")
+        op, t = m[1], _release(m[2])
+        if m[3]:  # == / != with .*: prefix match
+            if (v[: len(t)] == t) != (op == "=="):
+                return False
+            continue
+        n = max(len(v), len(t))
+        a, b = v + (0,) * (n - len(v)), t + (0,) * (n - len(t))
+        if op == "~=":
+            if len(t) < 2:
+                raise TestSetupError(f"requires-python clause {clause!r} is not valid")
+            ok = a >= b and v[: len(t) - 1] == t[:-1]
+        else:
+            ok = _OPS[op](a, b)
+        if not ok:
+            return False
+    return True
+
+
+def image_present(tag: str) -> bool:
+    out = subprocess.run(["docker", "image", "inspect", tag], capture_output=True, check=False)
+    return out.returncode == 0
+
+
+def build_image(minor: str) -> str:
+    """Build (or reuse) the test image for `minor` and check its Python version. Needs network."""
+    img = load_images()[minor]
+    tag = image_tag(img)
+    if not image_present(tag):
+        subprocess.run(
+            ["docker", "build", "-q", "-t", tag, "--build-arg", f"BASE={img.base}",
+             "--label", f"autosp.python={img.version}", str(BUILD_DIR)],
+            check=True, capture_output=True,
+        )  # fmt: skip
+    got = subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", tag, "python", "-c",
+         "import platform, pytest; print(platform.python_version(), pytest.__version__)"],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    if not got or got[0] != img.version:
+        raise RuntimeError(f"{tag}: expected Python {img.version}, image reports {got}")
+    return tag
+
+
+def require_image(plan: TestPlan) -> None:
+    """Refuse a run whose test image isn't built, before any model call is spent."""
+    if not image_present(plan.image):
+        raise TestSetupError(
+            f"test image {plan.image} is not built; run: bash scripts/setup-test-images.sh "
+            f"{plan.python}"
+        )

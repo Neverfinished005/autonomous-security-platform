@@ -24,6 +24,7 @@ from pathlib import Path
 SANDBOX_USER = "65532:65532"
 NETWORK_NONE = "none"
 INTERNAL_PREFIX = "autosp-int-"
+LOCAL_IMAGE_PREFIX = "autosp-"  # Task 053: test images built by scripts/setup-test-images.sh
 
 # Sources that must never be mounted into a job, matched on path components.
 _FORBIDDEN_NAMES = (
@@ -155,6 +156,8 @@ def build_run_args(spec: SandboxSpec, name: str, *, detach: bool = False) -> lis
         args += ["--env", f"{key}={value}"]
     if detach:
         args.append("--detach")
+    if spec.image.startswith(LOCAL_IMAGE_PREFIX):  # built locally: never fetch a same-named one
+        args += ["--pull", "never"]
     args.append(spec.image)
     args.extend(spec.command)
     return args

@@ -1,0 +1,23 @@
+# Python versions autosp runs a repo's tests on (Task 053, D-047). One digest-pinned base per
+# minor version; scripts/setup-test-images.sh builds the autosp test image (base + hash-pinned
+# pytest, docker/python-test/) and checks `version` against the image. A repo asking for a version
+# not listed here is refused, never run on another one. Checked 2026-12-10.
+[images."3.10"]
+base = "python:3.10-slim-bookworm@sha256:5be5aaecb962a41567bc8041f1e9e3432cb085b037fe057f9a562630b2e4b370"
+version = "3.10.22"
+
+[images."3.11"]
+base = "python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1"
+version = "3.11.18"
+
+[images."3.12"]
+base = "python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64"
+version = "3.12.16"
+
+[images."3.13"]
+base = "python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
+version = "3.13.18"
+
+[images."3.14"]
+base = "python:3.14-slim-bookworm@sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7"
+version = "3.14.11"
