@@ -9,47 +9,11 @@ Gate 2 rule; D-043 retention loop; D-044 (2026-10-22) find, then fix-with-proof 
 (dependencies) -> D-039, D-040,
 D-040a, D-041, D-042, D-045.
 Since: D-046 (2026-12-02) dashboard access follows GitHub App installation access; D-047
-(2026-12-10) test images per Python version with hash-pinned pytest.
+(2026-12-10) test images per Python version with hash-pinned pytest; D-048 (2026-12-10)
+customer dependencies through a hash-checked wheel cache, no proxy.
 
 ## OPEN
-- **D-048 Customer dependencies through a hash-checked wheelhouse (OPEN, proposed 2026-12-10 for
-  Phase P2; amends the sandbox no-egress policy for one new step only).** Draft for the founder.
-  Nothing is built until this and Task 054's brief are approved.
-  - **Three steps, three containers.** (1) *Fetch*: downloads wheels, sees no customer code.
-    (2) *Unpack*: installs those wheels into a per-job directory, network `none`. (3) *Test*: today's
-    sandbox, unchanged, network `none`, with that directory mounted read-only and on PYTHONPATH.
-    Installing a wheel only unpacks files; no package code runs until step 3, which is already
-    where customer code runs.
-  - **What the fetch step gets.** Only a requirements list that autosp builds from the repo's lock
-    file and checks first: every line must be `name==version` with at least one `--hash`. Pip options
-    in the file (`--index-url`, `--extra-index-url`, `--trusted-host`, `-e`, `-r`), URLs, git, local
-    paths and environment markers it can't evaluate are refused, not passed through. The repo
-    itself never enters the fetch container.
-  - **Fetch command.** `pip download --only-binary=:all: --require-hashes --no-deps` inside the
-    repo's own autosp-python image (D-047), so wheel tags match the Python and platform the tests use.
-    A package with no wheel (sdist only) is refused and named; there is no build step.
-  - **Network for the fetch step only.** The fetch container sits on a per-job `--internal` network
-    whose only route out is a proxy that allows CONNECT to `pypi.org:443` and
-    `files.pythonhosted.org:443` and nothing else (no other hosts, ports, private, link-local or
-    metadata addresses, checked after DNS). Code enforces that only a fetch spec may use the proxy
-    network; a test spec with any network but `none` stays a SandboxPolicyError. The test sandbox
-    never gets internet access.
-  - **Lock formats in P2:** requirements.txt with hashes (pip-tools / `uv pip compile
-    --generate-hashes`), uv.lock and poetry.lock, including their dev/test groups (pytest plugins
-    live there). Anything else (no lock, unpinned ranges, private indexes, private packages) is
-    refused with the reason; `autosp check-repo` (P3) will report it.
-  - **Limits:** at most 400 wheels and 1 GiB per job; fetch timeout 10 minutes.
-  - **Record:** every wheel's file name and sha256, the lock file's sha256 and the proxy's
-    allowlist go into the job record and the evidence pack.
-  - **Open questions for the founder:**
-    1. *Pinned but unhashed requirements* (`flask==3.0.3` with no `--hash`): refuse (recommended for
-       P2), or take the hashes PyPI publishes at fetch time and record them as trust-on-first-use?
-    2. *Proxy*: a small autosp-owned CONNECT-only proxy in the standard library (recommended: no new
-       image, allowlist and address checks under our tests), or a digest-pinned squid image?
-    3. *Wheel cache*: one host cache keyed by wheel sha256 shared across tenants (recommended:
-       public, hash-verified files; tenants never see the cache), or one per tenant?
-  - **Unchanged:** D-047 images, protected paths, the human merge gate. Dependency *upgrades*
-    (D-040, D-040a) keep their current path until step 33 reuses this fetch.
+- None.
 
 ## DECIDED
 - **D-001 ICP phase (DECIDED 2026-10-14).** Phase 1: 20-150 engineer Series A-C companies with no
@@ -248,3 +212,44 @@ Since: D-046 (2026-12-02) dashboard access follows GitHub App installation acces
     assertion failure counts as a failure; any other exception in a test is an error.
   - CI builds the 3.11 image and one other version (3.13, in the pytest end-to-end test).
   - No customer dependency is installed (P2). The test sandbox keeps network `none`.
+- **D-048 Customer dependencies through a hash-checked wheel cache (DECIDED 2026-12-10, founder;
+  Phase P2, Task 054; amends the sandbox no-egress policy for one new step only).**
+  - **Three steps, three containers.** (1) *Fetch*: downloads wheels and never sees the repo.
+    (2) *Unpack*: installs those wheels into a per-job directory, network `none`. (3) *Test*: today's
+    sandbox, network `none`, with that directory mounted read-only and on PYTHONPATH. Installing a
+    wheel only unpacks files; no package code runs until step 3, where customer code already runs.
+  - **What the fetch step gets.** Only a requirements list autosp builds from the repo's lock and
+    checks first: every line `name==version`, optional marker, at least one `--hash=sha256:`. Pip
+    options (`--index-url`, `--extra-index-url`, `--trusted-host`, `-e`, `-r`, `-c`), URLs, git and
+    local paths are refused, never passed through.
+  - **Unhashed pins are refused.** A `name==version` line without `--hash` stops the run; the message
+    names every such line and says how to fix it (`pip-compile --generate-hashes` or `uv pip compile
+    --generate-hashes`). Taking whatever hashes PyPI returns at first fetch ("hash at first fetch")
+    is a possible later option, not part of P2.
+  - **Fetch command.** `pip download --isolated --no-cache-dir --index-url https://pypi.org/simple
+    --only-binary=:all: --require-hashes --no-deps`, inside the repo's own autosp-python image
+    (D-047) so wheel tags match the tests' Python and platform. An sdist-only package is refused and
+    named; there is no build step. autosp re-hashes every downloaded file against the lock outside
+    the container before keeping it.
+  - **Network for the fetch step only, and no proxy.** The fetch container uses Docker's default
+    bridge network with every other sandbox control (non-root, cap-drop ALL, read-only root, limits).
+    Its argv is built by one function in docker_runner.py; a SandboxSpec with any network but `none`
+    or an `autosp-int-*` network stays a SandboxPolicyError, so the test sandbox can never get it.
+    Why no proxy (founder's rule, 2026-12-10: drop it if it is only defence in depth; analysis in
+    Task 054, which the founder may still overturn): with no repo files, sanitized
+    input, wheels only and every hash checked, no package code runs in the fetch container and it
+    holds nothing secret. A proxy would only limit the damage of a remote-code bug in pip itself
+    triggered by a PyPI response over TLS, or of a bug in our own sanitizer (an index option slipping
+    through, which the sanitizer's tests cover instead): defence in depth, not worth owning
+    security-critical proxy code. Cloud-metadata egress is blocked at the host (Task 036 hosting
+    requirement, IMDSv2 with hop limit 1), as the AGENTS.md rule requires.
+  - **Lock formats:** see Task 054 (P2 scope).
+  - **Shared wheel cache.** One host cache for all tenants, keyed by wheel sha256. Files are written
+    atomically (temp file in the same directory, then rename), so a half-written wheel is never
+    used, and re-hashed every time they are read from the cache, not only when written. Accepted
+    cost: from fetch timing, one tenant could tell which public packages another tenant uses.
+  - **Limits:** at most 400 wheels and 1 GiB per job; fetch timeout 10 minutes.
+  - **Record:** every wheel's file name and sha256 and the lock file's sha256 go into the job record
+    and the evidence pack.
+  - **Unchanged:** D-047 images, the human merge gate. Dependency *upgrades* (D-040, D-040a) keep
+    their current path until step 33 reuses this fetch.
