@@ -160,7 +160,7 @@ Storing per-repo settings in the database (P4, step 14).
 - [x] PROTECTED_GLOBS covers pytest.ini and .python-version, with tests.
 - [x] Runbook and the evidence pack's language note say pytest or unittest, Python 3.10-3.14,
       standard-library dependencies until P2.
-- [ ] `bash scripts/verify.sh` green, output pasted, last line "recorded for <sha>".
+- [x] `bash scripts/verify.sh` green: 1191 passed, "ALL CHECKS PASSED (recorded for 1ff64ce)".
 - [x] PROGRESS.md, gaps doc section 7 (steps 19, 20 marked), architecture doc, ROADMAP updated.
 
 ## Plan
