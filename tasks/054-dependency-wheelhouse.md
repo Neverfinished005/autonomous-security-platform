@@ -1,6 +1,8 @@
 # Task 054: customer dependencies through a hash-checked wheel cache (Phase P2)
 
-Status: BRIEF, awaiting founder approval. Nothing built.
+Status: APPROVED 2026-12-10 with: hashed requirements files and uv.lock (poetry.lock to item 6);
+`dependencies = "off"` by default; uv in its own small image, not the test images; and the three
+changes below (pip locked down in code, target-platform fetch, BLUE's dependency-file check named).
 Window: Phase P, P2 (gaps doc section 7 steps 18 and 21; L2 part b). Decision: D-048 (decided
 2026-12-10). Depends on: 053. No migration.
 
@@ -45,20 +47,37 @@ New `src/autosp/deps.py`.
   extras with URLs, ranges) is refused with the line number.
 - **Unhashed pins:** refused. The message lists every such line and says: "regenerate with
   `pip-compile --generate-hashes` or `uv pip compile --generate-hashes`".
-- **uv.lock** (question 1): converted to the same hashed format by `uv export --frozen
-  --no-emit-project --all-groups --format requirements-txt` in a no-network sandbox that sees only
-  `pyproject.toml` and `uv.lock`. Its output then goes through the same strict parser.
+- **uv.lock:** converted to the same hashed format by `uv export --frozen --no-emit-project
+  --all-groups --format requirements-txt` in a no-network sandbox that sees only `pyproject.toml`
+  and `uv.lock`. uv lives in its own image, `autosp-uv:<inputs hash>` (digest-pinned python base +
+  hash-pinned uv wheel, docker/uv/), used for nothing else; the D-047 test images stay as they are.
+  Its output then goes through the same strict parser.
+- The requirements file pip reads is **rendered by autosp from the parsed fields** (name, version,
+  marker, hashes, each matched by its own pattern), never copied from the repo, so no option line
+  can reach pip.
 - Markers are kept and evaluated by pip inside the target image, so the right packages are picked
   for Linux and the repo's Python.
 
 ## 3. Fetch (the only step with network)
 - One function in docker_runner.py builds the fetch argv: every existing hardening flag, network
-  `bridge`, the repo's autosp-python image, a fixed command:
-  `python -m pip download --isolated --no-cache-dir --index-url https://pypi.org/simple
-  --only-binary=:all: --require-hashes --no-deps -r /workspace/req.txt -d /workspace/out
-  --find-links /workspace/have`. Its workspace holds only our checked requirements list and wheels
-  copied from the cache. `SandboxSpec` keeps refusing any network but `none`/`autosp-int-*`; a test
-  proves a test spec can't get `bridge`.
+  `bridge`, the repo's autosp-python image. `SandboxSpec` keeps refusing any network but
+  `none`/`autosp-int-*`; a test proves a test spec can't get `bridge`.
+- **pip is locked down in code.** The command is built by one function in deps.py and its flags are
+  constants, with no parameter that changes them: `python -m pip download --isolated --no-deps
+  --only-binary=:all: --require-hashes --index-url https://pypi.org/simple --no-cache-dir`, then
+  the target flags below, `-r /workspace/req.txt -d /workspace/out --find-links /workspace/have`.
+  `--isolated` makes pip ignore environment variables and config files, so pip uses only that
+  index even if something slipped past the input check. **Test (Docker):** the fetch runs with
+  `PIP_INDEX_URL` and `PIP_CONFIG_FILE` (a pip.conf naming another, unreachable host) injected into
+  the container, and still downloads from PyPI.
+- **Wheels for the test image's platform, not the host's.** Before fetching, autosp asks the run's
+  test image for its tags (`pip._vendor.packaging.tags.sys_tags()` run inside the image, network
+  `none`) and passes `--platform` (each compatible platform, in order), `--python-version`,
+  `--implementation` and `--abi` from that answer. A package with no wheel for that target is
+  refused and named, the same as one with no wheel at all. **Tests:** a unit test where the probe
+  reports manylinux/cp313 and the host is Windows, checking the argv carries the image's tags and
+  none of the host's; a Docker test where a Windows-only wheel (pywin32) is refused by name.
+- Its workspace holds only our rendered requirements list and wheels copied from the cache.
 - After the run, autosp re-hashes every file in `out/` against the requirement's allowed hashes;
   anything unexpected fails the fetch.
 - Limits: 400 wheels, 1 GiB, 10 minutes. An sdist-only package: pip refuses under
@@ -90,25 +109,32 @@ becomes the job's dependency directory.
   The directory lives for the run. Retention repeats it on the merged tree (cache hits).
 
 ## 7. BLUE and dependency files
-BLUE's write tool refuses dependency files (`requirements*.txt`, `requirements/*.txt`, `uv.lock`,
-`poetry.lock`, `Pipfile.lock`) in code-fix jobs: a fix tested against the original lock must not
-ship a different one. They can't go in PROTECTED_GLOBS, because the dependency-upgrade path
-(remediate_deps.py) sends its requirements change through the same patched tree. Dependency-upgrade
-jobs run without the dependency directory in P2 (D-048: unchanged until step 33).
+A fix tested against the original lock must not ship a different one. They can't go in
+PROTECTED_GLOBS, because the dependency-upgrade path (remediate_deps.py) sends its requirements
+change through the same patched tree. Enforced in two places in code:
+- `policy.is_dependency_file(path)`: `requirements*.txt`, `requirements/*.txt` (any depth),
+  `uv.lock`, `poetry.lock`, `Pipfile`, `Pipfile.lock`, case-insensitive.
+- **BLUE's write tool** (agents/blue.py, the `write_file` handler, next to the protected-path check)
+  refuses such a path, logs it in `rejected_tool_calls`, and the file stays unchanged.
+- **The code-fix path** (pipeline.py, where BLUE's patch is accepted, before the regression gate)
+  rejects any BluePatch whose changed files include a dependency file: the job escalates with the
+  reason. This catches a patch however it was produced. The dependency-upgrade path builds its own
+  patch in remediate_deps.py and never passes this check.
+- **Tests:** tests/test_blue.py: a script writing `requirements.txt` and `uv.lock` gets both refused
+  and the patch contains neither. tests/test_pipeline.py: a code-fix BluePatch touching
+  `requirements-dev.txt` escalates before the regression gate. tests/test_remediate_deps*.py still
+  pass unchanged.
+Dependency-upgrade jobs run without the dependency directory in P2 (D-048: unchanged until step 33).
 
 ## 7a. Record
 An audit event `dependencies.prepared`: the lock file's path and sha256, the source (requirements /
 uv.lock), and every wheel's file name and sha256. The evidence pack lists the count and links the
 event. No migration: the audit log already holds JSON.
 
-## Questions
-1. **Lock scope.** Recommended: hashed requirements files plus `uv.lock` (via `uv export`), which
-   means adding a hash-pinned `uv` wheel to the D-047 test images (a few MB per image, amending
-   D-047's image contents). poetry.lock moves to item 6: I haven't confirmed that its format
-   carries per-package platform markers, and without them autosp can't choose the right packages
-   for Linux and the target Python. The alternative is hashed requirements files only in P2.
-2. **Default.** Recommended: `dependencies = "off"` for every existing tenant and repo, on per repo.
-   This keeps testapps/ and today's runs unchanged.
+## Answers (founder, 2026-12-10)
+1. **Lock scope:** hashed requirements files and uv.lock; poetry.lock in item 6. uv in its own
+   image, not the test images.
+2. **Default:** `dependencies = "off"` everywhere, turned on per repo by the operator.
 
 ## Not in this task
 A proxy. Building sdists. Private indexes and private packages. Installing the repo itself
