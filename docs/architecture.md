@@ -177,6 +177,17 @@ swap/CPU/PID limits, wall-clock timeout (container force-removed), --rm, single 
 Proven against a real daemon in tests/test_sandbox_docker.py (required in CI, skipped locally only
 when Docker is down).
 
+### Test runner and image (Task 053, D-047; src/autosp/testplan.py)
+Every stage that runs tests (RED, BLUE, regression gate, Tri-Gate, retention) takes one TestPlan:
+runner (unittest or pytest), Python minor version (3.10-3.14) and arguments. Operator settings come
+first (config/tenant_policies.toml, per tenant and per `[tenant."<id>".repo."owner/name"]`, or `run`
+flags), then the repo's `.python-version`, then `requires-python`, then 3.11; anything else is
+refused before any model call. Images are `autosp-python:3.X-<inputs hash>`, built locally by
+scripts/setup-test-images.sh from a digest-pinned base plus hash-pinned pytest, run with
+`--pull never`. Both parsers (unittest_output.py) give the same counts; under pytest only an
+assertion failure counts as a failure, so a crashing RED test never reaches E2. RED writes
+unittest.TestCase classes in both modes, because the Gate 2 rules drive those.
+
 ## Storage (implemented today, Task 011)
 - PostgreSQL via psycopg 3, plain SQL in migrations/ applied by src/autosp/db/migrate.py.
 - Every tenant-owned table has tenant_id + FORCE ROW LEVEL SECURITY. The app works as role

@@ -9,7 +9,7 @@
 | `pytest-xdist` | dev group; verify.sh runs tests with 8 workers locally, serial in CI (a local run took 31-34 minutes) |
 | `bash scripts/verify.sh` | the single evidence command (also run by CI) |
 | git | version control |
-| Docker 29.x | sandbox (busybox, python:3.11.9-slim) and test Postgres (postgres:16.4) |
+| Docker 29.x | sandbox (busybox, autosp-python test images for 3.10-3.14, built by scripts/setup-test-images.sh) and test Postgres (postgres:16.4) |
 | psycopg 3 | PostgreSQL driver (runtime dependency, Task 011) |
 | PyJWT[crypto] | RS256 GitHub App JWTs (runtime dependency, Task 012) |
 | tests/fake_github.py | local fake GitHub REST server for CI (no live GitHub calls) |

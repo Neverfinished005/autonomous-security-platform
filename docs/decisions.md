@@ -8,6 +8,8 @@ Gate 2 rule; D-043 retention loop; D-044 (2026-10-22) find, then fix-with-proof 
 (amends D-010, revisits D-015); D-045 Gate 2 must exercise the code under test. Amendment chain for verification: D-012 -> D-012a
 (dependencies) -> D-039, D-040,
 D-040a, D-041, D-042, D-045.
+Since: D-046 (2026-12-02) dashboard access follows GitHub App installation access; D-047
+(2026-12-10) test images per Python version with hash-pinned pytest.
 
 ## OPEN
 - None.
@@ -192,3 +194,20 @@ D-040a, D-041, D-042, D-045.
   - Cost, accepted for now: access to one repository in the installation shows all of the tenant's
     findings, and access removed on GitHub lasts until the session ends (at most one hour).
   - No token is stored, no new dependency, no migration.
+- **D-047 Test images: autosp builds one per Python version, with pytest pinned by hash (DECIDED
+  2026-12-10, founder; Task 053).** Each image is a `python:3.X-slim-bookworm` base pinned by digest
+  (config/python_images.toml) plus pytest and its dependencies from a committed requirements file,
+  installed with `--require-hashes --only-binary=:all: --no-deps` (docker/python-test/). Built by
+  scripts/setup-test-images.sh with network and no customer code; the sandbox runs `autosp-*`
+  images with `--pull never`, so a same-named registry image can never run.
+  - Chosen over mounting a pytest wheel directory at run time (that is P2's mechanism, which needs
+    its own decision) and over unittest-only (leaves the main L2 gap open).
+  - Python 3.10-3.14. A repo asking for anything else is refused, never run on 3.11. Order: operator
+    setting, `.python-version`, `requires-python` (newest supported version that satisfies it), 3.11.
+  - The runner (unittest, pytest, auto) and its arguments are operator settings
+    (config/tenant_policies.toml, per tenant and per repo, or `run` flags), never read from repo files.
+  - RED still writes unittest.TestCase classes under pytest: both code-owned Gate 2 rules (D-041,
+    D-042) drive those. Fixture-based RED tests wait for the P5 measurement. Under pytest only an
+    assertion failure counts as a failure; any other exception in a test is an error.
+  - CI builds the 3.11 image and one other version (3.13, in the pytest end-to-end test).
+  - No customer dependency is installed (P2). The test sandbox keeps network `none`.

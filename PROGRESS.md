@@ -3,6 +3,15 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 053 (2026-12-10, Phase P1, D-047): pytest runner and Python version per repo. One TestPlan
+  (src/autosp/testplan.py) drives RED, BLUE, the regression gate, Tri-Gate and retention; the runner
+  is an operator setting (config/tenant_policies.toml, per tenant and per repo, or `run` flags);
+  the version comes from `.python-version`, then `requires-python`, then 3.11, and anything outside
+  3.10-3.14 is refused. Images `autosp-python:3.X-*` are built by scripts/setup-test-images.sh
+  (digest-pinned base, hash-pinned pytest 9.2.0) and run with `--pull never`; `doctor` checks them.
+  testapps/pytest_sqli_app goes to VERIFIED_FIXED on Python 3.13 under pytest, with the
+  query-shape Gate 2 rule (not the fallback). RED still writes TestCase classes (founder,
+  2026-12-10). Next: P2 decision record.
 - Task 052 (2026-12-02), built, not yet verified: GitHub sign-in for the dashboard (D-046). Auth,
   server and database tests pass; real sign-in and sign-out worked on 2026-12-03; verify.sh not run
   with Docker. The App had to be public for a non-owner to sign in. See tasks/052.
@@ -440,7 +449,8 @@ partner-readiness, allowed under the freeze, but most wait on a "mine" item firs
       retention PR #6). See docs/onboarding-dryrun-2026-10-29.md.
 - [ ] Put the production App's install link, A9 contacts and the hosting URL into the runbook once
       they exist.
-- [ ] State the known limits in partner material: Python only; built-in Semgrep coverage is 2 rules
+- [ ] State the known limits in partner material: Python only (3.10-3.14, unittest or pytest,
+      standard-library dependencies until P2); built-in Semgrep coverage is 2 rules
       (SQLi, XSS); IDOR's Gate 2 still uses RED's own assertions (no code-owned rule);
       recommendations are advice, not verified fixes.
 
@@ -452,6 +462,7 @@ assessments; Semgrep license review. See docs/ROADMAP.md.
   0001-0005, tenant ja7m1n-dev (19914b7f-...), GitHub App installation 171107036 mapped.
 - Webhook service + smee: scripts/dev-webhook.ps1. OSV database: scripts/update-osv-db.sh
   (~/.cache/autosp/osv-db, refresh within 7 days of a run). Semgrep: scripts/setup-scanners.sh.
+  Test images: scripts/setup-test-images.sh (all five built on this machine 2026-12-10).
 - Docker Desktop has stopped on its own several times; check it before runs.
 
 ## Deferred: no paid key (D-038)

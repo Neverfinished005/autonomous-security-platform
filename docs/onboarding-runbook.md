@@ -37,7 +37,9 @@ through these steps:
 - treats code, comments or scanner text as instructions.
 
 Supported today:
-- **Languages:** Python repositories with a `unittest`-compatible test suite.
+- **Languages:** Python 3.10-3.14 repositories with a `unittest` or `pytest` test suite that
+  needs only the standard library (installing your dependencies is not supported yet). We set the
+  runner per repository; the Python version comes from `.python-version` or `requires-python`.
 - **Classes:** SQL injection, cross-site scripting, insecure direct object references, and
   dependency upgrades.
 
@@ -150,12 +152,16 @@ It's evidence that can support a security review. It is not a compliance attesta
 - Run `python -m autosp doctor` before onboarding anyone. **Every line must be PASS except
   "model provider", which is always SKIP:** doctor never makes a live model call. It reports
   set/missing only and never prints values.
-- `doctor` also checks three local prerequisites, and tells you the fix for each:
+- `doctor` also checks four local prerequisites, and tells you the fix for each:
   - **docker:** the daemon must be running. Docker Desktop has stopped on its own in development,
     so check before each run;
   - **osv database:** must be refreshed within 7 days with `bash scripts/update-osv-db.sh`;
   - **semgrep image:** the pinned image must be present; get it with
-    `bash scripts/setup-scanners.sh`.
+    `bash scripts/setup-scanners.sh`;
+  - **test images:** one per supported Python version; build them with
+    `bash scripts/setup-test-images.sh` (network, no customer code).
+- Set the partner repo's test runner (and, if needed, test arguments or Python version) in
+  config/tenant_policies.toml under `[tenant."<id>".repo."owner/name"]`; the default is `unittest`.
 
 ### B1. Tenant setup
 ```

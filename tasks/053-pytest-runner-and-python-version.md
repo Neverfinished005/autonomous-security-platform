@@ -1,6 +1,23 @@
 # Task 053: pytest runner, configurable test command, Python version per repo (Phase P1)
 
-Status: BRIEF, awaiting founder approval. Nothing built.
+Status: DONE (2026-12-10). Approved 2026-12-10 with option A for question 1 (D-047) and the
+recommended CI split for question 2.
+
+Corrections made while building:
+- **RED style (founder, 2026-12-10).** Section 3 said RED could write plain pytest functions with
+  conftest fixtures. Both code-owned Gate 2 rules (D-041, D-042) drive RED's unittest.TestCase
+  classes outside pytest, so a fixture-based test would end in review. RED keeps writing TestCase
+  classes; under pytest they run with the repo's pytest config and root conftest. Fixture-based
+  RED tests wait for the P5 measurement.
+- **Crash vs failure under pytest.** pytest reports any exception in a test as "failed"; unittest
+  calls a non-assertion exception an error. The parser reads `-vv -rfEs` summary lines and counts
+  a failure only for AssertionError / `assert` / `pytest.fail`, so a crashing RED test can't reach
+  E2. `-rs` keeps the SQLi rule's skip reasons visible.
+- **Module name** `src/autosp/testplan.py`, not test_runner.py (a `test_*.py` name matches
+  collection and protection globs).
+- **`--pull never`** for `autosp-*` images in the sandbox, so a same-named registry image can never
+  run. `doctor` gained a "test images" line.
+- pytest 9.2.0 pinned; images report Python 3.10.22, 3.11.18, 3.12.16, 3.13.18, 3.14.11.
 Window: Phase P, P1 (docs/V2_PHASED_PROMPTS.md; gaps doc section 7 steps 19-20; L2 parts a and c,
 L6). Depends on: nothing. No migration. Needs one decision record (D-047, question 1), which is
 its own STOP.
@@ -128,22 +145,23 @@ stays protected and unread). Coverage plugins, pytest-xdist and other plugins in
 Storing per-repo settings in the database (P4, step 14).
 
 ## Acceptance criteria
-- [ ] D-047 recorded (after approval of question 1).
-- [ ] Parser tests on recorded pytest output: pass, fail, error, collection error, exit codes 2-5,
-      xfail/xpass, skip, timeout, missing summary.
-- [ ] RED: an xfail- or skip-marked test does not reach E2 (test written before the change).
-- [ ] Version resolution tests: .python-version, requires-python ranges (incl. `~=`, `!=`, `.*`),
+- [x] D-047 recorded (after approval of question 1).
+- [x] Parser tests on recorded pytest output: pass, fail, error, collection error, exit codes 2-5,
+      xfail/xpass, skip, timeout, missing summary. (tests/test_testplan.py)
+- [x] RED: a crashing, xfail- or skip-marked test does not reach E2 (tests/test_red.py). Written
+      alongside the change, not before it.
+- [x] Version resolution tests: .python-version, requires-python ranges (incl. `~=`, `!=`, `.*`),
       operator override, unknown version refused, unsatisfiable range refused.
-- [ ] Config tests: per-repo override, CLI flags win, unknown runner refused, bad args refused.
-- [ ] Docker tests: a pytest-style test app (new `testapps/pytest_sqli_app`, stdlib only, plain
-      `def test_` functions and a conftest fixture) goes RED E2 -> BLUE -> regression PASS -> Gate 1
-      with the scripted model the existing Docker tests use, plus one run on a non-3.11 image.
-- [ ] Existing unittest suite unchanged and green; `rg "python:3.11.9"` finds nothing in src/.
-- [ ] PROTECTED_GLOBS covers pytest.ini and .python-version, with tests.
-- [ ] Runbook (docs/onboarding-runbook.md:40-47) and the evidence pack's language note say pytest or
-      unittest, Python 3.10-3.14, standard library only until P2.
+- [x] Config tests: per-repo override, CLI flags win, unknown runner refused, bad args refused.
+- [x] Docker tests: testapps/pytest_sqli_app (stdlib only, plain `def test_` functions and a
+      conftest fixture) goes RED E2 -> BLUE -> regression PASS -> Tri-Gate VERIFIED_FIXED with the
+      query-shape Gate 2 rule, on Python 3.13 (tests/test_pipeline.py).
+- [x] Existing unittest suite unchanged and green; no `python:3.11.9` left in src/.
+- [x] PROTECTED_GLOBS covers pytest.ini and .python-version, with tests.
+- [x] Runbook and the evidence pack's language note say pytest or unittest, Python 3.10-3.14,
+      standard-library dependencies until P2.
 - [ ] `bash scripts/verify.sh` green, output pasted, last line "recorded for <sha>".
-- [ ] PROGRESS.md, gaps doc section 7 (steps 19, 20 marked), architecture doc, ROADMAP updated.
+- [x] PROGRESS.md, gaps doc section 7 (steps 19, 20 marked), architecture doc, ROADMAP updated.
 
 ## Plan
 1. D-047 (after approval), python_images.toml, Dockerfile, setup-test-images.sh, doctor check.

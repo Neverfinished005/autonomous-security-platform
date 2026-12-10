@@ -89,6 +89,11 @@ E trust-gated autonomy. A phase starts only when the founder says "Start Phase X
 with an existing decision (notably D-010 wedge, D-015 own scanner, the sandbox no-egress policy),
 the existing decision wins until the founder records an amendment.
 
+Phase P (founder lifted the freeze 2026-12-10 for one ordered sequence, one item at a time): P1 test
+runner (Task 053, D-047) DONE 2026-12-10; next P2 dependency wheelhouse (decision record first), P3
+`check-repo`, P5 real-repo measurement (gate; needs the paid key), Postgres sidecar and psycopg/
+SQLAlchemy capture, lockfile upgrades, language-pack refactor, skills/new-vuln-class.
+
 ## Backlog (founder-approved 2026-10-15, not scheduled)
 - From the 2026-10-29 onboarding dry run:
   - link `--authorization` to a stored, signed authorization record (the D0.3 table) instead of
