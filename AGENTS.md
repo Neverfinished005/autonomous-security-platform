@@ -14,7 +14,10 @@
 - Lint / format:     `uv run ruff check .` / `uv run ruff format .`
 - Typecheck:         `uv run mypy`
 - Push (only way):  `bash scripts/push.sh` (verify, push, wait for CI; red CI = fix first). A push
-                     changing only .md files in docs/ or tasks/ skips local verify; CI still runs.
+                     changing only .md files in docs/ or tasks/ skips local verify; so does a push
+                     whose code verify.sh already passed on a clean tree (it records the commit;
+                     docs/tasks .md commits may follow). Never verify the same commit twice. CI
+                     still runs in full.
                      CI is read by scripts/ci-watch.sh: GREEN only if GitHub reports the run passed;
                      API timeouts are retried, an unreadable result exits 1 as UNKNOWN. Per clone:
                      `git config core.hooksPath .githooks` (pre-push hook runs verify too)
@@ -69,7 +72,9 @@
 - **Verification speed never lowers the bar.** verify.sh runs tests with 8 workers locally; CI stays
   serial and runs the full suite on every push: never weaken it to save time. Never skip
   verification by hand: only scripts/docs-only.sh decides a push is docs-only, and it covers .md
-  files in docs/ and tasks/, nothing else. "Done" on code work still needs real verify.sh output,
+  files in docs/ and tasks/, nothing else; only verify.sh records a pass, and only for a commit
+  that stayed clean through the whole run. Push once per finished task, not per commit, and run
+  verify.sh once on its final commit. "Done" on code work still needs real verify.sh output,
   even if a later push skips it. A test that fails only in parallel is a real problem: find the cause
   and report it; don't re-run until it passes, and don't remove `-n 8` to hide it.
 - No new dependencies without stating why. No destructive actions without user approval.

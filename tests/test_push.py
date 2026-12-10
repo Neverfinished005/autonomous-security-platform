@@ -180,6 +180,68 @@ def test_failed_verify_stops_the_push(repo: Path) -> None:
     assert git(repo, "rev-parse", "origin/main") == before
 
 
+def record_pass(repo: Path) -> None:
+    """What verify.sh does after passing on a clean tree."""
+    git_dir = repo / git(repo, "rev-parse", "--git-dir")
+    (git_dir / "autosp-verify-pass").write_text(git(repo, "rev-parse", "HEAD") + "\n")
+
+
+def test_a_commit_verify_passed_is_not_verified_again(repo: Path) -> None:
+    change(repo, "src.py")
+    record_pass(repo)
+    proc, ran = push(repo)
+    assert proc.returncode == 0, proc.stderr
+    assert "already passed" in proc.stderr
+    assert ran == ["ci-watch.sh"]
+    assert git(repo, "rev-parse", "origin/main") == git(repo, "rev-parse", "HEAD")
+
+
+def test_docs_committed_after_a_pass_reuse_it(repo: Path) -> None:
+    change(repo, "src.py")
+    record_pass(repo)
+    change(repo, "tasks/051-x.md")
+    proc, ran = push(repo)
+    assert proc.returncode == 0, proc.stderr
+    assert ran == ["ci-watch.sh"]
+
+
+def test_code_committed_after_a_pass_is_verified(repo: Path) -> None:
+    change(repo, "docs/a.md")
+    record_pass(repo)
+    change(repo, "src.py")
+    proc, ran = push(repo)
+    assert proc.returncode == 0, proc.stderr
+    assert ran == ["verify.sh", "ci-watch.sh"]
+
+
+def test_custom_push_arguments_never_reuse_a_pass(repo: Path) -> None:
+    change(repo, "src.py")
+    record_pass(repo)
+    proc, ran = push(repo, "origin", "main")
+    assert proc.returncode == 0, proc.stderr
+    assert ran == ["verify.sh", "ci-watch.sh"]
+
+
+def clean_sha(repo: Path) -> str:
+    return subprocess.run(
+        [BASH, (ROOT / "scripts/clean-sha.sh").as_posix()],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=env_for(repo.parent / "unused"),
+        check=True,
+    ).stdout.strip()
+
+
+def test_clean_sha_names_head_only_on_a_clean_tree(repo: Path) -> None:
+    assert clean_sha(repo) == git(repo, "rev-parse", "HEAD")
+    (repo / "src.py").write_text("x = 2\n", newline="\n")
+    assert clean_sha(repo) == ""
+    git(repo, "checkout", "--", "src.py")
+    (repo / "new.py").write_text("y = 1\n", newline="\n")
+    assert clean_sha(repo) == ""
+
+
 def test_uncommitted_changes_are_refused_even_for_docs(repo: Path) -> None:
     change(repo, "docs/a.md")
     (repo / "src.py").write_text("x = 2\n", newline="\n")

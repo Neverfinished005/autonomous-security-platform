@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The only supported way to push: verify, push, then wait for GitHub CI on the pushed commit.
 # Fails fast: a red local check never reaches the remote, and a red CI run exits non-zero.
-# A default push that changes only docs skips local verify (scripts/docs-only.sh); CI still runs it.
+# A default push that changes only docs skips local verify (scripts/docs-only.sh); so does one whose
+# code verify.sh already passed on a clean tree (docs may follow). CI still runs it in full.
 # Usage: bash scripts/push.sh [git push args, default: origin main]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,8 +16,12 @@ fi
 sha="$(git rev-parse HEAD)"
 marker="$(git rev-parse --git-dir)/autosp-verified"
 rm -f "$marker"
+# verify.sh records the commit it last passed on a clean tree (scripts/clean-sha.sh).
+passed="$(cat "$(git rev-parse --git-dir)/autosp-verify-pass" 2>/dev/null || true)"
 if [ $# -eq 0 ] && bash scripts/docs-only.sh origin/main "$sha"; then
   echo "push: local verify SKIPPED for ${sha:0:7}: only docs/ and tasks/ .md files changed; CI still runs everything" >&2
+elif [ $# -eq 0 ] && [ -n "$passed" ] && { [ "$passed" = "$sha" ] || bash scripts/docs-only.sh "$passed" "$sha"; }; then
+  echo "push: local verify SKIPPED for ${sha:0:7}: verify.sh already passed on ${passed:0:7} and nothing but docs/ and tasks/ .md changed since; CI still runs everything" >&2
 else
   bash scripts/verify.sh
 fi

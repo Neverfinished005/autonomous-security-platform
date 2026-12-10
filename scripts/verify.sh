@@ -11,6 +11,15 @@ fi
 
 step() { printf '\n==> %s\n' "$1"; }
 
+# A pass is recorded only for a commit that was clean when checks started and still is at the end,
+# so push.sh can skip re-running them for exactly that code. Any earlier pass is cleared first.
+pass_file=""
+if git_dir="$(git rev-parse --git-dir 2>/dev/null)"; then
+  pass_file="$git_dir/autosp-verify-pass"
+  rm -f "$pass_file"
+fi
+start_sha="$(bash scripts/clean-sha.sh)"
+
 step "lint (ruff check)";   uv run ruff check .
 step "format (ruff format --check)"; uv run ruff format --check .
 step "typecheck (mypy)";    uv run mypy
@@ -30,4 +39,9 @@ fi
 step "tests (pytest, workers: $workers)"; AUTOSP_REQUIRE_DOCKER=1 uv run pytest -q -n "$workers"
 step "build check (byte-compile src)"; uv run python -m compileall -q src
 
-printf '\nverify: ALL CHECKS PASSED\n'
+if [ -n "$pass_file" ] && [ -n "$start_sha" ] && [ "$(bash scripts/clean-sha.sh)" = "$start_sha" ]; then
+  echo "$start_sha" > "$pass_file"
+  printf '\nverify: ALL CHECKS PASSED (recorded for %s; push.sh will not re-run them)\n' "${start_sha:0:7}"
+else
+  printf '\nverify: ALL CHECKS PASSED (not recorded: uncommitted changes, so push.sh will verify again)\n'
+fi
