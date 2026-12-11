@@ -1,0 +1,111 @@
+# Task 056: real-repo measurement (Phase P5, gate)
+
+Status: BRIEF, waiting for founder approval. Nothing in it has been run. Window: Phase P, P5 (gaps
+doc section 7 steps 23-24; L4). Depends on: 053, 054, 055, the paid model key (founder confirms),
+and a normal network (the hotspot blocks containers, and github.com was unreachable from the host
+when this was written, so no candidate could be cloned: every repo fact below is UNVERIFIED, from
+memory, with the check to make first). No migration. One small code change (section 6).
+
+## 1. Goal
+Find out whether autosp works on real application code, not only on testapps/: does RED reproduce,
+do fixes reach VERIFIED_FIXED, and what does it cost. The answer gates items 5-8: if RED does not
+work on real code, step 24 (fix what this shows) comes first.
+
+## 2. Candidate repos (pick 3-5 after the checks in section 3)
+All are run from our own forks, never upstream; a seeded bug lives only on a fork branch
+(`autosp-p5-seed`, one commit per bug, diff recorded in the results), marked "deliberately
+vulnerable, do not deploy" in the fork README. Hashed locks: real repos rarely have them, so where a
+repo has exact pins without hashes, our fork adds `requirements-autosp.txt`, generated with
+`uv pip compile --generate-hashes` from the repo's own pins, the fix our refusal message asks of a
+partner. Generating them needs a normal network and the founder's go-ahead (auto mode refused a
+`uv pip compile` on 2026-12-10).
+
+| # | Repo | Framework | Tests | Lock | Bug class | Why this one |
+|---|---|---|---|---|---|---|
+| A | pallets/flask `examples/tutorial` (flaskr) | Flask, app factory, `sqlite3` directly | pytest with conftest fixtures (`app`, `client`) | add hashed (Flask, Werkzeug, Jinja2, ...) | SQLi, seeded (string-built query in a blog view) | Real, maintained code; pytest fixtures and an app factory are exactly what L4 says RED struggles with; plain `sqlite3`, so Gate 2's strongest rule (query shape) applies |
+| B | miguelgrinberg/microblog | Flask, SQLAlchemy, Jinja templates | unittest (`tests.py` at the root, in-memory SQLite) | exact pins, no hashes: add hashed | XSS, seeded (`\|safe` on a post body in a template) | The most-copied Flask app layout (blueprints, ORM, login); offline unittest suite; template XSS is a realistic mistake |
+| C | adeyosemanputra/pygoat | Django, SQLite | unknown; may have few or none | pins without hashes: add hashed | SQLi and XSS, known (OWASP lab views) | Known, not seeded, bugs in Django code; also tests whether a Django suite runs at all under pytest (pytest-django from the lock) |
+| D | fastapi/full-stack-fastapi-template `backend/` | FastAPI, SQLModel, Postgres | pytest, needs Postgres | uv.lock, native | none runnable now | The one candidate with a native uv.lock: measures uv export and cold/warm fetch on a real lock. Expected check-repo result: "needs a service"; full runs wait for item 5 (Postgres sidecar) |
+| E | alternate, to find | FastAPI with SQLite tests and a uv.lock | pytest | uv.lock | SQLi or IDOR, seeded | Without it FastAPI gets no full run. Search when GitHub is reachable: `filename:uv.lock fastapi sqlite pytest`, small, maintained, tests offline |
+
+First checks per repo, on a host clone, before anything runs: the suite's location and runner;
+whether tests need a service, the network or secrets; whether every pin has a wheel for Linux
+(microblog's pins may include sdist-only packages, langdetect for one: that would be a refusal,
+recorded as a finding, and the repo replaced or the package removed in our fork with a note);
+Python version; for B and C, whether Gate 2 can see SQL (see Risks).
+
+## 3. Order of work
+1. Forks, seed commits, hashed locks (network; no autosp).
+2. `autosp check-repo` on each fork, twice, with an empty `AUTOSP_WHEEL_CACHE` for the first run
+   (cold fetch) and the same cache for the second (warm). `--json` output kept.
+3. Fix configuration only (tenant_policies.toml: runner, args, Python, dependencies) and re-check.
+   A repo is never edited to make it pass beyond the seed and the lock, and every config change is
+   recorded.
+4. Findings: `autosp scan` (built-in Semgrep) on each ready fork. Did it find the seeded or known
+   bug? If not, a hand-written SARIF pointing at the line, and "scanner missed it" recorded.
+5. Full runs only on repos check-repo calls READY: 5 runs per (repo, class), paid model, without
+   `--github-repo` (no PRs; the pipeline stops at MERGE_REVIEW), one at a time on this machine.
+6. Results written up with every failure (docs/reliability/2026-12-xx-real-repos.md), then STOP for
+   the founder before step 24 or item 5.
+
+## 4. What is measured, per repo and per run
+- check-repo: verdict, cause, plan; fetch and unpack seconds, cold and warm; wheel count.
+- Scanner: found the bug or not.
+- RED: evidence tier reached (E2 or not); if not, why (from the RED notes: app context, import,
+  fixture, step budget, crash); steps used. Every E2 test is read by a person: does it fail because
+  of the bug, not because of setup?
+- Outcome: VERIFIED_FIXED or not; the final state (MERGE_REVIEW, ESCALATED, CLOSED_INCONCLUSIVE).
+- Gates: for each of Gate 1, 2, 3 pass / fail / inconclusive and the reason; for Gate 2, which rule
+  ran (query-shape, xss-structure, or the red-assertions fallback).
+- Cost: model USD (cost ledger, `autosp costs`) and sandbox time; wall time per run (`autosp speed`).
+
+## 5. Budget
+- Per run: `--max-cost-usd 5` (default 25 is too loose for 20+ runs). Reaching it escalates that
+  job ("cost budget exceeded", existing behavior); it counts as a failed run, with that reason.
+- Whole P5: cap $100 (founder to confirm the number). Before starting each run, the operator adds
+  up spend so far (`autosp costs`); if spend + the per-run cap would pass the total, P5 stops.
+  Runs not started are reported as "not run (budget)", never dropped silently.
+- Checks before the first paid run: the paid model is in config/model_prices.toml (otherwise every
+  run escalates with "cost budget cannot be enforced"); `doctor` all PASS. After the first 2 runs,
+  re-estimate the total and tell the founder if it is projected to pass the cap.
+- The free tier stays on testapps and autosp-test only; P5 never runs on it.
+
+## 6. Code change in this task (small)
+`dependencies.prepared` records seconds for the probe, fetch and unpack, and whether the fetch came
+from the cache (`cache: hit | miss`), so cold and warm times come from the audit record and the
+check-repo JSON rather than a stopwatch. Tests: the fields are present and non-negative.
+
+## 7. Pass bar (proposal; the founder sets it)
+- **"RED works on real code"**: on at least 2 of the ready repos, RED reaches E2 in at least 3 of 5
+  runs per class, and every E2 test a person reads fails because of the bug.
+- Also reported, not part of the bar: VERIFIED_FIXED rate where RED reached E2 (target: at least 2
+  of 5).
+- **Hard stop, any repo**: one VERIFIED_FIXED that a person judges wrong (the fix doesn't fix it,
+  or breaks behavior). That is a trust failure, investigated before anything else.
+- **If the bar fails**: step 24 before items 5-8. Group the RED failures by cause, write a brief per
+  cause (for example RED building an app or test client, fixture use, the step budget), fix, and
+  re-run the same run set at the same budget. The results are published with the failures either
+  way.
+
+## 8. Risks
+- Gate 2 for SQLAlchemy on SQLite: the SQLi oracle patches `sqlite3.connect`; SQLAlchemy's SQLite
+  dialect may connect through `sqlite3.dbapi2` and not be seen, which would mean the
+  `red-assertions` fallback for B, C and E. UNVERIFIED; check on the clone (it also affects the
+  pass bar's meaning for those repos) before choosing SQLi for them.
+- Django suites: autosp runs unittest or pytest, not `manage.py test`. C needs pytest-django and
+  `DJANGO_SETTINGS_MODULE` from the repo's config; check-repo will say if that fails.
+- RED still writes unittest TestCase classes (053), so in pytest repos it can't use their fixtures.
+  This is a real test of that choice.
+- Seeded bugs are ours: a seed that's too easy flatters RED. Each seed is written as a plausible
+  mistake in an existing code path, not a new toy function.
+
+## 9. Not in this task
+Running anything before approval; PRs; Postgres repos beyond check-repo (item 5); poetry.lock
+(item 6); any change to RED or the gates (that is step 24).
+
+## Questions for the founder
+1. The total cap ($100 proposed) and the per-run cap ($5).
+2. The pass bar in section 7.
+3. Forks: private or public? I recommend private: seeded bugs shouldn't be published.
+4. Run without GitHub (no PRs), as proposed?
+5. Go-ahead to generate the hashed locks with `uv pip compile --generate-hashes` (needs the network).
