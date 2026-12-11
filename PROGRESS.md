@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Item 8 recipe (2026-12-11), local only: skills/new-vuln-class/SKILL.md, with CWE-78 (command
+  injection) as a worked example that is NOT wired in: testapps/cmdi_app, a draft attack list in
+  payloads/drafts/, the draft Gate 2 rule `cmdi-argv-v1-draft` (verifier/cmdi_oracle.py), a
+  known-bad fix table, and how to run the 5-run baseline (not run). Rule tests run offline.
+- Task 056 (P5 real-repo measurement): brief written 2026-12-11, waiting for founder approval;
+  candidate repos unverified (github.com unreachable from the hotspot).
 - Task 055 (2026-12-11, Phase P3), built, NOT yet verified or pushed: `autosp check-repo --repo
   --authorization`. Test plan, image, dependencies, then the unpatched suite twice in the sandbox;
   ready (0), not ready with the likely cause and fix (1: failing, flaky, missing package, needs a
