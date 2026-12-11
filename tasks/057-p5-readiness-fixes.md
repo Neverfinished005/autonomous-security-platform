@@ -1,0 +1,219 @@
+# Task 057: P5 readiness fixes (step 24, before any model run)
+
+Status: PROPOSED 2026-12-11, waiting for the founder. Nothing built. Window: Phase P, P5 (gaps doc
+section 7 step 24). Depends on: 056's setup results (tasks/056, "Setup results" and "Findings for
+step 24"). No paid model call, service or tool anywhere in this task. No migration (section 8).
+
+## 1. Goal
+056 found no ready repo: the read-only workspace, the uv.lock export, missing test settings and
+sdist-only pins stopped every candidate before RED ran. This task removes those blockers without
+weakening the sandbox or D-048, fixes two misleading check-repo messages and the finding-ID
+collision, refreshes the OSV database, and settles which repos P5 runs on. It ends when check-repo
+says READY on at least 2 repos, or with a written reason why not. Still no model run.
+
+## 2. Writable workspace for test runs
+
+**Today.** Every test run already gets its own host copy of the repo (`job_workspace` +
+`copytree`, testing.py:102, red.py, blue.py, trigate.py), and the original checkout is never
+mounted. The copy is bind-mounted at /workspace with `readonly` (docker_runner.py:136), so an app
+that writes next to its code at start-up (flaskr's `os.makedirs(instance_path)`) fails its own
+suite.
+
+**Change.** For test-suite runs only, the container gets a writable copy that lives and dies with
+it:
+- The host copy is mounted read-only at `/src`. `/workspace` becomes a tmpfs inside the container
+  (`nosuid,nodev`, size-capped, owned by the sandbox user). The command is wrapped like the unpack
+  step's umask wrapper: `cp -a /src/. /workspace/ && exec "$@"`. When the container exits (`--rm`)
+  the tmpfs and everything written to it are gone; nothing written by the code under test ever
+  reaches the host.
+- autosp's own files inside the tree (RED's `autosp_red/`, the verifier's `autosp_verify/`, the
+  Gate 2 oracle test) are no longer copied in: they are bind-mounted read-only at their paths
+  under /workspace. Code under test can write to the app, never to the tests that judge it.
+- Size: the tmpfs cap is a SandboxSpec field (default 256 MiB). tmpfs pages count against the
+  container's memory limit, so the test run's memory limit rises by the same amount (512 MiB +
+  256 MiB). A repo copy bigger than the cap is refused before the run, with the size in the message.
+- Which runs: baseline and regression (testing.py), check-repo (through the baseline), RED, BLUE's
+  own test call, Gate 1/2 (trigate.py), retention. Scanner runs (Semgrep, osv) keep today's
+  read-only mount: they don't need to write. Fetch and unpack (D-048) are unchanged.
+- `validate()` gains two rules: `/src` and every autosp-owned mount are always read-only, and the
+  writable copy is never combined with any network but `none` for a test run. The existing
+  `workspace_writable` flag (used by fetch/unpack only) is unchanged.
+
+**Why this doesn't weaken isolation.**
+1. *Nothing new can leave or come back.* The writable area is container memory that is destroyed
+   with the container. The host reads back only what it already reads today: stdout/stderr (which
+   code under test could always write) and files autosp wrote itself before the run, from a host
+   copy the container sees read-only. No host file is ever read after being writable to the code.
+2. *The judge's files stay out of reach.* Today the whole mount being read-only is what stops
+   patched code from rewriting RED's test or the oracle before they are collected. The read-only
+   bind mounts over those paths keep exactly that guarantee. (Without them, BLUE's patch could
+   rewrite `autosp_red/test_*.py` at import time: this is the one real risk of a plain writable
+   mount, and why the brief doesn't just flip `workspace_writable`.)
+3. *No new capability.* Code under test already runs as the same non-root user, with `--cap-drop
+   ALL`, `no-new-privileges`, a read-only root filesystem, a writable /tmp tmpfs, and full control
+   of its own process (it can already monkeypatch anything in memory). A second writable tmpfs
+   adds a place to put files that vanish, nothing else.
+4. *Network stays `none`*, enforced in `validate()` as today; the D-048 fetch container remains the
+   only one with a network, and it never sees the repo.
+5. *Bounded.* Disk use is capped by the tmpfs size inside the memory limit, so the host disk can't
+   be filled (a plain writable bind mount would have no cap). Every run starts from a fresh copy,
+   so one run can't leave state for the next (RED's steps included).
+6. *The original stays untouched*, as now: it is never mounted; `snapshot()` keeps proving it.
+
+Tests: argv shows `/src` readonly, tmpfs at /workspace with the size, autosp dirs readonly;
+`validate()` refuses a writable `/src` and a network on a test run; a fixture app that writes an
+instance folder at import passes its suite; a test that tries to rewrite `autosp_red/` at import
+fails with a read-only error and RED's recorded test source is unchanged; a too-big repo is refused.
+
+## 3. uv.lock extras and groups, chosen by the operator
+Today `uv export ... --all-groups` (deps.py:54): the repo's own pyproject decides what is exported,
+and extras are never exported (E's test dependencies live in the `test` extra).
+
+Change: two per-repo keys in config/tenant_policies.toml, next to `dependencies`:
+`dependency_extras = ["test"]` and `dependency_groups = ["dev"]`. The export becomes
+`--no-default-groups` plus `--group <g>` / `--extra <e>` for each name, as separate argv elements.
+`--all-groups` goes. Nothing is read from the repo to choose them (`--no-default-groups` also stops
+a repo's `[tool.uv] default-groups` from choosing). Names must match the PEP 508 name pattern
+already in deps.py; anything else is refused. A name the lock doesn't define makes `uv export`
+fail, and that is a refusal naming the group or extra. Both keys apply to uv.lock only; set with a
+requirements-file list they are refused ("dependency_extras applies to uv.lock only").
+Default: both empty, so only the main dependencies are exported. That is a change from today's
+"all groups"; no tenant has `dependencies` set outside P5, so nothing configured changes behaviour.
+When check-repo reports "missing package X" on a uv.lock repo, the fix line says to name the group
+or extra that holds X. The keys and the export argv go into the job record.
+
+## 4. Test environment variables, set by the operator
+A per-repo key: `test_env = { FAPI_JWT_SECRET_KEY = "p5-test-only" }`. Passed as `--env` to
+test-suite runs only (never to fetch, unpack or scanners), after autosp's own variables.
+- Never read from the repo (`.env`, `.secrets.toml`, pytest.ini `env =` are not consulted).
+- Names: `[A-Za-z_][A-Za-z0-9_]*`, at most 32. Refused: `PATH`, `HOME`, any `PYTHON*`, `LD_*`,
+  `AUTOSP_*`, so the operator can't break autosp's own settings (PYTHONPATH carries /deps).
+  Values: strings, no NUL, at most 4 KiB each.
+- The file is committed, so values are test-only placeholders, never real secrets; the comment in
+  tenant_policies.toml says so. Names (not values) go into the job record and evidence pack.
+- Correction to the example: E (fastapi-auth-multi-db) reads settings through Dynaconf with
+  `envvar_prefix="FAPI"` (app/core/config.py), so its variable is `FAPI_JWT_SECRET_KEY`, not
+  `JWT_SECRET_KEY` (its own tests/core/test_config.py says the same). Its default `database_type`
+  is `mongodb`; whether the suite needs `FAPI_DATABASE_TYPE=sqlite` is checked on the clone.
+
+## 5. check-repo messages
+- **Import errors.** A suite that dies while importing (pytest "ImportError while loading
+  conftest", "errors during collection"; unittest "Failed to import test module") is reported as
+  `cause: import error while loading the tests: <last exception line>` with
+  `fix: the suite fails before any test runs: if it needs an environment variable, set test_env
+  for this repo; if a package is missing, see dependencies`. Checked after "missing package" and
+  before "no tests found", which is kept for a suite that really collects nothing. Regression
+  test: E's failure output (kept from 056) gives "import error", not "no tests found".
+- **No-wheel refusals.** The fix line, empty today, becomes: `pin <pkg> to a version that publishes
+  a wheel for Python <3.X> on Linux x86_64 (https://pypi.org/project/<pkg>/#files) and regenerate
+  the lock with hashes; autosp does not build sdists (D-048)`. TestSetupError gains an optional
+  `fix`, which check() copies into the report; the unhashed-pin refusal moves its existing
+  FIX_HINT there too. No network call from check-repo.
+
+## 6. sdist-only pins on the seed branches (D-048 unchanged)
+Checked on PyPI (JSON API, free) for CPython 3.11, Linux x86_64 (3.14 for D):
+
+| Repo | Package | Nearest version with a wheel | Proposal |
+|---|---|---|---|
+| A flaskr | none | n/a | keep; blocked only by section 2 |
+| B microblog | flask-mail 0.9.1 | 0.10.0 | bump possible; moot, B is dropped |
+| B microblog | langdetect 1.0.9 | none: no release has a py3 wheel | **drop B** (imported by the app) |
+| C pygoat | PyYAML 5.1 | 6.0 (cp311 manylinux wheel) | bump |
+| C pygoat | django-allauth 0.52.0 | 65.13.0 (Python >= 3.11) | **drop C** (see below) |
+| D fastapi template | dkimpy 1.1.8 (via `emails`) | none: sdist only | **drop D** |
+| E fastapi-auth-multi-db | none | n/a | keep; needs sections 3 and 4 |
+
+- **C:** 0.52 to 65.13 is a major jump. From memory (UNVERIFIED, checked when built): allauth from
+  0.56 requires `allauth.account.middleware.AccountMiddleware` in MIDDLEWARE, which pygoat's
+  settings don't have, so the bump alone would likely stop the app at start-up, and adding the
+  line is an edit beyond the lock. Separately, pygoat's tests are Django `tests.py`, and neither
+  runner can set Django up without pytest-django, which isn't in its pins. If the bump alone runs
+  the suite, C stays; otherwise it is dropped. Proposal: no Django replacement in P5. A Django repo
+  needs a Django-aware runner decision first (recorded as a gap, section 9).
+- **B replacement: miguelgrinberg/microblog-api** (e250d71, 2024-07-07; shallow clone in ../p5):
+  same author and layout family as microblog, Flask 3 + SQLAlchemy 2 (alchemical), unittest suite
+  in tests/ using in-memory SQLite (`ALCHEMICAL_DATABASE_URL = 'sqlite://'`), exact pins without
+  hashes. All 35 pins have a CPython 3.11 Linux x86_64 wheel at the pinned version (checked). It is
+  a JSON API with no templates, so the class is a **seeded SQLi** (a string-built query in an
+  existing filter path), not XSS; the hashed lock is compiled from its own pins. The seed is
+  written and committed before any run, per the founder's 056 rule.
+- **D replacement: none proposed.** D's purpose was to measure uv.lock export on a real repo, which
+  E now covers, and its Postgres tests wait for item 5. Founder to confirm.
+- Result: P5 candidates are A (flaskr, SQLi), B' (microblog-api, SQLi), E (fastapi-auth-multi-db,
+  SQLi seed already committed in app/db/sqlalchemy_repository.py). Three repos for a bar of two. If C's bump works it is a
+  fourth.
+- Bumps and new locks are commits on `autosp-p5-seed` (one per change, message names the package
+  and both versions), as in 056.
+
+## 7. OSV database refresh
+`bash scripts/update-osv-db.sh` (osv-scanner downloads the public PyPI database; free, never sees
+customer code). Then `autosp doctor` shows the new date, and the scans of the P5 repos are re-run
+so the osv part is no longer an error. No code change, unless the scan still exits 7 after a fresh
+database; then the cause is a finding for this task.
+
+## 8. Finding IDs from path, line and rule
+**Today.** `finding_id = "f-" + sha256(tool, rule_id, fp)[:20]` (ingest/sarif.py:150), where `fp`
+prefers a SARIF fingerprint. Semgrep OSS writes the placeholder `matchBasedId/v1: "requires
+login"` for every result, so every finding of one rule gets the same ID.
+
+**Change.** `finding_id = "f-" + sha256(tool \0 rule_id \0 path \0 line)[:20]` for every SARIF
+result; SARIF fingerprints are no longer used for the ID. A result with no line keeps today's
+derived fallback (rule, path, normalized snippet). Tool stays in the key so two tools never share
+an ID. SCA IDs (ingest/sca.py) are unchanged. `Profile.fingerprint_keys` becomes unused and is
+removed. Costs, stated once: a finding whose line moves gets a new ID on the next scan (nothing
+closes the old one, which stays open until a person closes it); and a scanner's own stable
+fingerprints (CodeQL's) are no longer used.
+
+**What stored data changes.**
+- Collided rows today: `save_finding` upserts on `(tenant_id, finding_id)` and updates only
+  status, suppression_reason, cost_to_close, data and updated_at. So a collided row holds the FIRST
+  finding's `location`/`category` columns and the LAST finding's `data` JSON: internally
+  inconsistent, and the other findings were lost. In-run, triage also marked them "duplicate of".
+  These rows exist only where built-in scans ran with a database (dev tenant). The task lists
+  them with one read-only query (`location <> data->>'location'`) and records the count; it does
+  not change them.
+- New findings get new IDs. Old rows keep theirs: they are referenced by the audit chain (hashed,
+  never rewritten), jobs, evidence packs, `finding_assessments`, and regression-test file names in
+  customer repos (retention.py:93). A re-scan of a repo scanned before the change stores its
+  findings again under new IDs; the old rows stay as they are.
+- **Migration: none.** No schema change (`finding_id` is text). No data rewrite, because rewriting
+  IDs would break the audit chain and the evidence that cites them. No customer tenant has
+  findings (D-038), so a one-off "old scheme" marker isn't worth building.
+- Not affected: Gate 3 matches the original finding by path, line window and rule
+  (verifier/rescan.py), not by ID.
+
+Tests: two results of one rule with the placeholder fingerprint get two IDs; the same result
+scanned twice gets the same ID; the fixtures in tests/fixtures/sarif get their new IDs.
+
+## 9. Gaps doc additions (out of scope here)
+Added to docs/product-gaps-and-roadmap.md L8 in this commit: template XSS (`|safe`, `Markup`,
+autoescape off) is not scanned, which 056 hit on microblog; and SQLAlchemy `text(f"...")`
+(including inside ORM filters) is not matched, which 056 hit on E. Also the Django runner gap
+(section 6). For P5, RED gets each seeded bug through a hand-written SARIF file pointing at the
+seeded line; the result records "scanner missed it".
+
+## 10. Order of work
+1. Sections 5 and 8 (small, offline, own tests). 2. Section 2 with its tests. 3. Sections 3 and 4.
+4. `bash scripts/verify.sh`. 5. On the clones: bumps and microblog-api seed + hashed lock
+(`uv pip compile --generate-hashes`, network, approved in 056), OSV refresh. 6. check-repo twice per
+repo (cold, warm), config-only changes recorded; results appended here. 7. Stop for the founder.
+
+## 11. Acceptance
+- check-repo READY on at least 2 of A, B', E, or a written cause per repo that isn't.
+- Every section's tests pass in verify.sh; the isolation tests in section 2 exist and pass.
+- check-repo on E's 056 failure says "import error"; a no-wheel refusal prints a fix line.
+- OSV database dated within a day of the run; scans show no osv error.
+- No model run, paid or free, in this task.
+
+## 12. Later, not in this task: free tier on P5 clones (recorded as D-049)
+Once at least 2 repos are READY, the free-tier model may run on the P5 clones only, through
+`AUTOSP_DEV_REPO_ALLOWLIST` listing exactly those clone paths (the existing guard,
+agents/providers.py:211). Results are labelled "dev-model signal" and don't count toward the
+056 pass bar, which still needs the paid model.
+
+## Open questions for the founder
+1. Drop B, C (unless the bump alone works) and D, and use microblog-api as B'? No Django in P5?
+2. microblog-api's class is SQLi, not XSS (no templates). Acceptable?
+3. tmpfs cap 256 MiB (and +256 MiB memory for test runs): enough, or another number?
+4. Finding IDs: applied to every SARIF tool, as written, or only where the fingerprint is
+   Semgrep's placeholder (keeps CodeQL's line-shift-stable fingerprints)?

@@ -168,6 +168,13 @@ think it's worth doing. Section 3 ranks them.
   a test app hit and a known-safe miss.
 - **Worth it:** yes. Detection that only feeds recommendations doesn't touch the verifier, so it's
   low risk for the trust promise.
+- **Seen on real code (P5, Task 056, 2026-12-11):** two misses, both out of scope for Task 057.
+  Template XSS: a seeded `|safe` in a Jinja template (microblog) was not found; the XSS rule only
+  covers HTML built in Python. SQLAlchemy `text(f"...")`, here inside an ORM filter
+  (fastapi-auth-multi-db), was not found; the SQLi rule matches `execute()` calls only. For P5,
+  RED gets those bugs through a hand-written SARIF file, and the result says "scanner missed it".
+- **Related (P5):** Django suites can't run today: autosp runs unittest or pytest, and neither sets
+  Django up unless pytest-django is in the repo's own lock (pygoat). Needs a runner decision.
 
 ### L9. SQLi Gate 2 observes `sqlite3` only
 - **Where:** D-042; verifier/sqli_oracle.py; ROADMAP backlog "psycopg/SQLAlchemy SQL observation".

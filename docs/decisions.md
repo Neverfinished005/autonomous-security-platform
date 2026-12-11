@@ -10,7 +10,8 @@ Gate 2 rule; D-043 retention loop; D-044 (2026-10-22) find, then fix-with-proof 
 D-040a, D-041, D-042, D-045.
 Since: D-046 (2026-12-02) dashboard access follows GitHub App installation access; D-047
 (2026-12-10) test images per Python version with hash-pinned pytest; D-048 (2026-12-10)
-customer dependencies through a hash-checked wheel cache, no proxy.
+customer dependencies through a hash-checked wheel cache, no proxy; D-049 (2026-12-11) free tier
+on the P5 clones once 2 repos are ready, "dev-model signal" only.
 
 ## OPEN
 - None.
@@ -253,3 +254,9 @@ customer dependencies through a hash-checked wheel cache, no proxy.
     and the evidence pack.
   - **Unchanged:** D-047 images, the human merge gate. Dependency *upgrades* (D-040, D-040a) keep
     their current path until step 33 reuses this fetch.
+- **D-049 Free tier on the P5 clones, later (DECIDED 2026-12-11, founder; amends D-036, D-038 and
+  Task 056 section 5).** Not before at least 2 P5 repos are READY in check-repo (Task 057). Then
+  the free-tier model may run on the local P5 clones only, through `AUTOSP_DEV_REPO_ALLOWLIST`
+  listing exactly those clones and nothing else. Results are labelled "dev-model signal" and never
+  count toward the Task 056 pass bar, which still needs the paid model; usage stays unpriced
+  (D-036). Not part of Task 057.
