@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 057 follow-up (2026-12-11): same-file SARIF ID collision fixed (occurrence number in SARIF
+  order, added to the hash only above 0, so existing IDs don't move); warm check-repo A 27 s, B' 88
+  s, E 86 s (cold 33/93/140), all READY; hand-written seed SARIF for B' and E in p5/out057; 057
+  records retention's writable tests/autosp (accepted) and that 056's Windows "no findings" are
+  unreliable (cp1252). One free Gemma 4 call: gemma-4-31b-it returns a tool call through
+  GeminiTransport. Next: Task 058 run plan (PROPOSED), needs the founder before any run.
 - Task 057 (2026-12-11, P5 readiness, step 24): built. Test runs get a writable copy (host copy
   read-only at /src, copied into a fixed 256 MiB tmpfs at /workspace that dies with the container;
   `autosp_red/` and `autosp_verify/` stay read-only; network none); too big says "workspace over

@@ -258,4 +258,39 @@ check-repo, dev tenant settings in config/tenant_policies.toml (`p5/...` repos),
   that already holds `f-d842f0e9dabbf9ea7bd3` (`app/db.py:15`).
 - **P5 covers SQLi only.** A, B' and E are all seeded SQLi, so P5 says nothing about XSS (or any
   other class) on real code, and nothing about Django (gaps doc L8).
-- Not done: a warm second check-repo run per repo (056 measured cold vs warm already).
+- Not done: a warm second check-repo run per repo (056 measured cold vs warm already). Done in the
+  follow-up below.
+
+## Follow-up (founder, 2026-12-11)
+- **Retention's `tests/autosp` is writable inside the copy: accepted.** Retention runs the merged
+  code with no BLUE patch, so nothing autosp didn't already accept can rewrite those tests.
+  Recorded in the gaps doc (L18).
+- **056's "no findings" results on Windows are not reliable.** The cp1252 bug above dropped the
+  whole container stdout on any byte cp1252 can't decode, which a scanner reports as "no
+  findings". Every negative scan result in 056's table (B, C's main app, D, E: "no" or "no
+  findings") was recorded on Windows before the fix, so none of them can be trusted. B' and E were
+  re-scanned after the fix (above); B, C and D were dropped and were not.
+- **Same-file ID collision fixed (ingest/sarif.py).** Results with the same tool, rule, path and
+  identity (fingerprint, else line, else snippet) are numbered 0, 1, 2… in SARIF order, and the
+  number is added to the hash only when it is above 0. So every existing ID is unchanged (A's seed
+  is still `f-533b139ca7f43f8a9b78`), a CodeQL result with its own fingerprint stays 0 and keeps
+  its ID when lines move, and two Semgrep results of one rule in one file now get two IDs. Cost: a
+  same-file pair's IDs follow SARIF order, so if the first one is fixed, the second takes its ID
+  on the next scan. No list of placeholder strings. Tests in tests/test_ingest_sarif.py.
+- **check-repo warm, same settings, cache `p5/cache057` (93 wheels, none added by the warm run):**
+
+  | Repo | Cold s | Warm s | Warm verdict |
+  |---|---|---|---|
+  | A flaskr | 33 | 27 | READY, 24 passed, stable |
+  | B' microblog-api | 93 | 88 | READY, 44 passed, stable |
+  | E fastapi-auth-multi-db | 140 | 86 | READY, 40 passed, stable |
+
+  Wall time for the whole check-repo. The cache saves little on A and B' (their time is mostly the
+  baseline, which runs twice for "stable") and about a minute on E (47 wheels). Reports:
+  `p5/out057/{A,B2,E}-warm.json`.
+- **Hand-written SARIF for the seeds Semgrep misses:** `p5/out057/seed-B2.sarif`
+  (`api/users.py:52`, `f-5ad3af1f33d2a0414379`) and `p5/out057/seed-E.sarif`
+  (`app/db/sqlalchemy_repository.py:18`, `f-98724f78fae66d84c70d`). Tool name "autosp P5
+  hand-written (scanner missed it)", rule tagged CWE-89; both parse as CWE-89, high. A's seed is
+  still found by `--scan`.
+- Next: Task 058 (run plan for the free-tier runs, D-049), proposed.

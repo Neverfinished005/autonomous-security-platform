@@ -287,6 +287,9 @@ think it's worth doing. Section 3 ranks them.
 - Repo size, monorepos and custom build scripts: untested; the workspace copies the whole tree
   (workspace.py) and RED reads files through its tools. Unknown.
 - No re-run of retained regression tests on later assessments (backlog). M.
+- Retention's `tests/autosp` is not mounted read-only inside the writable test copy (Task 057),
+  unlike RED's and the verifier's files. Accepted (founder, 2026-12-11): retention runs merged
+  code with no BLUE patch. Revisit if retention ever runs on unmerged code.
 
 ### Ease-of-use bottlenecks (added 2026-12-01)
 

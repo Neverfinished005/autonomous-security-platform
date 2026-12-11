@@ -76,14 +76,14 @@ def ids(*results: dict[str, object]) -> list[str]:
 
 
 def test_without_a_fingerprint_the_line_identifies_the_finding() -> None:
-    a, b, c = ids(res(3), res(9), res(3, snippet="other text"))
+    a, b = ids(res(3), res(9))
     assert a != b  # Task 057: path, rule, then the line
-    assert a == c
+    assert ids(res(3, snippet="other text")) == [a]
 
 
 def test_without_line_or_fingerprint_the_snippet_is_used_whitespace_insensitive() -> None:
-    a, b, c = ids(res(None, "x =  q + y"), res(None, "x = q + y"), res(None, "z = 1"))
-    assert a == b != c
+    a, c = ids(res(None, "x =  q + y"), res(None, "z = 1"))
+    assert ids(res(None, "x = q + y")) == [a] and a != c
 
 
 def test_semgrep_placeholder_fingerprint_no_longer_collides_across_files_or_rules() -> None:
@@ -94,8 +94,22 @@ def test_semgrep_placeholder_fingerprint_no_longer_collides_across_files_or_rule
 
 
 def test_a_real_fingerprint_survives_line_moves_within_a_file() -> None:
-    a, b, c = ids(res(3, fp="abc"), res(40, fp="abc"), res(3, fp="abc", uri="b.py"))
-    assert a == b != c
+    a, c = ids(res(3, fp="abc"), res(3, fp="abc", uri="b.py"))
+    assert ids(res(40, fp="abc")) == [a] and a != c
+
+
+def test_same_rule_twice_in_one_file_gets_two_ids_numbered_in_sarif_order() -> None:
+    # Semgrep's placeholder fingerprint is the same for both, so only the occurrence differs.
+    p = "requires login"
+    first, second = ids(res(3, fp=p), res(9, fp=p))
+    assert first != second
+    assert ids(res(3, fp=p)) == [first]  # occurrence 0 keeps the plain hash
+    assert ids(res(9, fp=p), res(3, fp=p)) == [first, second]  # numbered by order, not line
+
+
+def test_distinct_fingerprints_are_all_occurrence_zero_so_line_moves_keep_ids() -> None:
+    a, b = ids(res(3, fp="abc"), res(5, fp="def"))
+    assert ids(res(30, fp="def"), res(50, fp="abc")) == [b, a]
 
 
 def test_scanner_text_is_stored_verbatim() -> None:

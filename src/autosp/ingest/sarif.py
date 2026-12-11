@@ -130,6 +130,7 @@ def parse_sarif(raw: bytes, assessment_id: str) -> IngestResult:
     raw_sha = hashlib.sha256(raw).hexdigest()
     findings: list[Finding] = []
     warnings: list[str] = []
+    seen: dict[str, int] = {}
     for i, run_any in enumerate(runs):
         run = _obj(run_any, f"runs[{i}]")
         driver = _obj(_obj(run.get("tool"), f"runs[{i}].tool").get("driver"), "driver")
@@ -153,6 +154,11 @@ def parse_sarif(raw: bytes, assessment_id: str) -> IngestResult:
             location, snippet = _location(res)
             key = f"{tool}\0{rule_id}\0{_split(location)[0]}\0"
             key += _identity(res, location, snippet, profile)
+            # Same key twice (Semgrep's placeholder fingerprint, one file): number them in SARIF
+            # order. The first keeps the plain hash, so IDs from before this change don't move.
+            n = seen[key] = seen.get(key, -1) + 1
+            if n:
+                key += f"\0{n}"
             finding_id = "f-" + hashlib.sha256(key.encode()).hexdigest()[:20]
             message = _str(_obj(res.get("message", {}), "message").get("text")) or rule_id
             findings.append(
