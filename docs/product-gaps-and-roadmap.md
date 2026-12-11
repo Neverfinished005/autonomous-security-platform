@@ -302,7 +302,7 @@ and hard to trust, and they cap how many partners one operator can serve.
   if it doesn't, every job ends INCONCLUSIVE after model calls have been spent.
 - **Fix:** a repo readiness check (for example `autosp check-repo`): runs the unpatched suite in the
   sandbox with no model calls and says pass, or exactly why not (missing package, pytest-only tests,
-  needs a database, Python version). S. Most useful after L2.
+  needs a database, Python version). S. Most useful after L2. **Built 2026-12-11 (Task 055).**
 
 #### U4. Authorization is free text
 - Same as L17. A stored record also removes a flag from every run (U1).
@@ -513,7 +513,8 @@ M 1-2 weeks, L 3+ weeks). "Gate" marks a point where the result decides what com
     requirements files and uv.lock, off by default, turned on per repo; poetry.lock waits for step
     33; sdists and private indexes are refused.
 22. Repo readiness check (`autosp check-repo`): no model calls, says whether the suite runs and why
-    not. S. (U3)
+    not. S. (U3) **BUILT 2026-12-11 (Task 055), not yet pushed:** two fixed runs (flaky is not
+    ready), requires `--authorization`, no audit record.
 23. **Gate:** real-repo measurement on 3-5 public Flask/Django/FastAPI apps, paid model, 5 runs per
     class, published with failures. S. (L4)
 24. Fix what 23 shows (for example RED building an app context or test client, step budget). M-L.

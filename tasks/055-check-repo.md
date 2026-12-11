@@ -1,6 +1,7 @@
 # Task 055: `autosp check-repo`, a readiness check with no model calls (Phase P3)
 
-Status: APPROVED 2026-12-11 (answers at the end). Build after df26331 is pushed and green. Window: Phase P, P3 (gaps doc section 7 step 22; U3).
+Status: BUILT 2026-12-11, local only (no network for Docker on the hotspot); verify.sh and push
+wait for a normal network. APPROVED 2026-12-11 (answers at the end). Window: Phase P, P3 (gaps doc section 7 step 22; U3).
 Depends on: 053 (test plan), 054 (dependencies). No migration. No decision record: no sandbox or
 policy change, it only runs what a real run already runs, in the same sandbox.
 
@@ -92,3 +93,31 @@ Running RED or any model; checking SARIF findings; fixing the repo; a hosted or 
    fetches the repo's dependencies and runs its code, so it requires `--authorization` too. With
    no database it is not stored; it is printed in the output and the JSON so the record of the
    check names the authority it ran under.
+
+## Result (2026-12-11, not yet verified with verify.sh or pushed)
+Built: src/autosp/check_repo.py (steps, diagnosis, report), `check-repo` in cli.py (dispatched
+before the database check, so it needs no DSN), tests/test_check_repo.py. The founder asked to build
+on top of the three held commits instead of after their push, because of the hotspot.
+
+Where it differs from the brief:
+- `plan_for` and `load_settings` now accept no tenant (`--tenant` is optional for check-repo);
+  with none, only the `[default]` settings apply.
+- The test-plan line says where the runner and Python version came from (flag, operator setting,
+  `.python-version`, `requires-python`, default); arguments and dependencies are shown as resolved.
+- Flaky detection compares counts and, where the output is verbose (the default commands are), each
+  test's outcome; with custom unittest arguments that aren't verbose, counts only.
+- The service test uses a plain socket to 127.0.0.1:5432 (ConnectionRefusedError) rather than a
+  database driver, since the test image has none.
+
+### Tests not yet run (need containers to reach PyPI; deselected on the hotspot)
+- tests/test_deps.py::test_fetch_and_unpack_into_a_read_only_deps_dir
+- tests/test_deps.py::test_pip_ignores_env_and_config_naming_another_index
+- tests/test_deps.py::test_package_without_a_usable_wheel_is_refused_by_name[no-wheel-for-this-platform]
+- tests/test_deps.py::test_package_without_a_usable_wheel_is_refused_by_name[sdist-only] (docopt; never run yet)
+- tests/test_deps.py::test_uv_lock_is_exported_offline_and_installed (its uv export step is offline; the install step fetches)
+
+Everything else ran on 2026-12-11 with AUTOSP_REQUIRE_DOCKER=1: 1261 passed, 0 failed, 0 skipped.
+tests/test_check_repo.py::test_real_ready_with_dependencies and
+tests/test_pipeline.py::test_dependencies_installed_for_every_stage passed through the shared wheel
+cache (~/.cache/autosp/wheels already held markupsafe and six), that is, through the no-network
+cache path; their PyPI fetch path runs on a cold cache (CI).

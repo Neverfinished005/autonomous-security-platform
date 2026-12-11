@@ -192,6 +192,20 @@ python -m autosp tenant list                                    # check: one ins
   - `retention = "follow_up_pr"` (default) or `"off"`.
   Unknown values are refused.
 
+### B1a. Check the repo before the first run (Task 055)
+```
+python -m autosp check-repo --repo <checkout> --authorization <scope document id> \
+    --tenant <tenant id> --github-repo owner/name          # add --json for scripts
+```
+- Runs the repo's own suite, unchanged, in the test sandbox: the test plan, the test image, the
+  dependencies (if on), then the suite twice. No model calls, no database, no GitHub. It needs the
+  same `--authorization` as `run`, because it fetches the repo's dependencies and runs its code.
+- Exit 0 ready; 1 not ready (failing, flaky or not runnable: it says the likely cause and the fix,
+  for example a missing package, a suite that needs a database, a pytest suite set to unittest);
+  3 refused before running (unsupported Python, image not built, a lock autosp won't install).
+- Fix what it reports (usually in `config/tenant_policies.toml`) and run it again until it says
+  READY. A run on a repo that isn't ready spends model calls and ends INCONCLUSIVE.
+
 ### B2. Running an assessment
 - **Pull first.** `--repo` is a local clone, and it must be at the remote default branch's head,
   with no local changes:

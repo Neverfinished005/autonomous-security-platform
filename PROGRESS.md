@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 055 (2026-12-11, Phase P3), built, NOT yet verified or pushed: `autosp check-repo --repo
+  --authorization`. Test plan, image, dependencies, then the unpatched suite twice in the sandbox;
+  ready (0), not ready with the likely cause and fix (1: failing, flaky, missing package, needs a
+  service, pytest suite under unittest, no tests, Python version), or refused (3). No model calls,
+  no database, no audit record. Held locally with the Task 054 follow-up (df26331) because Docker
+  has no outbound network on the current hotspot: verify.sh and push.sh wait for a normal network.
+  Tests needing PyPI not yet run: listed in tasks/055.
 - Task 054 (2026-12-10, Phase P2, D-048): customer dependencies. Off by default; the operator turns
   it on per repo (`dependencies = "auto"` or a list of files, or `run --dependencies`). Hash-pinned
   requirements files and uv.lock (via `uv export --frozen` in the autosp-uv image, no network);
