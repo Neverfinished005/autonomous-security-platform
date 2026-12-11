@@ -186,11 +186,11 @@ def resolve(
 
 
 def load_settings(
-    tenant_id: uuid.UUID, github_repo: str | None, path: Path = POLICY_PATH
+    tenant_id: uuid.UUID | None, github_repo: str | None, path: Path = POLICY_PATH
 ) -> dict[str, Any]:
     """Operator test settings: [default], then [tenant."<id>"], then its repo."owner/name" table."""
     data = tomllib.loads(path.read_text("utf-8")) if path.is_file() else {}
-    tenant = data.get("tenant", {}).get(str(tenant_id), {})
+    tenant = data.get("tenant", {}).get(str(tenant_id), {}) if tenant_id else {}
     layers = [data.get("default", {}), tenant]
     if github_repo:
         layers.append(tenant.get("repo", {}).get(github_repo, {}))
@@ -205,7 +205,7 @@ def load_settings(
 
 def plan_for(
     repo: Path,
-    tenant_id: uuid.UUID,
+    tenant_id: uuid.UUID | None,
     github_repo: str | None,
     *,
     runner: str | None = None,

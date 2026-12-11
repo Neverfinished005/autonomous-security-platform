@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 from autosp import (
     backfill,
     banner,
+    check_repo,
     compliance,
     discovery,
     doctor,
@@ -71,7 +72,7 @@ from autosp.pipeline import (
     run_resume,
     run_scan,
 )
-from autosp.testplan import SETTING_RUNNERS, TestPlan, TestSetupError, plan_for
+from autosp.testplan import SETTING_RUNNERS, TestPlan, TestSetupError, load_settings, plan_for
 from autosp.usage import UsageLog
 
 
@@ -101,6 +102,24 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         args=tuple(args.test_arg) if args.test_arg else None,
         dependencies=tuple(args.dependencies) if args.dependencies else None,
     )
+
+
+def _check_repo(args: argparse.Namespace) -> int:
+    """Task 055: the readiness report; exit 0 ready, 1 not ready, 3 refused."""
+    try:
+        if not args.authorization.strip():
+            raise TestSetupError("no authorization basis recorded for this check")
+        if not args.repo.is_dir():
+            raise TestSetupError(f"repository {args.repo} is not available")
+        plan = _test_plan(args)
+        flags = {"test_runner": args.test_runner, "python": args.python}
+        origin = check_repo.sources(args.repo, load_settings(args.tenant, args.github_repo), flags)
+        report = check_repo.check(args.repo, plan, args.authorization, origin=origin)
+    except TestSetupError as exc:
+        print(f"rejected: {exc}", file=sys.stderr)
+        return check_repo.REFUSED
+    print(json.dumps(report.as_dict(), indent=2) if args.json else report.render())
+    return report.exit_code
 
 
 def load_factory(spec: str) -> Callable[[str], ModelClient]:
@@ -183,6 +202,15 @@ def build_parser() -> argparse.ArgumentParser:
     db.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     db.add_argument("--port", type=int, default=8787)
     sub.add_parser("doctor", help="check configuration, database, GitHub App and model")
+    ck = sub.add_parser(
+        "check-repo", help="does the repo's own suite run in the sandbox? no model calls (055)"
+    )
+    ck.add_argument("--repo", type=Path, required=True, help="local checkout of the repository")
+    ck.add_argument("--authorization", required=True, help="scope/authorization record id")
+    ck.add_argument("--tenant", type=uuid.UUID, help="use this tenant's test settings")
+    ck.add_argument("--github-repo", help="owner/name, for the tenant's per-repo settings")
+    ck.add_argument("--json", action="store_true", help="print the report as JSON")
+    _test_flags(ck)
     sc = sub.add_parser("scan", help="scan-only: list what autosp's own scanners find (D0.1)")
     sc.add_argument("--repo", type=Path, required=True)
     sc.add_argument("--tenant", type=uuid.UUID, required=True)
@@ -659,6 +687,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.command == "doctor":
         return doctor.report(doctor.run_checks())
+    if args.command == "check-repo":  # no database, no GitHub, no model client
+        return _check_repo(args)
     dsn = os.environ.get("AUTOSP_DATABASE_URL")
     if not dsn:
         print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)
