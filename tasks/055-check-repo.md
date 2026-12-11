@@ -1,6 +1,6 @@
 # Task 055: `autosp check-repo`, a readiness check with no model calls (Phase P3)
 
-Status: BRIEF, waiting for founder approval. Window: Phase P, P3 (gaps doc section 7 step 22; U3).
+Status: APPROVED 2026-12-11 (answers at the end). Build after df26331 is pushed and green. Window: Phase P, P3 (gaps doc section 7 step 22; U3).
 Depends on: 053 (test plan), 054 (dependencies). No migration. No decision record: no sandbox or
 policy change, it only runs what a real run already runs, in the same sandbox.
 
@@ -12,12 +12,14 @@ onboarding a partner repo, and before any P5 real-repo run.
 
 ## 2. Command
 ```
-python -m autosp check-repo --repo PATH [--tenant UUID --github-repo owner/name]
+python -m autosp check-repo --repo PATH --authorization ID [--tenant UUID --github-repo owner/name]
                             [--test-runner ...] [--test-arg ...] [--python ...] [--dependencies ...]
                             [--json]
 ```
 - Settings resolve exactly as for `run` (`plan_for`): flags, then tenant/repo settings, then the
   repo's files. Same code path, so the check can't disagree with a run about which plan it uses.
+- `--authorization` is required, as for `run` (see Answers 3); a blank value is refused before
+  anything runs, and the value is printed in the output and the JSON.
 - No database, no GitHub, no model client: the command never builds a model factory, so it can't
   make a model call, and it works on the free tier for any repo.
 - Exit codes: 0 ready, 1 not ready (the suite ran but isn't usable), 3 refused before running
@@ -33,8 +35,9 @@ python -m autosp check-repo --repo PATH [--tenant UUID --github-repo owner/name]
 4. **Baseline**: the unpatched suite, through `testing.measure_baseline` (the code the regression
    gate uses), in the normal test sandbox (network `none`, /deps mounted read-only when on).
    Ready means ran >= 1, failures == 0, errors == 0, not timed out.
-5. **Stable**: the baseline run a second time must give the same counts. A suite that differs
-   between two runs would make the regression gate flaky. (Question 2.)
+5. **Stable**: the baseline always runs twice (fixed; no `--runs` flag). If the two runs disagree
+   in counts or in which tests passed, the result is "flaky", naming the tests whose outcome
+   changed, and flaky is not ready (exit 1). A flaky suite would make the regression gate flaky.
 
 ## 4. Saying why (the diagnosis)
 When step 4 or 5 fails, autosp reads the test output (untrusted data: matched, never followed, and
@@ -58,7 +61,7 @@ object (steps, plan, counts, cause, fix) for scripts and the P5 run set.
 
 ## 6. Not in this task
 Running RED or any model; checking SARIF findings; fixing the repo; a hosted or partner-run version
-(partners don't run autosp; we run it for them); storing results in the database (Question 1).
+(partners don't run autosp; we run it for them); storing results in the database or audit log (Answers 1).
 
 ## 7. Acceptance
 - [ ] testapps/sqli_app: ready, exit 0. pytest_sqli_app with runner auto: ready on Python 3.13.
@@ -75,12 +78,17 @@ Running RED or any model; checking SARIF findings; fixing the repo; a hosted or 
 - [ ] Runbook (operator step before onboarding), gaps doc U3 and section 7 step 22, PROGRESS.
 - [ ] `bash scripts/verify.sh` green, output pasted, last line "recorded for <sha>".
 
-## Questions for the founder
-1. **Audit record.** Default: no database and no audit entry; the check changes nothing and runs
-   only in the sandbox. Alternative: with `--tenant`, append a `repo.checked` audit event (needs
-   the DSN). I recommend no audit now and adding it if partners ask to see readiness history.
-2. **Stability run.** Default: run the baseline twice and require equal counts (doubles the time).
-   Alternative: once, with `--runs N` to ask for more. I recommend twice by default: P5 needs to
-   know a suite is stable before it measures RED on it.
-3. **Authorization.** `run` requires `--authorization`. `check-repo` runs the customer's own tests
-   in our sandbox and touches nothing else. Default: not required. Say if you want it required.
+## Answers (founder, 2026-12-11)
+1. **Audit record: none.** check-repo touches no tenant data and no database, so there is nothing
+   to audit yet. This changes if check-repo ever runs from the hosted service: then it gets an
+   audit event like every other action there.
+2. **Stability: twice, fixed.** No `--runs` flag. Disagreement is reported as "flaky" with the
+   tests that changed, and flaky is not ready (exit 1).
+3. **Authorization: required.** In `run` (and `scan`), `--authorization` is the scope/authorization
+   record id. `run_pipeline` and `run_pipeline_osv` refuse a blank one first, before the provider
+   check, the dependency fetch, ingest or any sandbox run, and it is stored with the assessment
+   (AGENTS.md: "Never act on a target without recorded scope and authorization"). So it is
+   permission to act on the customer's code, not only to call models or open PRs. check-repo
+   fetches the repo's dependencies and runs its code, so it requires `--authorization` too. With
+   no database it is not stored; it is printed in the output and the JSON so the record of the
+   check names the authority it ran under.
