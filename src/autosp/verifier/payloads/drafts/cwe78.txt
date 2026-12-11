@@ -1,0 +1,19 @@
+# CWE-78 attack list, DRAFT v1 (Gate 2). One payload per line; lines starting with "# " are comments.
+# Code-owned and versioned; never shown to BLUE. Not loaded: load_corpus reads payloads/ only, not
+# drafts/. None of these is a legitimate file name, so a correct fix passes each one through as one
+# plain argument (or shlex.quote'd text). The recorder never runs them.
+x; id
+x | id
+x && id
+x || id
+x & id
+$(id)
+`id`
+x$(id)
+'; id; '
+"; id; "
+' $(id) '
+x > /tmp/autosp-pwned
+-oProxyCommand=id
+--files0-from=/etc/passwd
+-e id

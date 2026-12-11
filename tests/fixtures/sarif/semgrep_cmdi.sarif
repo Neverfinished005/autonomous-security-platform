@@ -1,0 +1,38 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep OSS",
+          "rules": [
+            {
+              "id": "python.lang.security.audit.subprocess-shell-true.subprocess-shell-true",
+              "shortDescription": {"text": "subprocess call with shell=True and a built command"},
+              "defaultConfiguration": {"level": "error"},
+              "properties": {
+                "security-severity": "8.8",
+                "tags": ["CWE-78: Improper Neutralization of Special Elements used in an OS Command", "security"]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "python.lang.security.audit.subprocess-shell-true.subprocess-shell-true",
+          "message": {"text": "A shell command is built from the function's argument."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "app/files.py"},
+                "region": {"startLine": 7, "snippet": {"text": "out = subprocess.run(\"wc -w \" + path, shell=True, capture_output=True, text=True, check=True)"}}
+              }
+            }
+          ],
+          "fingerprints": {"matchBasedId/v1": "c3d1a78b02e4f915"}
+        }
+      ]
+    }
+  ]
+}
