@@ -27,9 +27,9 @@ from typing import Any
 from autosp.agents.blue import BluePatch
 from autosp.ingest.sca import ScaFinding
 from autosp.models import VerificationOutcome
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.usage import SandboxUsage, UsageLog
-from autosp.verifier.rescan import SCANNERS, readable_by_sandbox
+from autosp.verifier.rescan import SCANNERS
 
 STAGE = "verifier"
 DB_META = "autosp-db.json"  # written by scripts/update-osv-db.sh: {"downloaded_at": ISO-8601}

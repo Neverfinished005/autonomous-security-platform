@@ -27,7 +27,7 @@ from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolC
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
 from autosp.payload import payload_unused
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.testplan import TestPlan
 from autosp.unittest_output import UnitTestRun
@@ -170,6 +170,7 @@ def _store_artifact(artifact_dir: Path, data: bytes) -> str:
 def _run_tests(
     ws: Path, runner: Runner, usage: UsageLog, job_id: str, finding_id: str, plan: TestPlan
 ) -> UnitTestRun:
+    readable_by_sandbox(ws)
     spec = SandboxSpec(
         image=plan.image,
         command=plan.command(SCRATCH),

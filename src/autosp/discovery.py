@@ -22,7 +22,7 @@ from autosp.ingest import parse_sarif
 from autosp.ingest.sca import parse_osv
 from autosp.models import Finding
 from autosp.report import scanner_summary
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.usage import SandboxUsage, UsageLog
 from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
@@ -30,7 +30,6 @@ from autosp.verifier.rescan import (
     RULES_DIR,
     ScannerConfig,
     load_scanner,
-    readable_by_sandbox,
     rules_hash,
 )
 from autosp.workspace import EXCLUDED

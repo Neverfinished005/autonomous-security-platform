@@ -23,11 +23,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import DEPS_PREFIX, run_fetch
 from autosp.testplan import TestPlan, TestSetupError, uv_image
-from autosp.verifier.rescan import readable_by_sandbox
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 

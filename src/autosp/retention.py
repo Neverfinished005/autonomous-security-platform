@@ -32,12 +32,11 @@ from autosp.db import append_audit
 from autosp.deps import prepared
 from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.testplan import TestPlan, TestSetupError, plan_for, require_image
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
-from autosp.verifier.rescan import readable_by_sandbox
 
 STAGE = "retention"
 REGRESSION_BRANCH_PREFIX = "autosp/regression-test/"

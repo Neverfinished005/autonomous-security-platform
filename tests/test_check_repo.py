@@ -2,6 +2,7 @@
 
 import functools
 import json
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -11,8 +12,10 @@ from autosp import check_repo, cli
 from autosp.agents import providers
 from autosp.check_repo import NOT_READY, READY, REFUSED, check, diagnose, outcomes
 from autosp.sandbox import SandboxResult, SandboxSpec
+from autosp.testing import measure_baseline
 from autosp.testplan import TestPlan, TestSetupError
 from autosp.unittest_output import UnitTestRun
+from autosp.usage import UsageLog
 
 TESTAPPS = Path(__file__).resolve().parents[1] / "testapps"
 SQLI = TESTAPPS / "sqli_app"
@@ -167,6 +170,25 @@ def test_command_builds_no_model_client_and_needs_no_database(
     assert out["ready"] and out["authorization"] == "scope-1"
 
 
+def test_a_0700_repo_reaches_the_sandbox_readable(tmp_path: Path) -> None:
+    """copytree copies the source root's mode onto the workspace; on Linux a 0700 repo would hide
+    /workspace from the sandbox's non-root user and every test run would find nothing."""
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "tests" / "test_x.py").write_text("")
+    repo.chmod(0o700)
+    seen: list[int] = []
+
+    def runner(spec: SandboxSpec) -> SandboxResult:
+        seen.append(spec.workspace.stat().st_mode & 0o777)
+        seen.append((spec.workspace / "tests" / "test_x.py").stat().st_mode & 0o777)
+        return next(runs(UNITTEST_OK))
+
+    measure_baseline(repo, job_id="j", finding_id="f", usage=UsageLog(), runner=runner)
+    if os.name == "posix":
+        assert seen == [0o755, 0o644]
+
+
 # ---------- Docker, fully offline (network none; dependencies off) ----------
 
 
@@ -184,7 +206,10 @@ def test_real_ready_repo(capsys: pytest.CaptureFixture[str]) -> None:
 
 @pytest.mark.usefixtures("docker")
 def test_real_pytest_suite_under_unittest(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out = _cli(capsys, TESTAPPS / "pytest_sqli_app", "--test-runner", "unittest")
+    # Python pinned to the default image: CI builds 3.13 only for the test that needs it.
+    code, out = _cli(
+        capsys, TESTAPPS / "pytest_sqli_app", "--test-runner", "unittest", "--python", "3.11"
+    )
     assert code == NOT_READY and "looks like a pytest suite" in out["cause"], out
 
 

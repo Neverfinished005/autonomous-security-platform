@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- CI fix (2026-12-11): the push of 313e52f went CI RED, 3 tests in test_check_repo.py, Linux only.
+  Cause, a product bug: copytree copies the source root's mode onto the 0700 job workspace, so a
+  repo directory that is 0700 (pytest's tmp_path; any user with umask 077) hid /workspace from the
+  sandbox's non-root user and every test run found nothing. Scanners already called
+  `readable_by_sandbox`; it now lives in autosp.sandbox and every test run calls it too (baseline
+  and regression, RED, BLUE, Gate 1). The third failure was a test using the Python 3.13 image,
+  which CI builds only for the pipeline test: it now pins 3.11.
 - Item 8 recipe (2026-12-11), local only: skills/new-vuln-class/SKILL.md, with CWE-78 (command
   injection) as a worked example that is NOT wired in: testapps/cmdi_app, a draft attack list in
   payloads/drafts/, the draft Gate 2 rule `cmdi-argv-v1-draft` (verifier/cmdi_oracle.py), a

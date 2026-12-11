@@ -31,7 +31,7 @@ from typing import Any
 from autosp.agents.blue import BluePatch
 from autosp.models import Finding, VerificationOutcome
 from autosp.payload import payload_unused
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, TransitionError, transition
 from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tree
@@ -129,6 +129,7 @@ def _run_tests(
     (tree / SCRATCH / "__init__.py").write_text("", "utf-8")
     for name, source in tests.items():
         (tree / SCRATCH / name).write_text(source, "utf-8")
+    readable_by_sandbox(tree)
     spec = SandboxSpec(
         image=plan.image,
         command=plan.command(SCRATCH),

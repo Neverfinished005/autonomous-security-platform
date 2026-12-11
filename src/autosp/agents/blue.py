@@ -21,7 +21,7 @@ from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolC
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
 from autosp.policy import SUPPRESSION_MARKERS, is_dependency_file, is_protected
-from autosp.sandbox import SandboxResult, SandboxSpec
+from autosp.sandbox import SandboxResult, SandboxSpec, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
 from autosp.testplan import TestPlan
@@ -135,6 +135,7 @@ def remediate(
     plan = plan or TestPlan()
 
     def run_tests(ws: Path) -> str:
+        readable_by_sandbox(ws)
         spec = SandboxSpec(
             image=plan.image,
             command=plan.command(),

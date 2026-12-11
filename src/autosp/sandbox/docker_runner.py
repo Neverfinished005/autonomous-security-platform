@@ -12,6 +12,7 @@ The docker CLI is invoked with argument lists only (never a shell).
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import subprocess
 import tempfile
@@ -279,3 +280,16 @@ def job_workspace(prefix: str = "autosp-ws-") -> Iterator[Path]:
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
+
+
+def readable_by_sandbox(root: Path) -> None:
+    """Scanners and test runs use the sandbox's non-root user, and Linux enforces ownership on bind
+    mounts (Docker Desktop does not): mkdtemp's 0700, or a 0700 repo that copytree copies onto the
+    workspace, would hide /workspace from it. The mount stays
+    read-only; this only grants read and traverse."""
+    root.chmod(0o755)
+    for dirpath, dirnames, filenames in os.walk(root):
+        for d in dirnames:
+            (Path(dirpath) / d).chmod(0o755)
+        for f in filenames:
+            (Path(dirpath) / f).chmod(0o644)

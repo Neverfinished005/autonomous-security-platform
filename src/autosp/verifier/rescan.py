@@ -16,7 +16,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-import os
 import shutil
 import tomllib
 from collections import Counter
@@ -27,7 +26,7 @@ from typing import Any
 
 from autosp.agents.blue import BluePatch
 from autosp.models import Finding, VerificationOutcome
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.testing import build_patched_tree
 from autosp.usage import SandboxUsage, UsageLog
 from autosp.workspace import EXCLUDED
@@ -137,18 +136,6 @@ def parse_output(result: SandboxResult, src_root: Path) -> Scan:
             )
         )
     return Scan(True, hits)
-
-
-def readable_by_sandbox(root: Path) -> None:
-    """The scanner runs as the sandbox's non-root user, and Linux enforces ownership on bind mounts
-    (Docker Desktop does not): mkdtemp's 0700 would hide /workspace from it. The mount stays
-    read-only; this only grants read and traverse."""
-    root.chmod(0o755)
-    for dirpath, dirnames, filenames in os.walk(root):
-        for d in dirnames:
-            (Path(dirpath) / d).chmod(0o755)
-        for f in filenames:
-            (Path(dirpath) / f).chmod(0o644)
 
 
 def scan_tree(
