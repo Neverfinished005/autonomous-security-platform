@@ -116,3 +116,55 @@ Running anything before approval; PRs; Postgres repos beyond check-repo (item 5)
 5. Hashed locks: go ahead with `uv pip compile --generate-hashes` once on a normal network.
 6. Before P5: close the SQLi Gate 2 hook gap (`sqlite3.dbapi2.connect`, used by Django's and
    SQLAlchemy's SQLite backends), offline. See the Result of that fix in PROGRESS.
+
+## Repo facts checked on clones (2026-12-11), changes to sections 2 and 8
+Clones at upstream HEAD: flask 49943b5a (2026-10-30), microblog a975ef6 (2025-04-06), pygoat
+2aa4cc1 (2026-11-01), full-stack-fastapi-template a79cf1c (2026-12-05).
+- A flaskr: no pins at all (pyproject lists `flask`; tests extra `pytest`). Lock is compiled from
+  those two names, not "from the repo's pins". Otherwise as stated.
+- B microblog: confirmed exact pins, no hashes, unittest `tests.py`, in-memory SQLite. No Python
+  version (Dockerfile `python:slim`), so 3.11 (default). Two pins have no usable wheel:
+  `flask-mail==0.9.1` (sdist only) and `langdetect==1.0.9` (only a py2 wheel). Both are imported by
+  the app, so removing them in our copy would break it; the brief's "remove the package" option
+  does not work here.
+- C pygoat: Python 3.11 (Dockerfile). Pins are incomplete (31 in requirements.txt, 45 after
+  resolving). Two have no usable wheel: `django-allauth==0.52.0`, `PyYAML==5.1`. Tests are Django
+  `tests.py` in three apps (challenge, introduction, scoring); no pytest-django in the pins.
+- D full-stack-fastapi-template: `uv.lock` is at the repo ROOT (uv workspace), not in `backend/`.
+  `requires-python >=3.14` (`.python-version` 3.14). Pulls `dkimpy==1.1.8` (sdist only) through
+  `emails`, so it is refused before the Postgres question comes up.
+- E (found): nim444/fastapi-auth-multi-db e31f5d0 (2025-05-06): FastAPI, SQLAlchemy with SQLite
+  and MongoDB repositories, pytest, `uv.lock`, Python 3.13. Small and not recently maintained.
+  Test dependencies (pymongo, motor, aiosqlite) are in `[project.optional-dependencies] test`,
+  which autosp's `uv export --all-groups` does not include; default `database_type` is mongodb;
+  the app reads `JWT_SECRET_KEY` from a gitignored `.secrets.toml` at import.
+- Section 8 risk "SQLAlchemy may connect through sqlite3.dbapi2": confirmed for Django and
+  SQLAlchemy and fixed before P5 (313e52f).
+
+## Setup results (2026-12-11), before any model run
+Private copies: not made. Auto mode denies every `git push`, so mirror pushes to new private
+repos are blocked here; the work below is on local clones in ../p5. Seeds and locks are commits on
+a local `autosp-p5-seed` branch per repo.
+
+| Repo | check-repo | Cause | Cold s | Warm s | Scan found the bug |
+|---|---|---|---|---|---|
+| A flaskr | NOT READY (1) | app factory runs `os.makedirs(instance_path)`; /workspace is read-only: 24 errors | 54 | 49 | yes, auth.py:92 |
+| B microblog | REFUSED (3) | no wheel: flask-mail 0.9.1 (also langdetect 1.0.9) | 73 | 19 | no (template `\|safe`; built-in XSS rule covers Python-built HTML only) |
+| C pygoat | REFUSED (3) | no wheel: django-allauth 0.52.0 (also PyYAML 5.1) | 26 | 20 | partly: 1 SQLi in dockerized_labs/sql_injection_lab/app.py:57; nothing in the main Django app |
+| D fastapi template | REFUSED (3) | no wheel: dkimpy 1.1.8 (Python 3.14) | 22 | 21 | n/a (no bug), no findings |
+| E fastapi-auth-multi-db | NOT READY (1) | with uv.lock: missing pymongo (extras not exported); with the test extra: `JWT_SECRET_KEY` missing at import | 122 | 94 | no (`text(f"...")` in an ORM filter; the rule matches execute() only) |
+
+Seconds are wall time for the whole check-repo (fetch, unpack, suites); section 6's timing fields
+are not built yet. Cold minus warm approximates fetch time.
+
+Findings for step 24 (not fixed; founder decides):
+1. The sandbox mounts /workspace read-only, so apps that write next to their code at start-up
+   (Flask's instance folder) cannot run their own suite.
+2. No ready repo, so the pass bar (2 ready repos) cannot be met as briefed. Not changed.
+3. check-repo misdiagnoses a conftest import error as "no tests found; set test_args" (E), and a
+   no-wheel refusal prints an empty `fix`.
+4. uv.lock export ignores optional-dependency extras, where test dependencies often live.
+5. Built-in scan finding ids collide: Semgrep OSS emits the placeholder fingerprint
+   `matchBasedId/v1: "requires login"`, which `_fingerprint` prefers, so every finding of one rule
+   gets the same id (A's and C's findings are both f-d842f0e9dabbf9ea7bd3).
+6. The offline OSV database is 43 days old; every scan reported osv-scanner as an error (exit 7).
