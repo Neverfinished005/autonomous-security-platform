@@ -17,8 +17,9 @@ If the marker itself is in the baseline's SQL text, every variant fails: input i
 No statement captured at all: every variant is skipped with UNOBSERVABLE and the verifier falls
 back to RED-assertion variants, stating that in the record (D-042 decision (a)). Statements captured
 but the marker in none of them: the variants cannot reach the code under test, so Gate 2 is
-NEEDS_HUMAN_REVIEW, never a fallback (D-045). Only `sqlite3` is
-captured; psycopg/SQLAlchemy capture is backlog.
+NEEDS_HUMAN_REVIEW, never a fallback (D-045). Only SQLite is captured, through `sqlite3.connect`
+and `sqlite3.dbapi2.connect` (the path Django's and SQLAlchemy's SQLite backends use); psycopg
+capture is backlog.
 """
 
 from __future__ import annotations
@@ -88,6 +89,9 @@ def _connect(*args, **kwargs):
 
 
 sqlite3.connect = _connect  # before RED's test imports the app, so `from sqlite3 import` sees it
+# Django's and SQLAlchemy's SQLite backends connect through `from sqlite3 import dbapi2`, a separate
+# module whose `connect` the line above does not replace.
+sqlite3.dbapi2.connect = _connect
 
 
 class _Inert:

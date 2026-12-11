@@ -66,6 +66,38 @@ def find_user(conn, name: str) -> list[tuple[int, str]]:
 '''
 
 
+# The app opens its own connection through `sqlite3.dbapi2`, as Django's and SQLAlchemy's SQLite
+# backends do (`from sqlite3 import dbapi2 as Database`), instead of using RED's connection.
+DBAPI2_HEAD = '''\
+"""User lookup through sqlite3.dbapi2 (the Django / SQLAlchemy SQLite path)."""
+
+from sqlite3 import dbapi2 as Database
+
+
+def init_db(conn) -> None:
+    return None
+
+
+def _own_db():
+    conn = Database.connect(":memory:")
+    conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute("INSERT INTO users (name) VALUES ('alice')")
+    return conn
+
+
+'''
+DBAPI2_STRING_BUILT = DBAPI2_HEAD + (
+    "def find_user(conn, name: str) -> list[tuple[int, str]]:\n"
+    '    return _own_db().execute("SELECT id, name FROM users WHERE name = \'" + name + "\'")'
+    ".fetchall()\n"
+)
+DBAPI2_PARAMETERIZED = DBAPI2_HEAD + (
+    "def find_user(conn, name: str) -> list[tuple[int, str]]:\n"
+    '    return _own_db().execute("SELECT id, name FROM users WHERE name = ?", (name,))'
+    ".fetchall()\n"
+)
+
+
 def variants(red: str) -> list[tuple[str, str]]:
     pairs = [(p, mutate_test(red, p)) for p in CORPUS]
     return [(p, m) for p, m in pairs if m is not None]
@@ -73,7 +105,7 @@ def variants(red: str) -> list[tuple[str, str]]:
 
 def run_oracle(tmp_path: Path, db_source: str, red: str = REPRO_TEST) -> str:
     """unittest's summary output for the generated test against one app version (plain Python)."""
-    (tmp_path / "app").mkdir(exist_ok=True)
+    (tmp_path / "app").mkdir(parents=True, exist_ok=True)
     (tmp_path / "app" / "__init__.py").write_text("")
     (tmp_path / "app" / "db.py").write_text(db_source)
     base = mutate_test(red, MARK)
@@ -122,6 +154,14 @@ def test_string_built_sql_fails_every_variant(tmp_path: Path, db: str) -> None:
     output = run_oracle(tmp_path, db)
     assert counts(output) == (len(CORPUS), len(CORPUS), 0)
     assert "input reaches SQL text" in output
+
+
+def test_connections_through_sqlite3_dbapi2_are_seen(tmp_path: Path) -> None:
+    """Founder 2026-12-11: Django and SQLAlchemy connect via sqlite3.dbapi2.connect."""
+    output = run_oracle(tmp_path / "bad", DBAPI2_STRING_BUILT)
+    assert counts(output) == (len(CORPUS), len(CORPUS), 0), output[-1500:]
+    assert "input reaches SQL text" in output
+    assert counts(run_oracle(tmp_path / "ok", DBAPI2_PARAMETERIZED)) == (len(CORPUS), 0, 0)
 
 
 def test_payload_specific_red_assertion_does_not_decide(tmp_path: Path) -> None:

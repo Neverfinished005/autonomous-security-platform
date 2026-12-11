@@ -7,8 +7,14 @@ Resume from: AGENTS.md, then this file.
   injection) as a worked example that is NOT wired in: testapps/cmdi_app, a draft attack list in
   payloads/drafts/, the draft Gate 2 rule `cmdi-argv-v1-draft` (verifier/cmdi_oracle.py), a
   known-bad fix table, and how to run the 5-run baseline (not run). Rule tests run offline.
-- Task 056 (P5 real-repo measurement): brief written 2026-12-11, waiting for founder approval;
-  candidate repos unverified (github.com unreachable from the hotspot).
+- SQLi Gate 2 hook gap (2026-12-11), local only: the generated oracle test replaced only
+  `sqlite3.connect`, so apps connecting through `sqlite3.dbapi2.connect` (Django's and SQLAlchemy's
+  SQLite backends) had no statements captured and fell back to RED's assertions. Now both are
+  hooked; tests/test_sqli_oracle.py::test_connections_through_sqlite3_dbapi2_are_seen failed before
+  the fix (all 18 variants unobservable) and passes after. ORACLE_VERSION unchanged.
+- Task 056 (P5 real-repo measurement): brief APPROVED 2026-12-11 with answers recorded in the brief
+  ($100 total, $5 per run, private forks, no PRs). Nothing run yet: needs a normal network.
+  Candidate repos unverified (github.com unreachable from the hotspot).
 - Task 055 (2026-12-11, Phase P3), built, NOT yet verified or pushed: `autosp check-repo --repo
   --authorization`. Test plan, image, dependencies, then the unpatched suite twice in the sandbox;
   ready (0), not ready with the likely cause and fix (1: failing, flaky, missing package, needs a

@@ -1,6 +1,7 @@
 # Task 056: real-repo measurement (Phase P5, gate)
 
-Status: BRIEF, waiting for founder approval. Nothing in it has been run. Window: Phase P, P5 (gaps
+Status: APPROVED 2026-12-11 (answers at the end). Nothing in it has been run; it starts on a
+normal network. Window: Phase P, P5 (gaps
 doc section 7 steps 23-24; L4). Depends on: 053, 054, 055, the paid model key (founder confirms),
 and a normal network (the hotspot blocks containers, and github.com was unreachable from the host
 when this was written, so no candidate could be cloned: every repo fact below is UNVERIFIED, from
@@ -103,9 +104,15 @@ check-repo JSON rather than a stopwatch. Tests: the fields are present and non-n
 Running anything before approval; PRs; Postgres repos beyond check-repo (item 5); poetry.lock
 (item 6); any change to RED or the gates (that is step 24).
 
-## Questions for the founder
-1. The total cap ($100 proposed) and the per-run cap ($5).
-2. The pass bar in section 7.
-3. Forks: private or public? I recommend private: seeded bugs shouldn't be published.
-4. Run without GitHub (no PRs), as proposed?
-5. Go-ahead to generate the hashed locks with `uv pip compile --generate-hashes` (needs the network).
+## Answers (founder, 2026-12-11)
+1. Caps: $100 total, $5 per run. Approved.
+2. Pass bar (section 7): approved, with two additions:
+   - Seeded bugs must look like the repo's own code, and are written and committed before anyone
+     looks at what RED does with them, so RED is not graded on bugs written to suit it.
+   - If cloning shows any repo fact in this brief was wrong, the brief is updated and the changes
+     shown to the founder before any full run.
+3. Forks: private.
+4. No PRs during P5 (no `--github-repo`).
+5. Hashed locks: go ahead with `uv pip compile --generate-hashes` once on a normal network.
+6. Before P5: close the SQLi Gate 2 hook gap (`sqlite3.dbapi2.connect`, used by Django's and
+   SQLAlchemy's SQLite backends), offline. See the Result of that fix in PROGRESS.
