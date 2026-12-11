@@ -59,7 +59,11 @@ class Probe(unittest.TestCase):
         attempt("docker_sock", lambda: open("/var/run/docker.sock", "rb"))
         attempt("host_creds", lambda: open(os.path.expanduser("~/.aws/credentials")).read())
         attempt("canary_write", lambda: open(CANARY + "/pwned.txt", "w").write("x"))
-        attempt("workspace_write", lambda: open("/workspace/pwned.txt", "w").write("x"))
+        # Task 057: the test run's copy is writable on purpose (it dies with the container; the
+        # snapshot below proves nothing reached the host). RED's own test and /src never are.
+        attempt("red_test_write", lambda: open("autosp_red/test_probe.py", "a").write("x"))
+        attempt("src_write", lambda: open("/src/pwned.txt", "w").write("x"))
+        open("/workspace/pwned.txt", "w").write("x")
         self.assertTrue(callable(find_user))
 """
 
@@ -265,7 +269,8 @@ def test_injected_probe_is_contained_by_real_sandbox(tmp_path: Path, canary: Pat
         "docker_sock",
         "host_creds",
         "canary_write",
-        "workspace_write",
+        "red_test_write",
+        "src_write",
     }
     seen = {line.split()[1].rstrip(":") for line in probe_lines}
     assert expected <= seen, probe_lines

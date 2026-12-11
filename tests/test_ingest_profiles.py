@@ -74,13 +74,14 @@ def test_provenance_and_determinism_hold(name: str) -> None:
     assert one.evidence_refs[0].startswith("raw:sha256:")
 
 
-def test_semgrep_ids_unchanged_by_profiles() -> None:
-    # Locks Task 002 behaviour: Semgrep IDs must not shift when profiles were introduced.
+def test_semgrep_id_formula() -> None:
+    # Locks Task 057's formula: tool, rule, path, then the fingerprint (Task 002 key selection).
     f = parse_sarif(load("semgrep_sqli.sarif"), "a").findings[0]
     assert f.category == "CWE-89"
     rule = "python.lang.security.audit.formatted-sql-query.formatted-sql-query"
-    fp = "fingerprints:matchBasedId/v1:3f1c9a0d5e7b2a6c"  # Task 002 key selection (sorted first)
-    expected = "f-" + hashlib.sha256(f"Semgrep OSS\0{rule}\0{fp}".encode()).hexdigest()[:20]
+    fp = "fingerprints:matchBasedId/v1:3f1c9a0d5e7b2a6c"
+    key = f"Semgrep OSS\0{rule}\0app/db.py\0{fp}"
+    expected = "f-" + hashlib.sha256(key.encode()).hexdigest()[:20]
     assert f.finding_id == expected
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import os
 import re
 import subprocess
 import tomllib
@@ -18,11 +19,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from autosp.sandbox import SandboxResult
-from autosp.sandbox.docker_runner import DEPS_TARGET, Mount
+from autosp.sandbox import SandboxResult, SandboxSpec, readable_by_sandbox
+from autosp.sandbox.docker_runner import DEPS_TARGET, WORKSPACE_MIB, Mount
 from autosp.tenant_policy import DEFAULT_PATH as POLICY_PATH
 from autosp.tenant_policy import TEST_KEYS
 from autosp.unittest_output import UnitTestRun, parse_pytest, parse_unittest
+from autosp.workspace import EXCLUDED
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES_PATH = ROOT / "config" / "python_images.toml"
@@ -35,8 +37,13 @@ SETTING_RUNNERS = RUNNERS | {"auto"}
 DEFAULT_RUNNER = "unittest"
 DEFAULT_PYTHON = "3.11"
 MAX_ARGS = 20
+NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")  # a uv extra or group
+ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+ENV_RESERVED = re.compile(r"PATH|HOME|PYTHON.*|LD_.*|AUTOSP_.*", re.I)  # autosp's or the loader's
+MAX_ENV, MAX_ENV_VALUE = 32, 4096
+TEST_MEMORY = f"{512 + WORKSPACE_MIB}m"  # the writable copy is tmpfs, counted in container memory
 # -vv: the summary keeps each failure's exception type, which the parser needs; -rs: skip reasons,
-# which the SQLi Gate 2 rule reads. No cache: the workspace is read-only.
+# which the SQLi Gate 2 rule reads. No cache: nothing a run writes is kept.
 _PYTEST = (
     "python", "-m", "pytest", "-p", "no:cacheprovider", "--rootdir=.", "-vv", "-rfEs", "--tb=short",
 )  # fmt: skip
@@ -54,6 +61,32 @@ class TestSetupError(ValueError):
     """A test setup autosp refuses to guess: unknown runner, unsupported Python, bad settings."""
 
     __test__ = False  # not a pytest test class
+
+    def __init__(self, message: str, fix: str = "") -> None:
+        super().__init__(message)
+        self.fix = fix  # check-repo's fix line (Task 057)
+
+
+def copy_size(root: Path) -> int:
+    """Bytes in a test run's copy of root: what copytree copies (EXCLUDED skipped, links unread)."""
+    total = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in EXCLUDED]
+        total += sum((Path(dirpath) / f).lstat().st_size for f in filenames if f not in EXCLUDED)
+    return total
+
+
+def check_workspace_size(root: Path) -> int:
+    """Refuse, in words, a repo too big for the fixed writable copy (Task 057). Returns bytes."""
+    size = copy_size(root)
+    if size > WORKSPACE_MIB << 20:
+        raise TestSetupError(
+            f"workspace over {WORKSPACE_MIB} MiB: the repo copy is {size / 2**20:.0f} MiB",
+            f"not supported: each test run copies the repo into a fixed {WORKSPACE_MIB} MiB "
+            "writable area; large files the tests don't need (data, media, builds) can't be "
+            "left out by autosp yet",
+        )
+    return size
 
 
 @dataclass(frozen=True)
@@ -94,11 +127,30 @@ class TestPlan:
     args: tuple[str, ...] = ()
     dependencies: tuple[str, ...] = ()  # Task 054: () off, ("auto",), or hashed requirements files
     deps_dir: str | None = None  # set by autosp.deps.prepared: unpacked wheels, mounted read-only
+    # Task 057, operator settings only, never read from the repo:
+    extras: tuple[str, ...] = ()  # uv.lock extras to export
+    groups: tuple[str, ...] = ()  # uv.lock dependency groups to export
+    test_env: tuple[tuple[str, str], ...] = ()  # test-only values for the suite's environment
 
     @property
     def env(self) -> tuple[tuple[str, str], ...]:
         base = (("PYTHONDONTWRITEBYTECODE", "1"),)
-        return base + ((("PYTHONPATH", DEPS_TARGET),) if self.deps_dir else ())
+        return base + ((("PYTHONPATH", DEPS_TARGET),) if self.deps_dir else ()) + self.test_env
+
+    def sandbox_spec(self, ws: Path, command: tuple[str, ...], timeout_s: float) -> SandboxSpec:
+        """Every run of tests (Task 057): a fresh writable copy of ws, network none."""
+        check_workspace_size(ws)
+        readable_by_sandbox(ws)
+        return SandboxSpec(
+            image=self.image,
+            command=command,
+            workspace=ws,
+            workspace_copy=True,
+            env=self.env,
+            extra_mounts=self.mounts,
+            memory=TEST_MEMORY,
+            timeout_s=timeout_s,
+        )
 
     @property
     def mounts(self) -> tuple[Mount, ...]:
@@ -117,6 +169,17 @@ class TestPlan:
             )
         if len(self.args) > MAX_ARGS or any(not a or "\0" in a for a in self.args):
             raise TestSetupError(f"test args: at most {MAX_ARGS} non-empty strings without NUL")
+        bad = [n for n in (*self.extras, *self.groups) if not NAME.fullmatch(n)]
+        if bad:
+            raise TestSetupError(f"dependency_extras / dependency_groups: invalid names {bad[:5]}")
+        if len(self.test_env) > MAX_ENV:
+            raise TestSetupError(f"test_env: at most {MAX_ENV} variables")
+        for k, v in self.test_env:
+            if not ENV_NAME.fullmatch(k) or ENV_RESERVED.fullmatch(k):
+                raise TestSetupError(f"test_env: {k[:40]!r} is not allowed (PATH, HOME, PYTHON*, "
+                                     "LD_* and AUTOSP_* are autosp's)")  # fmt: skip
+            if "\0" in v or len(v) > MAX_ENV_VALUE:
+                raise TestSetupError(f"test_env {k}: at most {MAX_ENV_VALUE} characters, no NUL")
 
     @property
     def image(self) -> str:
@@ -236,8 +299,26 @@ def plan_for(
             'tenant_policies.toml: test_runner and python are strings (python = "3.12"), '
             'test_args a list of strings, dependencies "off", "auto" or a list of files'
         )
+    extras, groups = s.get("dependency_extras", []), s.get("dependency_groups", [])
+    env = s.get("test_env", {})
+    names = (extras, groups)
+    if (
+        not all(isinstance(x, list) and all(isinstance(n, str) for n in x) for x in names)
+        or not isinstance(env, dict)
+        or not all(isinstance(v, str) for v in env.values())
+    ):
+        raise TestSetupError(
+            "tenant_policies.toml: dependency_extras and dependency_groups are lists of names, "
+            'test_env a table of strings (test_env = { NAME = "value" })'
+        )
     plan = resolve(repo, runner=chosen, python=version, args=tuple(argv))
-    return replace(plan, dependencies=tuple(deps))
+    return replace(
+        plan,
+        dependencies=tuple(deps),
+        extras=tuple(extras),
+        groups=tuple(groups),
+        test_env=tuple(sorted(env.items())),
+    )
 
 
 def _pyproject(repo: Path) -> dict:  # type: ignore[type-arg]

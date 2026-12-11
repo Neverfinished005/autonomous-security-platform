@@ -1,6 +1,7 @@
 # Task 057: P5 readiness fixes (step 24, before any model run)
 
-Status: PROPOSED 2026-12-11, waiting for the founder. Nothing built. Window: Phase P, P5 (gaps doc
+Status: APPROVED 2026-12-11 with answers (end of file); BUILT 2026-12-11, results at the end.
+Section 8's formula was changed by the founder. Window: Phase P, P5 (gaps doc
 section 7 step 24). Depends on: 056's setup results (tasks/056, "Setup results" and "Findings for
 step 24"). No paid model call, service or tool anywhere in this task. No migration (section 8).
 
@@ -156,13 +157,15 @@ database; then the cause is a finding for this task.
 prefers a SARIF fingerprint. Semgrep OSS writes the placeholder `matchBasedId/v1: "requires
 login"` for every result, so every finding of one rule gets the same ID.
 
-**Change.** `finding_id = "f-" + sha256(tool \0 rule_id \0 path \0 line)[:20]` for every SARIF
-result; SARIF fingerprints are no longer used for the ID. A result with no line keeps today's
-derived fallback (rule, path, normalized snippet). Tool stays in the key so two tools never share
-an ID. SCA IDs (ingest/sca.py) are unchanged. `Profile.fingerprint_keys` becomes unused and is
-removed. Costs, stated once: a finding whose line moves gets a new ID on the next scan (nothing
-closes the old one, which stays open until a person closes it); and a scanner's own stable
-fingerprints (CodeQL's) are no longer used.
+**Change (as approved by the founder, replacing the proposal).** `finding_id = "f-" +
+sha256(tool \0 rule_id \0 path \0 X)[:20]`, where X is the tool's fingerprint if the result has
+one (profile key selection unchanged), else the line, else the normalized snippet. No list of
+placeholder strings. Semgrep's "requires login" no longer merges findings across files or rules;
+CodeQL keeps its fingerprints, so its IDs still survive lines moving within a file. SCA IDs
+(ingest/sca.py) are unchanged. Costs: without a fingerprint, a finding whose line moves gets a new
+ID (the old one stays open until a person closes it). Residual: two results of one Semgrep rule in
+the SAME file still share an ID, because the placeholder is the same and the line is not used when
+a fingerprint exists; triage reports the second as a duplicate, and the upsert keeps one row.
 
 **What stored data changes.**
 - Collided rows today: `save_finding` upserts on `(tenant_id, finding_id)` and updates only
@@ -211,9 +214,48 @@ Once at least 2 repos are READY, the free-tier model may run on the P5 clones on
 agents/providers.py:211). Results are labelled "dev-model signal" and don't count toward the
 056 pass bar, which still needs the paid model.
 
-## Open questions for the founder
-1. Drop B, C (unless the bump alone works) and D, and use microblog-api as B'? No Django in P5?
-2. microblog-api's class is SQLi, not XSS (no templates). Acceptable?
-3. tmpfs cap 256 MiB (and +256 MiB memory for test runs): enough, or another number?
-4. Finding IDs: applied to every SARIF tool, as written, or only where the fingerprint is
-   Semgrep's placeholder (keeps CodeQL's line-shift-stable fingerprints)?
+## Answers (founder, 2026-12-11)
+1. Drop B, C and D; microblog-api is B'. No Django repo in P5 for now; the gaps doc must say
+   Django repos can't be measured at all yet (done, L8).
+2. SQLi for B': yes. P5 results must say all three repos are SQLi, so P5 says nothing about XSS on
+   real code.
+3. 256 MiB, fixed, no setting. Too large must say "workspace over 256 MiB" in check-repo and in a
+   run (tested); report the copied size of A, B' and E.
+4. Finding IDs: tool, rule, path, then the fingerprint if there is one, else the line (section 8).
+
+## Build results (2026-12-11)
+Changes from the brief while building:
+- Retention's `tests/autosp` is not mounted read-only inside the copy: it runs on merged code with
+  no BLUE patch, and a nested mount would leave a root-owned `tests/` the copy can't write into.
+  Protected: `autosp_red/`, `autosp_verify/`.
+- Bug found and fixed in the build: the protected-dir loop in `build_run_args` reused the variable
+  `name`, renaming every test container `autosp_verify`; parallel runs collided (54 test failures
+  under `-n 8`). Test added (`--name` stays the job's).
+- Pre-existing Windows bug found and fixed: `_execute` read container output with `text=True`, so
+  it decoded with cp1252 and lost the whole stdout on ordinary UTF-8 (0x9d). On P5 it hid 42 osv
+  findings on B' and 30 on E behind "no findings". Now `encoding="utf-8", errors="replace"`; test
+  added. 056's "no findings" lines on Windows may have been affected the same way.
+- C (pygoat): dropped without trying the PyYAML/allauth bumps (answer 1).
+
+check-repo, dev tenant settings in config/tenant_policies.toml (`p5/...` repos), cold wheel cache:
+
+| Repo | Verdict | Plan | Workspace copy | Wheels | Baseline | Secs |
+|---|---|---|---|---|---|---|
+| A flaskr (`flask/examples/tutorial`) | READY | pytest, 3.11, requirements-autosp.txt | 42,252 B (41 KiB, 0.02%) | 12 | 24 passed, stable | 33 |
+| B' microblog-api | READY | unittest, 3.11, requirements-autosp.txt | 157,027 B (153 KiB, 0.06%) | 35 | 44 passed, stable | 93 |
+| E fastapi-auth-multi-db | READY | pytest, 3.13, uv.lock + extra `test`, test_env `FAPI_JWT_SECRET_KEY` | 1,134,429 B (1.1 MiB, 0.42%) | 47 | 40 passed, stable | 140 |
+
+- B' seed: `api/users.py` `get_by_username` builds `SELECT id FROM users WHERE username = '...'`
+  with `+` and runs it through `db.session.scalar(sa.text(...))`; commit 1937c74, hashed lock
+  b82988e, both on `autosp-p5-seed` in ../p5/microblog-api, written before anything ran on it.
+- Scans (OSV database 2026-12-11; no osv error on any repo): A, Semgrep finds the seed
+  (`flaskr/auth.py:92`, now `f-533b139ca7f43f8a9b78`, was the collided `f-d842f0e9dabbf9ea7bd3`).
+  B' and E, Semgrep misses the seed (neither goes through `execute()`; gaps doc L8), so RED gets
+  those through a hand-written SARIF file when runs start; osv finds 42 (B') and 30 (E) dependency
+  findings.
+- Collided rows in the dev database: 0 (`location <> data->>'location'` over 15 findings). P5 scans
+  were never stored there. Storing flaskr's 056 scan would have overwritten the testapp finding
+  that already holds `f-d842f0e9dabbf9ea7bd3` (`app/db.py:15`).
+- **P5 covers SQLi only.** A, B' and E are all seeded SQLi, so P5 says nothing about XSS (or any
+  other class) on real code, and nothing about Django (gaps doc L8).
+- Not done: a warm second check-repo run per repo (056 measured cold vs warm already).

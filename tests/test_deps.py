@@ -94,7 +94,7 @@ def test_unhashed_pins_are_refused_by_line_with_the_fix() -> None:
 
 def test_auto_without_a_lock_is_refused(tmp_path: Path) -> None:
     with pytest.raises(DepsError, match="no uv.lock or requirements.txt"):
-        read_requirements(tmp_path, ("auto",), sandbox_run)
+        read_requirements(tmp_path, TestPlan(dependencies=("auto",)), sandbox_run)
 
 
 @pytest.mark.parametrize("rel", ["../outside.txt", "missing.txt"])
@@ -103,7 +103,7 @@ def test_files_outside_the_repo_or_missing_are_refused(tmp_path: Path, rel: str)
     repo.mkdir()
     (tmp_path / "outside.txt").write_text(f"six==1.17.0 --hash=sha256:{H1}\n")
     with pytest.raises(DepsError, match="not a file inside"):
-        read_requirements(repo, (rel,), sandbox_run)
+        read_requirements(repo, TestPlan(dependencies=(rel,)), sandbox_run)
 
 
 @pytest.mark.parametrize(
@@ -115,8 +115,28 @@ def test_uv_lock_from_anywhere_but_pypi_is_refused(tmp_path: Path, source: str) 
     (tmp_path / "uv.lock").write_text(
         f'version = 1\n[[package]]\nname = "evil"\nversion = "1"\nsource = {source}\n'
     )
+    plan = TestPlan(dependencies=("uv.lock",))
     with pytest.raises(DepsError, match="not from PyPI"):
-        read_requirements(tmp_path, ("uv.lock",), sandbox_run)  # refused before any container
+        read_requirements(tmp_path, plan, sandbox_run)  # refused before any container
+
+
+def test_uv_export_takes_extras_and_groups_from_the_operator_only() -> None:
+    cmd = deps.uv_export_command(TestPlan(extras=("test",), groups=("dev", "lint")))
+    assert "--all-groups" not in cmd and "--no-default-groups" in cmd  # never the repo's choice
+    assert cmd[-6:] == ("--extra", "test", "--group", "dev", "--group", "lint")
+
+
+def test_extras_and_groups_need_a_uv_lock(tmp_path: Path) -> None:
+    (tmp_path / "requirements.txt").write_text(f"six==1.17.0 --hash=sha256:{H1}\n")
+    plan = TestPlan(dependencies=("auto",), extras=("test",))
+    with pytest.raises(DepsError, match="uv.lock only"):
+        read_requirements(tmp_path, plan, sandbox_run)
+
+
+@pytest.mark.parametrize("name", ["", "-x", "a b", "--index-url=http://x", "a;b"])
+def test_bad_extra_or_group_names_are_refused(name: str) -> None:
+    with pytest.raises(TestSetupError, match="invalid names"):
+        TestPlan(groups=(name,))
 
 
 def test_plan_setting() -> None:
@@ -254,8 +274,10 @@ def test_a_downloaded_file_outside_the_lock_is_refused(tmp_path: Path) -> None:
 def test_no_wheel_for_the_target_names_the_package(tmp_path: Path) -> None:
     reqs = parse_requirements(f"pywin32==311 --hash=sha256:{H1}\n", "r")
     pip_says = "ERROR: No matching distribution found for pywin32==311\n"
-    with pytest.raises(DepsError, match=r"no wheel for pywin32==311 for Python 3\.11"):
+    with pytest.raises(DepsError, match=r"no wheel for pywin32==311 for Python 3\.11") as exc:
         deps.fetch(reqs, TestPlan(), TARGET, WheelCache(tmp_path), _fetcher({}, 1, pip_says))
+    assert exc.value.fix.startswith("pin pywin32 to a version that publishes a wheel")
+    assert "https://pypi.org/project/pywin32/#files" in exc.value.fix
 
 
 # ---------- dependency files: BLUE may not edit them ----------
@@ -358,8 +380,12 @@ def test_package_without_a_usable_wheel_is_refused_by_name(
 @pytest.mark.usefixtures("docker")
 def test_uv_lock_is_exported_offline_and_installed(tmp_path: Path) -> None:
     build_uv_image()
-    reqs, sources = read_requirements(UV_APP, ("auto",), sandbox_run)
-    assert [r.name for r in reqs] == ["markupsafe", "six"]  # dev group included, project not
+    reqs, sources = read_requirements(UV_APP, TestPlan(dependencies=("auto",)), sandbox_run)
+    assert [r.name for r in reqs] == ["six"]  # Task 057: no group unless the operator names it
+    dev = TestPlan(dependencies=("auto",), groups=("dev",))
+    assert [r.name for r in read_requirements(UV_APP, dev, sandbox_run)[0]] == ["markupsafe", "six"]
+    with pytest.raises(DepsError, match="uv export"):
+        read_requirements(UV_APP, replace(dev, groups=("nope",)), sandbox_run)
     assert sources[0]["path"] == "uv.lock"
     plan = TestPlan(dependencies=("auto",))
     with prepared(UV_APP, plan, cache=WheelCache(tmp_path)) as (ready, record):

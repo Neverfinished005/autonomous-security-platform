@@ -110,3 +110,37 @@ def test_internal_network_reaches_target_but_not_outside(ws: Path) -> None:
     assert ok.stdout.strip() == "ok"
     assert meta.exit_code != 0
     assert out.exit_code != 0
+
+
+# ---------- Task 057: a test run's writable copy (needs the autosp-python image) ----------
+
+
+def test_code_under_test_writes_its_copy_never_the_host_or_autosp_dirs(ws: Path) -> None:
+    from autosp.testplan import TestPlan
+
+    (ws / "app.py").write_text("x = 1\n")
+    (ws / "autosp_red").mkdir()
+    (ws / "autosp_red" / "test_x.py").write_text("orig\n")
+    script = (
+        "import os\n"
+        "os.makedirs('instance'); open('instance/db', 'w').write('x')\n"  # Flask's instance folder
+        "open('app.py', 'a').write('y = 2')\n"
+        "try:\n    open('autosp_red/test_x.py', 'w').write('rewritten')\n"
+        "except OSError as e:\n    print('blocked', e.errno)\n"
+        "print(sorted(os.listdir('.')))\n"
+    )
+    r = run(TestPlan().sandbox_spec(ws, ("python", "-c", script), 60.0))
+    assert r.exit_code == 0, r.stderr
+    assert "blocked 30" in r.stdout  # EROFS: RED's test can't be rewritten by the code it judges
+    assert "'instance'" in r.stdout
+    assert sorted(p.name for p in ws.iterdir()) == ["app.py", "autosp_red"]  # nothing came back
+    assert (ws / "app.py").read_text() == "x = 1\n"
+    assert (ws / "autosp_red" / "test_x.py").read_text() == "orig\n"
+    assert run(TestPlan().sandbox_spec(ws, ("python", "-c", "open('/src/x', 'w')"), 60.0)).exit_code
+
+
+def test_utf8_output_is_read_whatever_the_host_code_page(ws: Path) -> None:
+    """Task 057: on Windows, text=True decoded with cp1252 and a scanner's UTF-8 output was lost."""
+    r = run(sh(ws, "printf 'quote \\342\\200\\235 end\\n'"))  # U+201D: contains byte 0x9d
+    assert r.exit_code == 0, r.stderr
+    assert r.stdout == "quote ” end\n"

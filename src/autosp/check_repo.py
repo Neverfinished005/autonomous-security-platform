@@ -17,9 +17,15 @@ from typing import Any
 from autosp.deps import prepared
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
-from autosp.sandbox.docker_runner import run_fetch
+from autosp.sandbox.docker_runner import WORKSPACE_MIB, run_fetch
 from autosp.testing import measure_baseline
-from autosp.testplan import TestPlan, TestSetupError, detect_runner, require_image
+from autosp.testplan import (
+    TestPlan,
+    TestSetupError,
+    check_workspace_size,
+    detect_runner,
+    require_image,
+)
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import UsageLog
 
@@ -40,6 +46,12 @@ _SERVICE = re.compile(
     r"OperationalError"
 )
 _SYNTAX = re.compile(r"^\s*SyntaxError: ", re.M)
+_IMPORT = re.compile(
+    r"while loading conftest|errors? during collection|^ERROR collecting |"
+    r"Failed to import test module",
+    re.M,
+)
+_EXCEPTION = re.compile(r"^(?:E\s+)?([A-Za-z_][\w.]*(?:Error|Exception)\b:?.*)$", re.M)
 _TOP_LEVEL_TEST = re.compile(r"^def test_\w*\(", re.M)
 _BAD = {"FAIL", "ERROR", "FAILED", "unexpected success", "XPASS"}
 
@@ -60,6 +72,7 @@ class Report:
     fix: str = ""
     certain: bool = True  # False when the cause was read from test output, not counts
     excerpt: str = ""
+    workspace_mib: float | None = None  # Task 057: the repo copy each test run gets
 
     @property
     def ready(self) -> bool:
@@ -133,6 +146,15 @@ def diagnose(run: UnitTestRun, plan: TestPlan, repo: Path) -> tuple[str, str, bo
             "set python for this repo (or fix .python-version / requires-python)",
             False,
         )
+    if _IMPORT.search(out):
+        found = [m[1] for m in _EXCEPTION.finditer(out) if not m[1].startswith("ImportError while")]
+        last = _clean(found[-1], 200) if found else "see the output below"
+        return (
+            f"import error while loading the tests: {last}",
+            "the suite fails before any test runs: if it needs an environment variable, set "
+            "test_env for this repo; if a package is missing, see dependencies",
+            False,
+        )
     if run.ran == 0:
         if plan.runner == "unittest" and _looks_like_pytest(repo):
             return "no tests ran; this looks like a pytest suite", 'set test_runner = "auto"', False
@@ -197,12 +219,22 @@ def check(
     report = Report(authorization)
     deps = ", ".join(plan.dependencies) or "off"
     args = " ".join(plan.args) or "(default)"
-    detail = f"{plan.label}, args {args}, dependencies {deps}" + (f" ({origin})" if origin else "")
-    report.steps.append(Step("test plan", "PASS", detail))
+    picks = [f"extra {e}" for e in plan.extras] + [f"group {g}" for g in plan.groups]
+    deps += f" ({', '.join(picks)})" if picks else ""
+    env = ", ".join(k for k, _ in plan.test_env) or "none"  # names only: values stay in config
+    detail = f"{plan.label}, args {args}, dependencies {deps}, test_env {env}"
+    report.steps.append(Step("test plan", "PASS", detail + (f" ({origin})" if origin else "")))
+    stage = "test image"
     try:
         if runner is sandbox_run:
             require_image(plan)
         report.steps.append(Step("test image", "PASS", plan.image))
+        stage = "workspace"
+        size = check_workspace_size(repo)
+        report.workspace_mib = round(size / 2**20, 1)
+        used = f"{report.workspace_mib} MiB of {WORKSPACE_MIB} MiB"
+        report.steps.append(Step(stage, "PASS", used))
+        stage = "dependencies"
         with prepared(repo, plan, runner=runner, fetcher=fetcher) as (ready, record):
             detail = "off" if record is None else f"{len(record['wheels'])} wheels installed"
             report.steps.append(Step("dependencies", "PASS", detail))
@@ -214,10 +246,10 @@ def check(
                 for _ in range(2)
             ]  # fmt: skip
     except TestSetupError as exc:
-        name = "test image" if len(report.steps) == 1 else "dependencies"
-        report.steps.append(Step(name, "FAIL", str(exc)))
+        report.steps.append(Step(stage, "FAIL", str(exc)))
         report.exit_code = REFUSED
         report.cause = str(exc)
+        report.fix = exc.fix
         return report
 
     first, second = runs

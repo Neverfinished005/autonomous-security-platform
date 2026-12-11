@@ -25,6 +25,10 @@ notifications = "off"
 # dependencies (Task 054, D-048): "off" (default everywhere), "auto" (uv.lock, else requirements.txt)
 # or a list of hash-pinned requirements files. Wheels from PyPI only, checked against the lock's
 # hashes; unhashed pins and packages without a wheel for the test image are refused. Per repo only.
+# Task 057, per repo, never read from the repo: dependency_extras / dependency_groups (lists of
+# names) choose what `uv export` takes from a uv.lock (default: the main dependencies only).
+# test_env = { NAME = "value" } sets variables for test runs only. This file is committed: test-only
+# placeholder values, never real secrets. PATH, HOME, PYTHON*, LD_* and AUTOSP_* are refused.
 test_runner = "unittest"
 
 # Dev tenant only (autosp-test and testapps).
@@ -32,6 +36,21 @@ test_runner = "unittest"
 grouping = "same_function"
 notifications = "slack"
 slack_webhook_env = "AUTOSP_SLACK_WEBHOOK_URL"
+
+# P5 local clones (Tasks 056/057), dev tenant. Every setting a repo needed is here, so it's recorded.
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/flaskr"]
+test_runner = "pytest"
+dependencies = ["requirements-autosp.txt"]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/microblog-api"]
+test_runner = "unittest"
+dependencies = ["requirements-autosp.txt"]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/fastapi-auth-multi-db"]
+test_runner = "pytest"
+dependencies = "auto"  # its uv.lock, now that the test extra can be exported
+dependency_extras = ["test"]
+test_env = { FAPI_JWT_SECRET_KEY = "p5-test-only-not-a-secret" }
 
 # [tenant."<tenant uuid>"]
 # major_version_jumps = "review"

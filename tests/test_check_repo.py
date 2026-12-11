@@ -91,6 +91,37 @@ def test_diagnosis_from_output(output: str, deps: tuple[str, ...], cause: str, f
     assert cause in got_cause and fix in got_fix and certain is False
 
 
+# Task 056 P5, repo E: pytest's output when conftest dies at import (trimmed, real).
+E_CONFTEST = """ImportError while loading conftest '/workspace/tests/conftest.py'.
+tests/conftest.py:10: in <module>
+    from main import app
+app/core/security.py:17: in <module>
+    SECRET_KEY = settings.jwt_secret_key
+E   AttributeError: 'Settings' object has no attribute 'JWT_SECRET_KEY'
+"""
+
+UNITTEST_IMPORT = """ERROR: tests.test_app (unittest.loader._FailedTest.tests.test_app)
+ImportError: Failed to import test module: tests.test_app
+Traceback (most recent call last):
+KeyError: 'SECRET'
+
+Ran 1 test in 0.001s
+"""
+
+
+@pytest.mark.parametrize(
+    ("output", "ran", "last"),
+    [
+        (E_CONFTEST, 0, "AttributeError: 'Settings' object has no attribute 'JWT_SECRET_KEY'"),
+        (UNITTEST_IMPORT, 1, "KeyError: 'SECRET'"),
+    ],
+)
+def test_import_error_is_named_not_no_tests_found(output: str, ran: int, last: str) -> None:
+    cause, fix, certain = diagnose(unit(output, ran=ran, errors=1), TestPlan(), SQLI)
+    assert cause == f"import error while loading the tests: {last}"
+    assert "test_env" in fix and certain is False
+
+
 def test_diagnosis_from_counts(tmp_path: Path) -> None:
     cause, _, certain = diagnose(unit(UNITTEST_ONE_FAILS, 2, failures=1), TestPlan(), SQLI)
     assert cause == "1 failures, 0 errors on the unpatched repo: tests.test_app.T.test_b"
@@ -111,7 +142,7 @@ def test_diagnosis_from_counts(tmp_path: Path) -> None:
 def test_ready_needs_two_equal_runs() -> None:
     report = check(SQLI, TestPlan(), "scope-1", runner=fake_runner(UNITTEST_OK, UNITTEST_OK))
     assert report.exit_code == READY and report.ready
-    assert [s.status for s in report.steps] == ["PASS"] * 5
+    assert [s.status for s in report.steps] == ["PASS"] * 6  # 057 added "workspace"
     assert "scope-1" in report.render()
 
 
@@ -140,6 +171,7 @@ def test_refused_lock_exits_3(tmp_path: Path) -> None:
     plan = TestPlan(dependencies=("auto",))
     report = check(tmp_path, plan, "s", runner=fake_runner())
     assert report.exit_code == REFUSED and "--generate-hashes" in report.cause
+    assert "--generate-hashes" in report.fix
     assert report.steps[-1].name == "dependencies" and report.steps[-1].status == "FAIL"
 
 
@@ -201,7 +233,7 @@ def _cli(capsys: pytest.CaptureFixture[str], repo: Path, *extra: str) -> tuple[i
 def test_real_ready_repo(capsys: pytest.CaptureFixture[str]) -> None:
     code, out = _cli(capsys, SQLI)
     assert code == READY, out
-    assert out["steps"][3]["detail"] == "ran=2 failures=0 errors=0 skipped=0"
+    assert out["steps"][4]["detail"] == "ran=2 failures=0 errors=0 skipped=0"
 
 
 @pytest.mark.usefixtures("docker")
@@ -251,3 +283,62 @@ def test_real_ready_with_dependencies(capsys: pytest.CaptureFixture[str]) -> Non
     """Needs the network: fetches markupsafe and six from PyPI."""
     code, out = _cli(capsys, TESTAPPS / "deps_sqli_app", "--dependencies", "requirements.txt")
     assert code == READY, out
+
+
+# ---------- Task 057: the writable copy's fixed size ----------
+
+
+def _big_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    with (repo / "data.bin").open("wb") as f:
+        f.truncate(257 << 20)  # sparse where the filesystem allows: fast, but 257 MiB to copy
+    return repo
+
+
+def test_repo_over_256_mib_is_refused_in_words(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from autosp import pipeline
+
+    repo = _big_repo(tmp_path)
+    report = check(repo, TestPlan(), "s", runner=fake_runner(UNITTEST_OK, UNITTEST_OK))
+    assert report.exit_code == REFUSED
+    assert report.cause == "workspace over 256 MiB: the repo copy is 257 MiB"
+    assert report.steps[-1].name == "workspace" and report.steps[-1].status == "FAIL"
+    assert "256 MiB" in report.fix
+    with pytest.raises(TestSetupError, match="^workspace over 256 MiB"):  # every test run
+        TestPlan().sandbox_spec(repo, ("true",), 1.0)
+    cfg, deps = SimpleNamespace(repo=repo, tests=TestPlan()), SimpleNamespace(runner=fake_runner())
+    with pytest.raises(TestSetupError, match="^workspace over 256 MiB"):  # a run, before any model
+        pipeline._check_test_image(cfg, deps)  # type: ignore[arg-type]
+
+
+def test_workspace_size_is_reported(tmp_path: Path) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "a.py").write_bytes(b"x" * (3 << 20))
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "pack").write_bytes(b"x" * (5 << 20))  # not copied, not counted
+    report = check(tmp_path, TestPlan(), "s", runner=fake_runner(UNITTEST_OK, UNITTEST_OK))
+    assert report.workspace_mib == 3.0
+    assert ("workspace", "PASS", "3.0 MiB of 256 MiB") in [
+        (s.name, s.status, s.detail) for s in report.steps
+    ]
+
+
+@pytest.mark.usefixtures("docker")
+def test_real_app_that_writes_next_to_its_code_is_ready(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Task 056 P5, flaskr: the app factory creates its instance folder at start-up."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "__init__.py").write_text("")
+    (tmp_path / "app.py").write_text("import os\nos.makedirs('instance', exist_ok=True)\n")
+    (tmp_path / "tests" / "test_app.py").write_text(
+        "import unittest\nimport app\n\n"
+        "class T(unittest.TestCase):\n"
+        "    def test_instance(self):\n        self.assertTrue(app.os.path.isdir('instance'))\n"
+    )
+    code, out = _cli(capsys, tmp_path)
+    assert code == READY, out
+    assert not (tmp_path / "instance").exists()

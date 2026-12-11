@@ -97,18 +97,23 @@ def _location(result: dict[str, Any]) -> tuple[str, str]:
     return (f"{uri}:{line}" if isinstance(line, int) else uri), snippet
 
 
-def _fingerprint(
-    result: dict[str, Any], rule_id: str, location: str, snippet: str, profile: Profile
-) -> str:
+def _split(location: str) -> tuple[str, str]:
+    path, _, line = location.rpartition(":")
+    return (path, line) if path and line.isdigit() else (location, "")
+
+
+def _identity(result: dict[str, Any], location: str, snippet: str, profile: Profile) -> str:
+    """Last part of the ID: the tool's fingerprint if it gives one, else the line (Task 057).
+    Path and rule are always in the ID too, so a placeholder fingerprint (Semgrep OSS writes
+    "requires login" for every result) can't merge findings across files or rules."""
     for key in ("fingerprints", "partialFingerprints"):
         prints = result.get(key)
         if isinstance(prints, dict) and prints:
             preferred = [k for k in profile.fingerprint_keys if k in prints]
             k = preferred[0] if preferred else sorted(prints)[0]
             return f"{key}:{k}:{prints[k]}"
-    path = location.rsplit(":", 1)[0]
-    normalized = " ".join(snippet.split())
-    return "derived:" + hashlib.sha256(f"{rule_id}\0{path}\0{normalized}".encode()).hexdigest()
+    line = _split(location)[1]
+    return f"line:{line}" if line else "snippet:" + " ".join(snippet.split())
 
 
 def parse_sarif(raw: bytes, assessment_id: str) -> IngestResult:
@@ -146,8 +151,9 @@ def parse_sarif(raw: bytes, assessment_id: str) -> IngestResult:
                 raise IngestError(f"runs[{i}].results[{j}].ruleId missing")
             rule = rules.get(rule_id, {})
             location, snippet = _location(res)
-            fp = _fingerprint(res, rule_id, location, snippet, profile)
-            finding_id = "f-" + hashlib.sha256(f"{tool}\0{rule_id}\0{fp}".encode()).hexdigest()[:20]
+            key = f"{tool}\0{rule_id}\0{_split(location)[0]}\0"
+            key += _identity(res, location, snippet, profile)
+            finding_id = "f-" + hashlib.sha256(key.encode()).hexdigest()[:20]
             message = _str(_obj(res.get("message", {}), "message").get("text")) or rule_id
             findings.append(
                 Finding(

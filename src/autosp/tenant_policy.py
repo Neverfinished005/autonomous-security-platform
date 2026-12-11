@@ -17,7 +17,12 @@ GROUPING_POLICIES = frozenset({"off", "same_function"})
 NOTIFICATION_POLICIES = frozenset({"off", "slack"})
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 # Task 053: how tests run; read by autosp.testplan (also per repo, [tenant."<id>".repo."o/n"]).
-TEST_KEYS = frozenset({"test_runner", "test_args", "python", "dependencies"})
+TEST_KEYS = frozenset(
+    {
+        "test_runner", "test_args", "python", "dependencies",
+        "dependency_extras", "dependency_groups", "test_env",  # Task 057
+    }
+)  # fmt: skip
 
 
 @dataclass(frozen=True)

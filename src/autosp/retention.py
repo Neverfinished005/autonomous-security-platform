@@ -32,7 +32,7 @@ from autosp.db import append_audit
 from autosp.deps import prepared
 from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.testplan import TestPlan, TestSetupError, plan_for, require_image
 from autosp.unittest_output import UnitTestRun
@@ -175,17 +175,7 @@ def rerun_on_tree(
     for rel, content in files.items():
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         (tree / rel).write_text(content, "utf-8")
-    # mkdtemp's 0700 would hide /workspace from the sandbox's non-root user on Linux (Docker
-    # Desktop does not enforce it); the mount stays read-only.
-    readable_by_sandbox(tree)
-    spec = SandboxSpec(
-        image=plan.image,
-        command=plan.command(TEST_DIR),
-        workspace=tree,
-        env=plan.env,
-        extra_mounts=plan.mounts,
-        timeout_s=120.0,
-    )
+    spec = plan.sandbox_spec(tree, plan.command(TEST_DIR), 120.0)
     result = runner(spec)
     usage.record(
         SandboxUsage(req.job_id, req.finding_id, STAGE, result.wall_seconds, float(spec.cpus))

@@ -171,7 +171,9 @@ ranges, short-lived least-privilege per-tenant credentials, scanned content is u
 Enforced in code before docker is invoked (SandboxPolicyError), tested in tests/test_sandbox_policy.py:
 user 65532, --cap-drop ALL, no-new-privileges, --read-only + size-limited noexec /tmp tmpfs, memory/
 swap/CPU/PID limits, wall-clock timeout (container force-removed), --rm, single workspace bind mount
-(read-only unless requested), mounts outside the workspace or naming docker.sock/.aws/.ssh/.docker/
+(read-only unless requested; test runs, Task 057: that copy read-only at /src, copied into a fixed
+256 MiB tmpfs at /workspace that dies with the container, autosp_red/ and autosp_verify/ read-only
+on top, network always none), mounts outside the workspace or naming docker.sock/.aws/.ssh/.docker/
 .kube/.config/gh/.git-credentials rejected, network `none` or an `autosp-int-*` network verified as
 --internal via docker network inspect, egress allowlists rejected (deny all) until a proxy exists.
 Proven against a real daemon in tests/test_sandbox_docker.py (required in CI, skipped locally only

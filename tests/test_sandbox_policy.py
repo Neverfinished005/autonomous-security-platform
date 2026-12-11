@@ -174,3 +174,27 @@ def test_only_run_fetch_gets_a_network_and_keeps_every_other_control(
         docker_runner.run_fetch(spec(tmp_path, network="autosp-int-x"))
     with pytest.raises(SandboxPolicyError, match="network"):  # a test spec can never ask for it
         build_run_args(spec(tmp_path, network="bridge"), "n")
+
+
+# ---------- Task 057: a test run's writable copy ----------
+
+
+def test_test_run_copy_keeps_src_and_autosp_dirs_read_only(tmp_path: Path) -> None:
+    (tmp_path / "autosp_red").mkdir()
+    args = build_run_args(spec(tmp_path, workspace_copy=True), "n")
+    mounts = [args[i + 1] for i, a in enumerate(args) if a == "--mount"]
+    assert mounts == [
+        f"type=bind,src={tmp_path.resolve()},dst=/src,readonly",
+        f"type=bind,src={(tmp_path / 'autosp_red').resolve()},dst=/workspace/autosp_red,readonly",
+    ]  # autosp_verify isn't there, so it isn't mounted
+    tmpfs = [args[i + 1] for i, a in enumerate(args) if a == "--tmpfs"]
+    assert tmpfs[1].startswith("/workspace:rw,exec,nosuid,nodev,size=256m,uid=65532")
+    assert args[-4:] == [*docker_runner.COPY_WRAPPER, "true"]  # copy, then the run's own command
+    assert flag_value(args, "--name") == "n"  # a protected dir's name once replaced it
+    assert flag_value(args, "--network") == "none"
+
+
+@pytest.mark.parametrize("kw", [{"workspace_writable": True}, {"network": "autosp-int-x"}])
+def test_test_run_copy_never_writable_src_or_network(tmp_path: Path, kw: dict) -> None:  # type: ignore[type-arg]
+    with pytest.raises(SandboxPolicyError, match="read-only and has no network"):
+        build_run_args(spec(tmp_path, workspace_copy=True, **kw), "n")

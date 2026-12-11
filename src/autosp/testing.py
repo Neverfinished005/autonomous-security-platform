@@ -16,7 +16,7 @@ from pathlib import Path
 
 from autosp.agents.blue import BluePatch
 from autosp.policy import is_protected
-from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, TransitionError, transition
 from autosp.testplan import TestPlan
@@ -75,15 +75,7 @@ def _run(
     finding_id: str,
     plan: TestPlan,
 ) -> UnitTestRun:
-    readable_by_sandbox(ws)
-    spec = SandboxSpec(
-        image=plan.image,
-        command=plan.command(),
-        workspace=ws,
-        env=plan.env,
-        extra_mounts=plan.mounts,
-        timeout_s=300.0,
-    )
+    spec = plan.sandbox_spec(ws, plan.command(), 300.0)
     result = runner(spec)
     usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
     return plan.parse(result)

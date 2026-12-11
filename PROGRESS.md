@@ -3,6 +3,16 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 057 (2026-12-11, P5 readiness, step 24): built. Test runs get a writable copy (host copy
+  read-only at /src, copied into a fixed 256 MiB tmpfs at /workspace that dies with the container;
+  `autosp_red/` and `autosp_verify/` stay read-only; network none); too big says "workspace over
+  256 MiB" in check-repo and before a run. Operator-only `dependency_extras`, `dependency_groups`
+  (uv export `--no-default-groups`, no more `--all-groups`) and `test_env`. check-repo names import
+  errors and gives a fix line for no-wheel refusals. SARIF finding IDs: tool, rule, path, then the
+  fingerprint or else the line. Fixed on the way: container names reused a loop variable (parallel
+  collisions); sandbox output decoded as cp1252 on Windows, losing whole scanner outputs. OSV
+  database refreshed. A, B' (microblog-api, replaces B) and E are READY; all SQLi. No model run.
+  Next: P5 runs need the founder (paid key, or D-049's free tier on these clones).
 - CI fix (2026-12-11): the push of 313e52f went CI RED, 3 tests in test_check_repo.py, Linux only.
   Cause, a product bug: copytree copies the source root's mode onto the 0700 job workspace, so a
   repo directory that is 0700 (pytest's tmp_path; any user with umask 077) hid /workspace from the
@@ -20,8 +30,8 @@ Resume from: AGENTS.md, then this file.
   hooked; tests/test_sqli_oracle.py::test_connections_through_sqlite3_dbapi2_are_seen failed before
   the fix (all 18 variants unobservable) and passes after. ORACLE_VERSION unchanged.
 - Task 056 (P5 real-repo measurement): brief APPROVED 2026-12-11 with answers recorded in the brief
-  ($100 total, $5 per run, private forks, no PRs). Nothing run yet: needs a normal network.
-  Candidate repos unverified (github.com unreachable from the hotspot).
+  ($100 total, $5 per run, private forks, no PRs). Repo facts checked and setup done on local
+  clones in ../p5 (no GitHub copies); repo set and readiness now in Task 057. No model run yet.
 - Task 055 (2026-12-11, Phase P3), built, NOT yet verified or pushed: `autosp check-repo --repo
   --authorization`. Test plan, image, dependencies, then the unpatched suite twice in the sandbox;
   ready (0), not ready with the likely cause and fix (1: failing, flaky, missing package, needs a

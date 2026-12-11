@@ -173,8 +173,11 @@ think it's worth doing. Section 3 ranks them.
   covers HTML built in Python. SQLAlchemy `text(f"...")`, here inside an ORM filter
   (fastapi-auth-multi-db), was not found; the SQLi rule matches `execute()` calls only. For P5,
   RED gets those bugs through a hand-written SARIF file, and the result says "scanner missed it".
-- **Related (P5):** Django suites can't run today: autosp runs unittest or pytest, and neither sets
-  Django up unless pytest-django is in the repo's own lock (pygoat). Needs a runner decision.
+- **Related (P5): Django repos can't be measured at all yet.** autosp runs unittest or pytest, and
+  neither sets Django up unless pytest-django is in the repo's own lock (pygoat: it isn't), so a
+  Django repo's suite never runs and check-repo can't call it ready. P5 therefore has no Django repo,
+  and its results say nothing about Django, which is a large part of the target market. Needs a
+  runner decision (founder, 2026-12-11) before any Django measurement.
 
 ### L9. SQLi Gate 2 observes `sqlite3` only
 - **Where:** D-042; verifier/sqli_oracle.py; ROADMAP backlog "psycopg/SQLAlchemy SQL observation".

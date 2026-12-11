@@ -29,6 +29,19 @@ LOCAL_IMAGE_PREFIX = "autosp-"  # Task 053: test images built by scripts/setup-t
 DEPS_PREFIX = "autosp-deps-"  # Task 054: per-run directories of unpacked wheels
 DEPS_TARGET = "/deps"
 FETCH_NETWORK = "bridge"  # D-048: only run_fetch uses it; a SandboxSpec can never ask for it
+# Task 057: a test run's writable copy. The host copy mounts read-only at /src and is copied into a
+# tmpfs at /workspace that dies with the container; autosp's own test dirs stay read-only on top.
+WORKSPACE_MIB = 256
+SRC_TARGET = "/src"
+PROTECTED_DIRS = ("autosp_red", "autosp_verify")  # RED's tests, the verifier's tests and oracle
+COPY_WRAPPER = (
+    "python", "-c",
+    "import os,shutil,sys;"
+    f"skip={set(PROTECTED_DIRS)!r};"
+    f"shutil.copytree({SRC_TARGET!r},'/workspace',symlinks=True,dirs_exist_ok=True,"
+    f"ignore=lambda d,n:[x for x in n if d=={SRC_TARGET!r} and x in skip]);"
+    "os.execvp(sys.argv[1],sys.argv[1:])",
+)  # fmt: skip
 
 # Sources that must never be mounted into a job, matched on path components.
 _FORBIDDEN_NAMES = (
@@ -62,6 +75,7 @@ class SandboxSpec:
     command: tuple[str, ...]
     workspace: Path  # host dir for this job only; mounted at /workspace
     workspace_writable: bool = False
+    workspace_copy: bool = False  # Task 057: test runs; see COPY_WRAPPER
     extra_mounts: tuple[Mount, ...] = ()
     network: str = NETWORK_NONE
     network_alias: str | None = None
@@ -122,6 +136,8 @@ def validate(spec: SandboxSpec) -> None:
             raise SandboxPolicyError("docker socket target is forbidden")
     if spec.egress_allowlist:
         raise SandboxPolicyError("egress allowlists are not supported yet; egress is denied")
+    if spec.workspace_copy and (spec.workspace_writable or spec.network != NETWORK_NONE):
+        raise SandboxPolicyError("a test run's copy keeps /src read-only and has no network")
     if spec.network != NETWORK_NONE and not spec.network.startswith(INTERNAL_PREFIX):
         raise SandboxPolicyError(f"network {spec.network!r} is not an autosp internal network")
     if spec.network == NETWORK_NONE and spec.network_alias:
@@ -133,7 +149,22 @@ def validate(spec: SandboxSpec) -> None:
 def build_run_args(spec: SandboxSpec, name: str, *, detach: bool = False) -> list[str]:
     """Return the full `docker run` argv for `spec`. Raises SandboxPolicyError on violations."""
     validate(spec)
-    ws_mode = "" if spec.workspace_writable else ",readonly"
+    ws = spec.workspace.resolve()
+    command = spec.command
+    if spec.workspace_copy:
+        uid, gid = SANDBOX_USER.split(":")
+        ws_args = [
+            "--mount", f"type=bind,src={ws},dst={SRC_TARGET},readonly",
+            "--tmpfs",
+            f"/workspace:rw,exec,nosuid,nodev,size={WORKSPACE_MIB}m,uid={uid},gid={gid},mode=0755",
+        ]  # fmt: skip
+        for d in PROTECTED_DIRS:  # not `name`: that is the container's name
+            if (ws / d).is_dir():
+                ws_args += ["--mount", f"type=bind,src={ws / d},dst=/workspace/{d},readonly"]
+        command = (*COPY_WRAPPER, *command)
+    else:
+        ws_mode = "" if spec.workspace_writable else ",readonly"
+        ws_args = ["--mount", f"type=bind,src={ws},dst=/workspace{ws_mode}"]
     args = [
         "docker",
         "run",
@@ -160,8 +191,7 @@ def build_run_args(spec: SandboxSpec, name: str, *, detach: bool = False) -> lis
         str(spec.pids_limit),
         "--network",
         spec.network,
-        "--mount",
-        f"type=bind,src={spec.workspace.resolve()},dst=/workspace{ws_mode}",
+        *ws_args,
         "--workdir",
         "/workspace",
     ]
@@ -177,7 +207,7 @@ def build_run_args(spec: SandboxSpec, name: str, *, detach: bool = False) -> lis
     if spec.image.startswith(LOCAL_IMAGE_PREFIX):  # built locally: never fetch a same-named one
         args += ["--pull", "never"]
     args.append(spec.image)
-    args.extend(spec.command)
+    args.extend(command)
     return args
 
 
@@ -221,7 +251,15 @@ def run_fetch(spec: SandboxSpec) -> SandboxResult:
 def _execute(args: list[str], spec: SandboxSpec, name: str) -> SandboxResult:
     start = time.monotonic()
     try:
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=spec.timeout_s)
+        # Explicit UTF-8: text=True alone decodes with the host code page (cp1252 on Windows),
+        # which fails on ordinary UTF-8 output and lost a scanner's results (Task 057, P5).
+        proc = subprocess.run(
+            args,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=spec.timeout_s,
+        )
     except subprocess.TimeoutExpired as exc:
         stop_container(name)
         return SandboxResult(

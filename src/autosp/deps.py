@@ -50,9 +50,10 @@ UNPACK_COMMAND = (
     *UMASK, "python", "-m", "pip", "install", *UNPACK_FLAGS, "--find-links", "/workspace/wheels",
     "--target", "/workspace/site", "-r", "/workspace/req.txt",
 )  # fmt: skip
+# Task 057: groups and extras only as the operator names them (uv_export_command), never the repo.
 UV_EXPORT = (
     "uv", "export", "--frozen", "--no-config", "--offline", "--no-emit-project",
-    "--no-emit-workspace", "--all-groups", "--format", "requirements-txt", "--no-header",
+    "--no-emit-workspace", "--no-default-groups", "--format", "requirements-txt", "--no-header",
     "--no-annotate",
 )  # fmt: skip
 MAX_REQUIREMENTS = 400
@@ -182,7 +183,7 @@ def parse_requirements(text: str, source: str) -> list[Requirement]:
     if len(reqs) > MAX_REQUIREMENTS:
         problems.append(f"more than {MAX_REQUIREMENTS} requirements")
     if problems:
-        raise DepsError(f"{source}: " + " | ".join(problems))
+        raise DepsError(f"{source}: " + " | ".join(problems), FIX_HINT if unhashed else "")
     return reqs
 
 
@@ -213,7 +214,12 @@ def _uv_lock_registries(lock: str) -> None:
         raise DepsError(f"uv.lock: packages not from PyPI are not supported: {', '.join(bad[:10])}")
 
 
-def uv_export(repo: Path, runner: Runner) -> str:
+def uv_export_command(plan: TestPlan) -> tuple[str, ...]:
+    picks = [("--extra", e) for e in plan.extras] + [("--group", g) for g in plan.groups]
+    return UV_EXPORT + tuple(part for pick in picks for part in pick)
+
+
+def uv_export(repo: Path, runner: Runner, plan: TestPlan) -> str:
     """uv.lock to hashed requirements, in the uv image with no network; sees only the two files."""
     lock = _inside(repo, "uv.lock").read_text("utf-8")
     _uv_lock_registries(lock)
@@ -224,7 +230,7 @@ def uv_export(repo: Path, runner: Runner) -> str:
         result = runner(
             SandboxSpec(
                 image=uv_image(),
-                command=UV_EXPORT,
+                command=uv_export_command(plan),
                 workspace=ws,
                 env=(("UV_CACHE_DIR", "/tmp/uv"), ("HOME", "/tmp")),
                 timeout_s=120.0,
@@ -235,11 +241,11 @@ def uv_export(repo: Path, runner: Runner) -> str:
     return result.stdout
 
 
-def read_requirements(repo: Path, setting: tuple[str, ...], runner: Runner) -> tuple[
+def read_requirements(repo: Path, plan: TestPlan, runner: Runner) -> tuple[
     list[Requirement], list[dict[str, str]]
 ]:  # fmt: skip
     """(requirements, sources with sha256) for the repo's `dependencies` setting."""
-    files = list(setting)
+    files = list(plan.dependencies)
     if files == ["auto"]:
         if (repo / "uv.lock").is_file():
             files = ["uv.lock"]
@@ -247,13 +253,15 @@ def read_requirements(repo: Path, setting: tuple[str, ...], runner: Runner) -> t
             files = ["requirements.txt"]
         else:
             raise DepsError("dependencies = auto: the repo has no uv.lock or requirements.txt")
+    if (plan.extras or plan.groups) and not any(Path(f).name == "uv.lock" for f in files):
+        raise DepsError("dependency_extras and dependency_groups apply to uv.lock only")
     reqs: list[Requirement] = []
     sources = []
     for rel in files:
         raw = _inside(repo, rel).read_bytes()
         sources.append({"path": rel, "sha256": hashlib.sha256(raw).hexdigest()})
         if Path(rel).name == "uv.lock":
-            reqs += parse_requirements(uv_export(repo, runner), f"{rel} (via uv export)")
+            reqs += parse_requirements(uv_export(repo, runner, plan), f"{rel} (via uv export)")
         else:
             reqs += parse_requirements(raw.decode("utf-8", "replace"), rel)
     return reqs, sources
@@ -402,9 +410,13 @@ def fetch(
         if result.timed_out or result.exit_code != 0:
             missing = _no_wheel(output)
             if missing:
+                name = missing.split("==")[0]
                 raise DepsError(
                     f"no wheel for {missing} for Python {target.version} on "
-                    f"{target.platforms[0]}; autosp does not build packages"
+                    f"{target.platforms[0]}; autosp does not build packages",
+                    f"pin {name} to a version that publishes a wheel for Python {target.version} "
+                    f"on Linux x86_64 (https://pypi.org/project/{name}/#files) and regenerate "
+                    "the lock with hashes; autosp does not build sdists (D-048)",
                 )
             raise DepsError(f"dependency download failed: {output[-400:]}")
         files = sorted((ws / "out").iterdir())
@@ -468,13 +480,15 @@ def prepared(
         yield plan, None
         return
     cache = cache or WheelCache()
-    reqs, sources = read_requirements(repo, plan.dependencies, runner)
+    reqs, sources = read_requirements(repo, plan, runner)
     target = probe_target(plan, runner)
     chosen = fetch(reqs, plan, target, cache, fetcher, runner)
     with job_workspace(prefix=DEPS_PREFIX) as dest:
         unpack(reqs, plan, chosen, cache, dest, runner)
         record = {
             "sources": sources,
+            "extras": list(plan.extras),
+            "groups": list(plan.groups),
             "python": target.version,
             "platform": target.platforms[0],
             "wheels": [{"file": n, "sha256": s} for n, s in chosen],

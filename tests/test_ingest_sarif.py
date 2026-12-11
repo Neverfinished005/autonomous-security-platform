@@ -55,24 +55,47 @@ def test_ids_are_deterministic_and_distinct() -> None:
     assert len(set(a)) == 2
 
 
-def test_derived_fingerprint_ignores_whitespace_and_line_moves() -> None:
-    def res(line: int, snippet: str) -> dict[str, object]:
-        return {
-            "ruleId": "r1",
-            "message": {"text": "m"},
-            "locations": [
-                {
-                    "physicalLocation": {
-                        "artifactLocation": {"uri": "a.py"},
-                        "region": {"startLine": line, "snippet": {"text": snippet}},
-                    }
-                }
-            ],
-        }
+def res(
+    line: int | None, snippet: str = "x = q", uri: str = "a.py", rule: str = "r1", fp: str = ""
+) -> dict[str, object]:
+    region: dict[str, object] = {"snippet": {"text": snippet}}
+    if line is not None:
+        region["startLine"] = line
+    out: dict[str, object] = {
+        "ruleId": rule,
+        "message": {"text": "m"},
+        "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}, "region": region}}],
+    }
+    if fp:
+        out["fingerprints"] = {"matchBasedId/v1": fp}
+    return out
 
-    one = parse_sarif(minimal([res(3, "x =  q + y")]), "a").findings[0]
-    two = parse_sarif(minimal([res(9, "x = q + y")]), "a").findings[0]
-    assert one.finding_id == two.finding_id
+
+def ids(*results: dict[str, object]) -> list[str]:
+    return [f.finding_id for f in parse_sarif(minimal(list(results)), "a").findings]
+
+
+def test_without_a_fingerprint_the_line_identifies_the_finding() -> None:
+    a, b, c = ids(res(3), res(9), res(3, snippet="other text"))
+    assert a != b  # Task 057: path, rule, then the line
+    assert a == c
+
+
+def test_without_line_or_fingerprint_the_snippet_is_used_whitespace_insensitive() -> None:
+    a, b, c = ids(res(None, "x =  q + y"), res(None, "x = q + y"), res(None, "z = 1"))
+    assert a == b != c
+
+
+def test_semgrep_placeholder_fingerprint_no_longer_collides_across_files_or_rules() -> None:
+    # Semgrep OSS writes this for every result; it used to give one id per rule (Task 056 P5).
+    p = "requires login"
+    a, b, c = ids(res(3, fp=p), res(3, fp=p, uri="b.py"), res(3, fp=p, rule="r2"))
+    assert len({a, b, c}) == 3
+
+
+def test_a_real_fingerprint_survives_line_moves_within_a_file() -> None:
+    a, b, c = ids(res(3, fp="abc"), res(40, fp="abc"), res(3, fp="abc", uri="b.py"))
+    assert a == b != c
 
 
 def test_scanner_text_is_stored_verbatim() -> None:

@@ -168,3 +168,10 @@ Findings for step 24 (not fixed; founder decides):
    `matchBasedId/v1: "requires login"`, which `_fingerprint` prefers, so every finding of one rule
    gets the same id (A's and C's findings are both f-d842f0e9dabbf9ea7bd3).
 6. The offline OSV database is 43 days old; every scan reported osv-scanner as an error (exit 7).
+
+## Repo set after Task 057 (2026-12-11)
+B (microblog), C (pygoat) and D (fastapi template) are dropped (founder, 057 answers): no wheel for
+langdetect, a major allauth jump plus no Django runner, and no wheel for dkimpy. B' is
+miguelgrinberg/microblog-api with a seeded SQLi. A, B' and E are READY in check-repo (tasks/057,
+"Build results"). **All three are SQLi: P5 says nothing about XSS on real code, and nothing about
+Django.** Results from these runs must say so.

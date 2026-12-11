@@ -68,7 +68,7 @@ from autosp.speed import job_line
 from autosp.state_machine import TERMINAL, Job, State, transition
 from autosp.tenant_policy import TenantPolicy, load_tenant_policy
 from autosp.testing import Baseline, RegressionReport, run_regression
-from autosp.testplan import TestPlan, plan_for, require_image
+from autosp.testplan import TestPlan, check_workspace_size, plan_for, require_image
 from autosp.triage import TriagePolicy, TriageResult, triage
 from autosp.usage import LlmUsage, UsageEvent, UsageLog
 from autosp.verifier import VerificationResult, verify
@@ -358,9 +358,11 @@ def _check_provider_scope(cfg: PipelineConfig, deps: PipelineDeps) -> None:
 
 
 def _check_test_image(cfg: PipelineConfig, deps: PipelineDeps) -> None:
-    """Task 053: refuse before any model call when the repo's test image isn't built."""
+    """Task 053: refuse before any model call when the repo's test image isn't built, and (Task
+    057) when the repo is too big for a test run's writable copy."""
     if deps.runner is sandbox_run:  # injected runners (tests) don't use Docker images
         require_image(cfg.tests)
+    check_workspace_size(cfg.repo)
 
 
 # ---------- Task 040: recommendation mode ----------

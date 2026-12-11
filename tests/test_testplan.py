@@ -262,3 +262,45 @@ def test_cli_flags_reach_the_plan(tmp_path: Path) -> None:
         build_parser().parse_args(["run", "--sarif", "x", "--repo", "r", "--tenant", str(TID),
                                    "--project", "p", "--assessment", "a", "--authorization", "z",
                                    "--test-runner", "nose"])  # fmt: skip
+
+
+# ---------- Task 057: operator-only dependency picks and test environment ----------
+
+
+def test_extras_groups_and_test_env_come_from_the_policy(tmp_path: Path) -> None:
+    path = policy(
+        tmp_path,
+        f'[tenant."{TID}".repo."o/e"]\ndependencies = "auto"\ndependency_extras = ["test"]\n'
+        'dependency_groups = ["dev"]\ntest_env = { FAPI_JWT_SECRET_KEY = "p5-test-only" }\n',
+    )
+    plan = plan_for(tmp_path, TID, "o/e", path=path)
+    assert (plan.extras, plan.groups) == (("test",), ("dev",))
+    assert plan.env[-1] == ("FAPI_JWT_SECRET_KEY", "p5-test-only")  # after autosp's own
+    assert plan_for(tmp_path, TID, "o/other", path=path).test_env == ()
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        'test_env = { PYTHONPATH = "/evil" }',
+        'test_env = { LD_PRELOAD = "/x.so" }',
+        'test_env = { AUTOSP_DATABASE_URL = "x" }',
+        'test_env = { path = "x" }',
+        'test_env = { "1BAD" = "x" }',
+        "test_env = { N = 1 }",
+        'test_env = "N=1"',
+        'dependency_extras = "test"',
+        'dependency_groups = ["--all-groups"]',
+    ],
+)
+def test_bad_test_env_or_picks_are_refused(tmp_path: Path, table: str) -> None:
+    path = policy(tmp_path, f'[tenant."{TID}".repo."o/r"]\n{table}\n')
+    with pytest.raises(TestSetupError):
+        plan_for(tmp_path, TID, "o/r", path=path)
+
+
+def test_test_env_limits() -> None:
+    with pytest.raises(TestSetupError, match="at most 32"):
+        TestPlan(test_env=tuple((f"V{i}", "x") for i in range(33)))
+    with pytest.raises(TestSetupError, match="4096"):
+        TestPlan(test_env=(("V", "x" * 4097),))
