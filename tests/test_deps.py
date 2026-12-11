@@ -11,6 +11,7 @@ import pytest
 
 from autosp import deps
 from autosp.deps import (
+    CACHED_FLAGS,
     FETCH_FLAGS,
     FIX_HINT,
     PYPI,
@@ -160,6 +161,27 @@ def test_fetch_argv_uses_image_tags_and_fixed_pip_flags(monkeypatch: pytest.Monk
     assert argv[start : start + len(FETCH_FLAGS)] == FETCH_FLAGS
     assert FETCH_FLAGS[:4] == ("--isolated", "--no-deps", "--only-binary=:all:", "--require-hashes")
     assert argv[argv.index("--index-url") + 1] == PYPI and "--find-links" not in argv
+
+
+def test_cache_only_try_keeps_the_lock_down_and_has_no_index(tmp_path: Path) -> None:
+    """The cache-first pip run: same fixed flags, --no-index --find-links <cache> for the index."""
+    argv = fetch_command(TARGET, cached=True)
+    start = argv.index("download") + 1
+    assert argv[start : start + len(CACHED_FLAGS)] == CACHED_FLAGS
+    assert CACHED_FLAGS[:4] == FETCH_FLAGS[:4]  # isolated, no-deps, only-binary, require-hashes
+    assert argv[argv.index("--find-links") + 1] == "/workspace/have" and "--no-index" in argv
+    assert "--index-url" not in argv and "--extra-index-url" not in argv
+    # It runs through the ordinary sandbox (network none), never run_fetch.
+    src, sha = _wheel(tmp_path)
+    cache = WheelCache(tmp_path / "cache")
+    cache.put(src, sha)
+    reqs = parse_requirements(f"six==1.17.0 --hash=sha256:{sha}\n", "r")
+
+    def no_network(spec: SandboxSpec) -> SandboxResult:
+        raise AssertionError("the cache held everything; no networked fetch")
+
+    chosen = deps.fetch(reqs, TestPlan(), TARGET, cache, no_network, _fetcher({src.name: b"wheel"}))
+    assert chosen == [(src.name, sha)]
 
 
 def test_odd_probe_output_is_refused() -> None:
@@ -315,12 +337,19 @@ def test_pip_ignores_env_and_config_naming_another_index(
 
 
 @pytest.mark.usefixtures("docker")
-def test_windows_only_package_is_refused_by_name(tmp_path: Path) -> None:
-    lock = (Path(__file__).parent / "fixtures" / "deps" / "pywin32.txt").read_text("utf-8")
+@pytest.mark.parametrize(
+    ("fixture", "pin"),
+    [("pywin32.txt", "pywin32==311"), ("docopt-sdist.txt", "docopt==0.6.2")],
+    ids=["no-wheel-for-this-platform", "sdist-only"],
+)
+def test_package_without_a_usable_wheel_is_refused_by_name(
+    tmp_path: Path, fixture: str, pin: str
+) -> None:
+    lock = (Path(__file__).parent / "fixtures" / "deps" / fixture).read_text("utf-8")
     (tmp_path / "requirements.txt").write_text(lock)
     plan = TestPlan(dependencies=("requirements.txt",))
     with (
-        pytest.raises(DepsError, match=r"no wheel for pywin32==311 .*does not build packages"),
+        pytest.raises(DepsError, match=rf"no wheel for {pin} .*does not build packages"),
         prepared(tmp_path, plan, cache=WheelCache(tmp_path / "c")),
     ):
         pass
