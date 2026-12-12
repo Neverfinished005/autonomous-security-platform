@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 058 pilot (2026-12-12, dev-model signal, gemma-4-31b-it, free tier): A flaskr ended
+  CLOSED_INCONCLUSIVE, tier E0, 9 API requests (8 RED steps, 1 retry on a 503), 223 s. The
+  tool-result turn works. RED hit its 8-step limit; its test went through the route without
+  importing flaskr.auth and asserted the wrong thing. No autosp bug. .env restored. The other 14
+  runs wait for the founder; E also needs a way to pass test_env/extras without --github-repo.
 - Task 057 follow-up (2026-12-11): same-file SARIF ID collision fixed (occurrence number in SARIF
   order, added to the hash only above 0, so existing IDs don't move); warm check-repo A 27 s, B' 88
   s, E 86 s (cold 33/93/140), all READY; hand-written seed SARIF for B' and E in p5/out057; 057

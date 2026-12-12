@@ -1,6 +1,7 @@
 # Task 058: P5 free-tier runs (dev-model signal), run plan
 
-Status: PROPOSED 2026-12-11, not approved. No model run has happened, apart from the single
+Status: APPROVED 2026-12-12 (founder) with one change: one pilot run on A first, then stop and
+report; the other 14 wait for the founder. Before approval: PROPOSED 2026-12-11. No model run has happened, apart from the single
 tool-calling check below. Window: Phase P, P5. Depends on: Task 057 (A, B' and E READY), D-049.
 Nothing here is paid: the Gemma 4 models are "Free of charge" on the Gemini API free tier and
 "Not available" on the paid tier (aistudio.google.com/docs/pricing, read 2026-12-11; the Gemma 4
@@ -63,7 +64,21 @@ in Google AI Studio" and "are not guaranteed". So the plan does not depend on a 
   the run is recorded as cut off by the rate limit, and it is re-run whole the next day (not
   resumed).
 
-## 6. Setup at run time (not done yet)
+## 6. Setup at run time
+**`.env` before the change (saved 2026-12-12, restored when P5 runs finish or stop):**
+`GEMINI_MODEL=gemini-3.5-flash-lite`,
+`AUTOSP_DEV_REPO_ALLOWLIST=C:\Users\jaymi\NexArise\autosp-test`. The founder confirmed the Gemini
+project has no billing attached. AI Studio's RPM/RPD for gemma-4-31b-it: not given yet (the
+founder's message left them blank); not needed for the pilot (at most 18 calls).
+
+**Per-repo settings without GitHub (found 2026-12-12).** `run` reads the tenant's per-repo table
+(`repo."p5/..."` in tenant_policies.toml) only with `--github-repo`, which also turns on the GitHub
+client and the remote checkout check. A and B' need only runner and dependencies, which `run`
+takes as flags (`--test-runner`, `--dependencies`), so their plan matches check-repo's. E also needs
+`dependency_extras` and `test_env`, which have no flags: E cannot run as configured until that is
+solved (before E's runs, not before the pilot).
+
+
 - `.env`: `GEMINI_MODEL=gemma-4-31b-it`; `AUTOSP_DEV_REPO_ALLOWLIST` set to exactly the three clone
   paths in section 3, separated by `;`, replacing today's `autosp-test` entry (D-049: "exactly
   those clones and nothing else").
@@ -72,3 +87,29 @@ in Google AI Studio" and "are not guaranteed". So the plan does not depend on a 
 ## 7. Results
 Per run: final state, RED tier, Gate 1/2/3 outcomes, model calls, provider retries, wall time.
 Appended here, each table headed "dev-model signal (gemma-4-31b-it), not toward the pass bar".
+
+### Pilot, A flaskr (2026-12-12): dev-model signal (gemma-4-31b-it), not toward the pass bar
+Command: `autosp run --scan --cwes CWE-89 --repo p5/flask/examples/tutorial --tenant <dev>
+--project p5 --assessment p5-058-a-pilot --test-runner pytest --dependencies
+requirements-autosp.txt` (no `--github-repo`, no `--advise`), wheel cache `p5/cache057`. Log and
+artifacts: `p5/out058/`.
+
+| Final state | RED tier | Gates | API requests | Retries | Wall time |
+|---|---|---|---|---|---|
+| CLOSED_INCONCLUSIVE | E0 | not reached (BLUE not run) | 9 (8 RED steps + 1 retry) | 1 (HTTP 503, 0.6 s wait) | 223 s (scan, baseline, RED) |
+
+- **Tool-result turn works.** Eight sequential RED turns: four `read_file` results came back and
+  were used (the test calls `init_db`/`get_db`, which it had just read), one `read_file` was
+  refused by code (`schema.sql`, wrong relative path; it's `flaskr/schema.sql`), then
+  `write_test`, `run_tests` (ran=1 failures=1), `read_file`, then the step limit (8) without
+  `finish`.
+- **Why E0, not E2 or E1.** (1) The test reaches the bug through the route (`create_app`, POST
+  `/auth/login`) and never imports `flaskr.auth`; RED's prompt requires importing the vulnerable
+  module, and the E2 check enforces it (red.py `_imports_module`). (2) The test is wrong anyway:
+  the seed keeps `check_password_hash`, so `' OR '1'='1` returns admin's row and the login still
+  fails on the password; the test would fail on fixed code too. (3) No `finish`, so no hypothesis
+  and not even E1. The tiering worked as designed: no autosp bug found.
+- **Worth deciding before the batch (founder):** real Flask/FastAPI bugs are naturally tested
+  through the app's routes, which never import the view module; the E2 import rule will refuse
+  such tests even when they are correct. Not changed here: it is a verifier-policy decision.
+- `.env` was restored to the saved values after the pilot (the batch is paused).
