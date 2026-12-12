@@ -133,3 +133,32 @@ artifacts: `p5/out058/`.
   through the app's routes, which never import the view module; the E2 import rule will refuse
   such tests even when they are correct. Not changed here: it is a verifier-policy decision.
 - `.env` was restored to the saved values after the pilot (the batch is paused).
+
+### Batch, first part (2026-12-12, 21:17-22:05 IST): dev-model signal (gemma-4-31b-it), not toward the pass bar
+Under the Task 059 E2 rule (D-050; the pilot ran under the old rule and doesn't count). Setup:
+dev tenant `notifications = "off"` (866ed7b, CI GREEN); `.env` set to gemma-4-31b-it and exactly
+the three clone paths. Order a1 b1 e1 a2 b2, one at a time, 60 s pauses, `--repo-policy`, no
+`--github-repo`, no `--advise`. Logs and reports: `p5/out058/batch/`.
+
+| Run | Final state | Reached E2 | E2 and Gate 1 passed | Model calls (RED/BLUE) | Retries | Wall time |
+|---|---|---|---|---|---|---|
+| a1 | CLOSED_INCONCLUSIVE | no (E0) | no | 8 (8/0) | 26 (21x 503, 5x 429, all recovered) | 589 s |
+| b1 | INTERRUPTED (ProviderUnavailable, in RED) | no | no | 1 (1/0) | 13 (503) | 304 s |
+| e1 | INTERRUPTED (ProviderUnavailable, in RED) | no | no | 6 (6/0) | 22 (503) | 425 s |
+| a2 | INTERRUPTED (ProviderUnavailable, in BLUE) | **yes** | not reached | 9 (8/1) | 28 (503) | 751 s |
+| b2 | INTERRUPTED (ProviderUnavailable, in RED) | no | no | 3 (3/0) | 15 (503) | 381 s |
+
+- **Stopped by the founder after b2** (2026-12-12 22:05 IST), not by the daily limit: no give-up
+  came from a 429. Google's free Gemma endpoint answered most calls with HTTP 503 (overloaded);
+  4 of 5 runs gave up after 120 s of waiting (058 section 5: recorded as ProviderUnavailable, not
+  retried by hand, not a fail). The remaining 10 runs (e2, a3 b3 e3, a4 b4 e4, a5 b5 e5) wait for
+  the founder; A's 5 fresh runs so far are a1 and a2.
+- An earlier a1 attempt (21:17) crashed before any model call: Docker Desktop was not running (no
+  DB, no scanner). Restarted Docker, re-ran a1 whole (`a1-docker-down.log` kept).
+- **a1:** RED read 5 files (`schema.sql` path refused again), wrote a test that PASSED on the
+  vulnerable code, hit the step limit. E0, the trace was not run (it runs only after a failing run).
+- **a2:** RED's test failed and the trace saw the finding's statement run (`executed target: yes`):
+  E2 under D-050, with no `finish` (step limit), so the route-based test D-050 was built for got
+  through. BLUE's first call then gave up on 503s, so Gate 1 never ran: whether this test fails
+  for the right reason is unknown.
+- After the stop: `.env` restored to the saved values; notifications back to "slack" (commit below).
