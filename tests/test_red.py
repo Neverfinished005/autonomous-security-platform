@@ -1,7 +1,9 @@
+import re
 from pathlib import Path
 
 import pytest
 
+from autosp.agents import red_trace
 from autosp.agents.model_client import FakeModelClient, ToolCall
 from autosp.agents.red import (
     PYTEST_NOTE,
@@ -81,14 +83,25 @@ def script_for(test_source: str, hypothesis: str = "") -> list[ToolCall]:
     ]
 
 
+def trace_marker(spec: SandboxSpec, executed: str = "1") -> str:
+    """What the Task 059 tracer prints at exit, for fake runners; '' outside a trace run."""
+    f = spec.workspace / red_trace.TRACE_DIR / "sitecustomize.py"
+    if not f.is_file():
+        return ""
+    found = re.search(r"AUTOSP-TRACE-[0-9a-f]+", f.read_text("utf-8"))
+    assert found
+    return f"\n{found.group(0)} executed={executed}\n"
+
+
 def fake_runner(
     stdout: str = "", stderr: str = "Ran 1 test\n\nFAILED (failures=1)\n"
 ) -> tuple[Runner, list[SandboxSpec]]:
+    """Same output for every run; a trace run also reports the target executed."""
     calls: list[SandboxSpec] = []
 
     def runner(spec: SandboxSpec) -> SandboxResult:
         calls.append(spec)
-        return SandboxResult(1, stdout, stderr, False, 0.5, "fake")
+        return SandboxResult(1, stdout + trace_marker(spec), stderr, False, 0.5, "fake")
 
     return runner, calls
 
@@ -196,7 +209,8 @@ def test_usage_recorded_for_every_model_call_and_sandbox_run(tmp_path: Path) -> 
     llm = [e for e in usage.events if isinstance(e, LlmUsage)]
     sbx = [e for e in usage.events if isinstance(e, SandboxUsage)]
     assert len(llm) == len(client.requests) == 4
-    assert len(sbx) == len(calls) == 2  # model-requested run + independent final run
+    # model-requested run, trace at finish, independent final run, its trace (Task 059)
+    assert len(sbx) == len(calls) == 4
     assert all(e.stage == "red" and e.job_id == "j1" for e in usage.events)
 
 
@@ -265,11 +279,11 @@ def test_tool_log_has_names_and_outcomes_only(tmp_path: Path) -> None:
         "write_test: ok",
         "run_tests: ran=1 failures=1 errors=0",
         "finish: ok",
-        "independent run: ran=1 failures=1 errors=0; imports target: yes",
+        "independent run: ran=1 failures=1 errors=0; executed target: yes",
         "tier: E2",
     ]
     logged = "\n".join(result.tool_log)
-    assert "import" not in logged.replace("imports target", "")  # no test source
+    assert "import" not in logged  # no test source
     assert "def " not in logged and "SELECT" not in logged  # no file contents
     assert "../x" not in logged and "id" not in logged.split()  # no arguments
 
@@ -305,7 +319,8 @@ def scripted_runner(outputs: list[str]) -> tuple[Runner, list[SandboxSpec]]:
     def runner(spec: SandboxSpec) -> SandboxResult:
         calls.append(spec)
         out = outputs[min(len(calls), len(outputs)) - 1]
-        return SandboxResult(0 if out.endswith("OK\n") else 1, "", out, False, 0.5, "fake")
+        code = 0 if out.endswith("OK\n") else 1
+        return SandboxResult(code, trace_marker(spec), out, False, 0.5, "fake")
 
     return runner, calls
 

@@ -1,7 +1,28 @@
 # Task 059: E2 by traced execution, not an import check (D-050)
 
-Status: PROPOSED 2026-12-12, waiting for the founder (D-050 is OPEN). No code yet. Blocks: the 14
-remaining P5 runs (Task 058). Window: Phase P, P5. No migration, no new dependency, no model call.
+Status: BUILT 2026-12-12 (D-050 DECIDED; the founder's answers are in D-050 and override sections
+2 and 6 below where they differ). Window: Phase P, P5. No migration, no new dependency, no model
+call.
+
+## As built
+- Target: the innermost statement containing the finding's line (`red_trace.target_lines`, `ast`);
+  for a compound statement its header lines only. No statement there, or a file that doesn't parse:
+  no trace, never E2, observed result says "target code could not be located".
+- Tracer: a generated `autosp_red/_trace/sitecustomize.py` put first on PYTHONPATH for the trace run
+  only, then deleted (RED never sees it or its nonce). `sys.settrace` + `threading.settrace`, line
+  events only in frames whose real path is the finding's file; at exit it prints
+  `AUTOSP-TRACE-<nonce> executed=0|1`. No such line: `unknown`.
+- E2 = independent run fails (failures >= 1, errors == 0) and the trace run reports `yes` and fails
+  the same way. Log: `independent run: ...; executed target: yes|no|unknown|not checked`.
+- Hint to RED once at finish, when its last run fails but the trace says `no`.
+- Prompt `red-v2`. `_imports_module` deleted.
+- Tests: tests/test_red_trace.py (span units; fail closed on missing and garbled markers; traced run
+  that passes; hint; unlocatable line; Docker on testapps/route_sqli_app: route test under unittest
+  and pytest, worker thread, module-level finding, and refused: other function, import only, early
+  return). One testapp instead of two. Fake runners in tests/test_red.py now print the marker in
+  trace runs; sandbox-run counts in two tests went from 2 to 4.
+- Cost as built: up to two extra sandbox runs per RED attempt (the finish-time check and the final
+  trace), each only after a failing run.
 
 ## 1. Goal
 E2 ("RED reproduced it") requires that RED's failing test actually ran the finding's code, seen

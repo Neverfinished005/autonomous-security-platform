@@ -7,22 +7,23 @@ itself with an independent final run. A model claim of success is never evidence
 Evidence tiers:
   E0  nothing usable
   E1  a stated hypothesis only (static reasoning, no executable proof)
-  E2  an executable test that imports the target module and FAILS against the vulnerable code
-      (failures >= 1, errors == 0) in the sandbox; only E2 marks a finding CONFIRMED
+  E2  an executable test that FAILS against the vulnerable code (failures >= 1, errors == 0) in
+      the sandbox and, traced in its own sandbox run that fails the same way, runs the finding's
+      statement (Task 059, D-050); only E2 marks a finding CONFIRMED
 """
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import re
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from autosp.agents import red_trace
 from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
@@ -42,7 +43,8 @@ _TEST_NAME = re.compile(r"^test_[a-z0-9_]{1,40}\.py$")
 SYSTEM_PROMPT = (
     "You are RED, a reproduction agent. Confirm whether the reported finding is real "
     "by writing ONE Python unittest file that FAILS while the vulnerability exists and "
-    "would PASS once it is fixed. The test must import the vulnerable module. Put the "
+    "would PASS once it is fixed. The test must run the vulnerable code; going through "
+    "the app's routes or entry points is fine. Put the "
     "attack input in a module-level string constant named PAYLOAD. You cannot "
     "run code except through run_tests, which runs in an isolated sandbox with no "
     "network. Tools: read_file(path), write_test(filename, content), run_tests(), "
@@ -121,10 +123,23 @@ def _not_failing_yet(tr: UnitTestRun | None) -> str:
     )
 
 
+def _not_reached(target: str, line: int) -> str:
+    return (
+        f"not finished: your test fails but never runs {target} line {line}. Drive the code path "
+        "that reaches it (going through the app's routes or entry points is fine), then run the "
+        "test again, or call finish again to stop."
+    )
+
+
 def _target_path(finding: Finding) -> str:
     head, sep, tail = finding.location.rpartition(":")
     path = head if sep and tail.isdigit() else finding.location
     return path.replace("\\", "/")
+
+
+def _target_line(finding: Finding) -> int | None:
+    _, sep, tail = finding.location.rpartition(":")
+    return int(tail) if sep and tail.isdigit() and int(tail) > 0 else None
 
 
 def _inside(ws: Path, rel: str) -> Path | None:
@@ -133,31 +148,6 @@ def _inside(ws: Path, rel: str) -> Path | None:
     candidate = (ws / rel).resolve()
     root = ws.resolve()
     return candidate if root in candidate.parents or candidate == root else None
-
-
-def _module_name(rel_path: str) -> str:
-    return rel_path.removesuffix(".py").replace("/", ".")
-
-
-def _imports_module(source: str, module: str) -> bool:
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return False
-    parent, _, leaf = module.rpartition(".")
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import) and any(a.name == module for a in node.names):
-            return True
-        if isinstance(node, ast.ImportFrom) and node.module == module:
-            return True
-        if (
-            isinstance(node, ast.ImportFrom)
-            and parent
-            and node.module == parent
-            and any(a.name == leaf for a in node.names)
-        ):
-            return True
-    return False
 
 
 def _store_artifact(artifact_dir: Path, data: bytes) -> str:
@@ -170,10 +160,45 @@ def _store_artifact(artifact_dir: Path, data: bytes) -> str:
 def _run_tests(
     ws: Path, runner: Runner, usage: UsageLog, job_id: str, finding_id: str, plan: TestPlan
 ) -> UnitTestRun:
+    return _sandboxed(ws, runner, usage, job_id, finding_id, plan)[0]
+
+
+def _sandboxed(
+    ws: Path,
+    runner: Runner,
+    usage: UsageLog,
+    job_id: str,
+    finding_id: str,
+    plan: TestPlan,
+    pythonpath: str = "",
+) -> tuple[UnitTestRun, SandboxResult]:
     spec = plan.sandbox_spec(ws, plan.command(SCRATCH), 60.0)
+    if pythonpath:
+        env = dict(spec.env)
+        env["PYTHONPATH"] = ":".join(p for p in (pythonpath, env.get("PYTHONPATH")) if p)
+        spec = replace(spec, env=tuple(env.items()))
     result = runner(spec)
     usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
-    return plan.parse(result)
+    return plan.parse(result), result
+
+
+def _traced(
+    ws: Path,
+    runner: Runner,
+    usage: UsageLog,
+    job_id: str,
+    finding_id: str,
+    plan: TestPlan,
+    target: str,
+    lines: frozenset[int],
+) -> tuple[str, UnitTestRun]:
+    """Task 059: RED's test again, in its own run, under the tracer. (yes|no|unknown, the run)."""
+    path, marker = red_trace.install(ws, target, lines)
+    try:
+        tr, result = _sandboxed(ws, runner, usage, job_id, finding_id, plan, path)
+    finally:
+        red_trace.remove(ws)  # RED never sees the tracer or its nonce
+    return red_trace.executed((result.stdout or "") + (result.stderr or ""), marker), tr
 
 
 def reproduce(
@@ -229,6 +254,17 @@ def reproduce(
         last_run: UnitTestRun | None = None  # RED's own latest run of its current test
         deferred = False
         payload_nudged = False  # Task 039 / D-045: told once that PAYLOAD must be used
+        reach_hinted = False  # Task 059: told once that the test never runs the finding's line
+        line = _target_line(finding)
+        lines = (
+            red_trace.target_lines(target_file.read_text("utf-8", errors="replace"), line)
+            if line is not None
+            else None
+        )
+
+        def trace() -> tuple[str, UnitTestRun]:
+            assert lines is not None and line is not None
+            return _traced(ws, runner, usage, job_id, finding.finding_id, plan, target, lines)
 
         for _ in range(max_steps):
             response = client.complete(
@@ -267,6 +303,12 @@ def reproduce(
                     run.tool_log.append("finish: deferred (test does not fail yet)")
                     messages.append(Message("tool", _not_failing_yet(last_run)))
                     continue
+                if not reach_hinted and line is not None and lines and _reproduces(last_run):
+                    reach_hinted = True  # D-050: once, same step budget, like the hints above
+                    if trace()[0] == "no":
+                        run.tool_log.append("finish: deferred (test does not run the target)")
+                        messages.append(Message("tool", _not_reached(target, line)))
+                        continue
                 run.tool_log.append("finish: ok")
                 break
             if call.name == "read_file":
@@ -320,15 +362,24 @@ def reproduce(
             )
             report.evidence_refs.append(_store_artifact(artifact_dir, source.encode()))
             report.evidence_refs.append(_store_artifact(artifact_dir, final.output.encode()))
-            imports_target = _imports_module(source, _module_name(target))
+            # Task 059 / D-050: the failing test must also run the finding's statement, traced in
+            # its own run that fails the same way. Anything unseen is not E2 (fail closed).
+            reached, traced = "not checked", None
+            if lines is None:
+                report.observed_result += "; target code could not be located"
+            elif _reproduces(final):
+                reached, traced = trace()
             run.tool_log.append(
-                f"independent run: {report.observed_result}; "
-                f"imports target: {'yes' if imports_target else 'no'}"
+                f"independent run: {report.observed_result}; executed target: {reached}"
             )
-            if final.ran >= 1 and final.failures >= 1 and final.errors == 0 and imports_target:
+            if reached == "yes" and _reproduces(final) and _reproduces(traced):
                 report.evidence_tier = EvidenceTier.E2
-            elif not imports_target:
-                report.observed_result += "; test does not import the target module"
+            elif reached == "no":
+                report.observed_result += "; test does not run the target statement"
+            elif reached == "unknown":
+                report.observed_result += "; trace result missing"
+            elif reached == "yes":
+                report.observed_result += "; traced run did not fail like the independent run"
 
         else:
             run.tool_log.append("independent run: none (no test written)")

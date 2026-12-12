@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 059 (2026-12-12, D-050 DECIDED with the founder's answers): E2 now needs RED's failing test
+  to run the finding's statement (ast, innermost statement; a compound one's header), seen by a
+  tracer in its own sandbox run that must fail the same way; unmappable lines and missing trace
+  output are never E2. Hint to RED once at finish; prompt red-v2; `_imports_module` deleted.
+  tests/test_red_trace.py with testapps/route_sqli_app (route, thread, module level, early return,
+  import only, other function; unittest and pytest). A grouped-resume test handed one finding's
+  test to another; the new rule refused it, so its resume step now uses a test for all sinks.
+  Next: Task 058's 15 runs.
 - 2026-12-12: `--repo-policy <name>` (run, resume, check-repo) loads a tenant_policies.toml repo
   entry without the GitHub client (E's test_env/extras on P5); test added. D-050 (OPEN) and Task 059
   (PROPOSED): E2 by traced execution of the finding's code instead of the import check. Task 058's

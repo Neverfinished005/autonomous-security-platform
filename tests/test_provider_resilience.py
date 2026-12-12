@@ -181,6 +181,23 @@ def sequence(red: list[Any], blue: list[Any], advisor: list[Any] | None = None) 
 
 
 FIX = patch_script(content=FULL_FIX)
+# Runs all three sinks: resume may take the findings in another order than the first run, and a
+# test only counts for the finding whose line it runs (Task 059).
+ALL_SINKS = """\
+import sqlite3
+import unittest
+
+from app.db import find_coupon, find_order, find_user, init_db
+
+
+class Repro(unittest.TestCase):
+    def test_injection_payload_returns_no_rows(self):
+        conn = sqlite3.connect(":memory:")
+        init_db(conn)
+        payload = "x' OR '1'='1"
+        rows = find_user(conn, payload) + find_order(conn, payload) + find_coupon(conn, payload)
+        self.assertEqual(rows, [], "injection payload returned rows")
+"""
 
 
 @pytest.fixture
@@ -311,7 +328,7 @@ def test_group_blue_failure_interrupts_every_member_with_no_pr_then_resume_regro
     assert prs(ctx["gh"]) == []
     assert audit(ctx, "group.completed")[-1]["outcome"] == "INTERRUPTED"
 
-    cfg, deps = setup(ctx, sequence(REPROS, [FIX]), GROUPED)
+    cfg, deps = setup(ctx, sequence([ALL_SINKS] * 3, [FIX]), GROUPED)
     resumed = run_resume(cfg, deps)
     assert [r.job.state for r in resumed.runs] == [State.MERGE_REVIEW] * 3
     (pr,) = prs(ctx["gh"])

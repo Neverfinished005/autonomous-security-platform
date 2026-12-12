@@ -75,7 +75,7 @@ from autosp.verifier import VerificationResult, verify
 from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
 
-PROMPT_VERSIONS = {"red": "red-v1", "blue": "blue-v1", "advisor": "advisor-v1"}
+PROMPT_VERSIONS = {"red": "red-v2", "blue": "blue-v1", "advisor": "advisor-v1"}
 BREAKER_LIMIT = 3  # Task 048: findings failing on the provider in a row before calls stop
 CLOSED_EVENTS = {State.ESCALATED: Event.ESCALATED, State.CLOSED_INCONCLUSIVE: Event.INCONCLUSIVE}
 

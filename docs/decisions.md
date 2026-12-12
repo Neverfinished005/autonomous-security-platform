@@ -11,12 +11,32 @@ D-040a, D-041, D-042, D-045.
 Since: D-046 (2026-12-02) dashboard access follows GitHub App installation access; D-047
 (2026-12-10) test images per Python version with hash-pinned pytest; D-048 (2026-12-10)
 customer dependencies through a hash-checked wheel cache, no proxy; D-049 (2026-12-11) free tier
-on the P5 clones once 2 repos are ready, "dev-model signal" only. OPEN: D-050 (2026-12-12) E2 by
-traced execution of the finding's code instead of an import check.
+on the P5 clones once 2 repos are ready, "dev-model signal" only; D-050 (2026-12-12) E2 by
+traced execution of the finding's statement instead of an import check.
 
 ## OPEN
-- **D-050 E2 means the test ran the vulnerable code, traced in the sandbox (OPEN, PROPOSED
-  2026-12-12; would amend the E2 definition in agents/red.py; brief: tasks/059).** Today E2 needs
+(none)
+
+## DECIDED
+- **D-050 E2 means the test ran the vulnerable code, traced in the sandbox (DECIDED 2026-12-12,
+  founder; amends the E2 definition in agents/red.py; built in Task 059).** Founder's answers,
+  which override the proposal below where they differ:
+  - *Target: the finding's statement, not the function body.* Reached if any line of the
+    statement containing the finding's line runs (multi-line statements and f-strings work; for a
+    compound statement, its header lines). Found with `ast`. A line that maps to no statement
+    (blank, comment, decorator, a file that doesn't parse) is never E2: fail closed.
+  - *Trace in its own sandbox run* (as proposed). If the traced run's result differs from the
+    independent run's (one fails, the other doesn't), it isn't E2.
+  - *Tests:* all of tasks/059's, plus one where the function runs but returns early before the
+    finding's line; it must be refused.
+  - *P5 reporting:* "reached E2" and "E2 and Gate 1 passed" are separate columns, so failing tests
+    that fail for the wrong reason are visible.
+  - *As built (Task 059):* the tracer is a generated `sitecustomize.py` on the trace run's
+    PYTHONPATH (agents/red_trace.py), not a wrapper test, so RED's tests run under the same runner
+    and conftest as the independent run and the two results compare directly. It prints one line
+    with a per-run nonce at exit; it exists only during the trace run, so RED never sees it.
+
+  Original proposal (2026-12-12). Before this, E2 needed
   RED's test to import the finding's module (a static check of the test source, `_imports_module`).
   That is wrong both ways for web apps:
   - *Refuses correct tests.* The natural test of a Flask or FastAPI bug goes through a route
@@ -55,8 +75,6 @@ traced execution of the finding's code instead of an import check.
 
   **Why now:** the 14 remaining P5 runs (Task 058) wait for this, so quota isn't spent measuring a
   rule that is about to change (founder, 2026-12-12).
-
-## DECIDED
 - **D-001 ICP phase (DECIDED 2026-10-14).** Phase 1: 20-150 engineer Series A-C companies with no
   AppSec headcount and a near-term compliance trigger. Revisit Phase 2 (75-500 employees, VP Eng +
   CISO) after 100+ measured assessments and SOC 2 readiness.

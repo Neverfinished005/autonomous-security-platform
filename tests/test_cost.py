@@ -113,12 +113,13 @@ def test_replay_of_red_and_blue_fake_run(tmp_path: Path) -> None:
     # RED: 4 model calls x (1000 in, 200 out); BLUE: 4 calls x (2000 in, 500 out).
     red_llm = 4 * (1000 * 2.0 + 200 * 10.0) / 1e6
     blue_llm = 4 * (2000 * 2.0 + 500 * 10.0) / 1e6
-    # Sandbox: RED 2 runs x 0.5s, BLUE 2 runs x 0.4s, 1 vCPU each, 0.001 USD/vCPU-second.
-    sandbox = (2 * 0.5 + 2 * 0.4) * 0.001
+    # Sandbox: RED 4 runs x 0.5s (2 of them traced, Task 059), BLUE 2 runs x 0.4s, 1 vCPU each,
+    # 0.001 USD/vCPU-second.
+    sandbox = (4 * 0.5 + 2 * 0.4) * 0.001
     assert s.by_component["llm"] == pytest.approx(red_llm + blue_llm)
     assert s.by_component["sandbox"] == pytest.approx(sandbox)
     assert s.total_usd == pytest.approx(red_llm + blue_llm + sandbox)
-    assert s.complete and s.entries == 12
+    assert s.complete and s.entries == 14
 
     finding.status = FindingStatus.UNRESOLVED
     ledger.add_human_review(finding.finding_id, "j1", "merge_review", 3)
