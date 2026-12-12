@@ -90,13 +90,24 @@ def _test_flags(p: argparse.ArgumentParser) -> None:
         action="append",
         help="off, auto, or a hashed requirements file / uv.lock in the repo (repeatable; D-048)",
     )
+    p.add_argument(
+        "--repo-policy",
+        help="use this repo entry of tenant_policies.toml (default: --github-repo); "
+        "no GitHub client (Task 058)",
+    )
+
+
+def _policy_name(args: argparse.Namespace) -> str | None:
+    """The tenant_policies.toml repo entry: --repo-policy, else --github-repo."""
+    name: str | None = args.repo_policy or args.github_repo
+    return name
 
 
 def _test_plan(args: argparse.Namespace) -> TestPlan:
     return plan_for(
         args.repo,
         args.tenant,
-        args.github_repo,
+        _policy_name(args),
         runner=args.test_runner,
         python=args.python,
         args=tuple(args.test_arg) if args.test_arg else None,
@@ -113,7 +124,9 @@ def _check_repo(args: argparse.Namespace) -> int:
             raise TestSetupError(f"repository {args.repo} is not available")
         plan = _test_plan(args)
         flags = {"test_runner": args.test_runner, "python": args.python}
-        origin = check_repo.sources(args.repo, load_settings(args.tenant, args.github_repo), flags)
+        origin = check_repo.sources(
+            args.repo, load_settings(args.tenant, _policy_name(args)), flags
+        )
         report = check_repo.check(args.repo, plan, args.authorization, origin=origin)
     except TestSetupError as exc:
         print(f"rejected: {exc}", file=sys.stderr)

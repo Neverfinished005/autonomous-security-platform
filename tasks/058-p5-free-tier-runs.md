@@ -77,6 +77,26 @@ client and the remote checkout check. A and B' need only runner and dependencies
 takes as flags (`--test-runner`, `--dependencies`), so their plan matches check-repo's. E also needs
 `dependency_extras` and `test_env`, which have no flags: E cannot run as configured until that is
 solved (before E's runs, not before the pilot).
+**Solved (2026-12-12, founder's choice):** `--repo-policy <name>` on `run`, `resume` and
+`check-repo` loads that tenant_policies.toml entry without the GitHub client (default: the
+`--github-repo` name, as before). Test: tests/test_testplan.py, the GitHub client is never built.
+The runs use `--repo-policy p5/flaskr`, `p5/microblog-api`, `p5/fastapi-auth-multi-db` instead of
+the test flags, so every repo's settings come from the committed file. Checked on E with
+check-repo `--repo-policy p5/fastapi-auth-multi-db` and no `--github-repo`: READY, 83 s, plan
+"dependencies auto (extra test), test_env FAPI_JWT_SECRET_KEY" (`p5/out058/E-repo-policy.json`).
+
+**Founder's answers after the pilot (2026-12-12):**
+- *Rate limits:* go without AI Studio's numbers. The plan already stops at a daily 429 and re-runs
+  that run whole the next day; the limit is recorded here when it is hit.
+- *Seed:* kept. Input in the username still changes the SQL even though `' OR '1'='1` doesn't
+  get past the password check; a correct RED test shows it another way (a UNION, say). That is
+  RED's job, not a seed problem.
+- *E2 import rule:* written up as D-050 (OPEN) and Task 059; the 14 runs wait for that decision.
+- *Slack:* off for the dev tenant during P5 runs, back on afterwards. Procedure: before run 1,
+  `notifications = "off"` in `[tenant."19914b7f-..."]` of config/tenant_policies.toml (committed
+  through push.sh, recorded here with the commit); after the last run or a stop, back to
+  `notifications = "slack"` (same, recorded). Not switched yet: no run is going (the pilot ran
+  with Slack on).
 
 
 - `.env`: `GEMINI_MODEL=gemma-4-31b-it`; `AUTOSP_DEV_REPO_ALLOWLIST` set to exactly the three clone

@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-12: `--repo-policy <name>` (run, resume, check-repo) loads a tenant_policies.toml repo
+  entry without the GitHub client (E's test_env/extras on P5); test added. D-050 (OPEN) and Task 059
+  (PROPOSED): E2 by traced execution of the finding's code instead of the import check. Task 058's
+  14 runs wait for D-050. .env still at its old values; Slack procedure for the runs in 058.
 - Task 058 pilot (2026-12-12, dev-model signal, gemma-4-31b-it, free tier): A flaskr ended
   CLOSED_INCONCLUSIVE, tier E0, 9 API requests (8 RED steps, 1 retry on a 503), 223 s. The
   tool-result turn works. RED hit its 8-step limit; its test went through the route without

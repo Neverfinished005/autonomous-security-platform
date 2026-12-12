@@ -304,3 +304,42 @@ def test_test_env_limits() -> None:
         TestPlan(test_env=tuple((f"V{i}", "x") for i in range(33)))
     with pytest.raises(TestSetupError, match="4096"):
         TestPlan(test_env=(("V", "x" * 4097),))
+
+
+def test_run_repo_policy_loads_the_entry_without_a_github_client(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Task 058: P5 clones need their tenant_policies.toml entry (test_env, extras) but no GitHub.
+    from types import SimpleNamespace
+    from typing import Any
+
+    from autosp import cli
+
+    def no_github(*_a: object, **_k: object) -> None:
+        raise AssertionError("GitHub client created")
+
+    seen: list[str | None] = []
+
+    def plan(repo: Path, tenant: uuid.UUID, name: str | None, **_k: object) -> TestPlan:
+        seen.append(name)
+        return TestPlan(runner="pytest")
+
+    monkeypatch.setenv("AUTOSP_DATABASE_URL", "postgresql://unused")
+    monkeypatch.setattr(cli, "_run_client", no_github)
+    monkeypatch.setattr(cli, "checkout_mismatch", no_github)
+    monkeypatch.setattr(cli, "plan_for", plan)
+    ran: list[tuple[Any, Any]] = []
+
+    def pipeline(_raw: bytes, cfg: Any, deps: Any) -> SimpleNamespace:
+        ran.append((cfg, deps))
+        return SimpleNamespace(findings_total=0, suppressed=0, runs=[])
+
+    monkeypatch.setattr(cli, "run_pipeline", pipeline)
+    sarif = Path(__file__).parent / "fixtures" / "sarif" / "semgrep_sqli.sarif"
+    argv = ["run", "--sarif", str(sarif), "--repo", ".", "--tenant", str(uuid.uuid4())]
+    argv += ["--project", "p", "--assessment", "a", "--authorization", "scope-1"]
+    argv += ["--model-factory", "tests.test_pipeline:cli_factory", "--repo-policy", "p5/flaskr"]
+    assert cli.main(argv) == 0
+    cfg, deps = ran[0]
+    assert seen == ["p5/flaskr"]
+    assert deps.github is None and cfg.github_repo is None

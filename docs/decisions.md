@@ -11,10 +11,50 @@ D-040a, D-041, D-042, D-045.
 Since: D-046 (2026-12-02) dashboard access follows GitHub App installation access; D-047
 (2026-12-10) test images per Python version with hash-pinned pytest; D-048 (2026-12-10)
 customer dependencies through a hash-checked wheel cache, no proxy; D-049 (2026-12-11) free tier
-on the P5 clones once 2 repos are ready, "dev-model signal" only.
+on the P5 clones once 2 repos are ready, "dev-model signal" only. OPEN: D-050 (2026-12-12) E2 by
+traced execution of the finding's code instead of an import check.
 
 ## OPEN
-- None.
+- **D-050 E2 means the test ran the vulnerable code, traced in the sandbox (OPEN, PROPOSED
+  2026-12-12; would amend the E2 definition in agents/red.py; brief: tasks/059).** Today E2 needs
+  RED's test to import the finding's module (a static check of the test source, `_imports_module`).
+  That is wrong both ways for web apps:
+  - *Refuses correct tests.* The natural test of a Flask or FastAPI bug goes through a route
+    (`create_app()`, a test client, `POST /auth/login`) and never imports the view module. Task 058's
+    pilot hit this on flaskr.
+  - *Accepts tests that prove nothing.* A test that imports the module and then fails without
+    ever calling the vulnerable function passes the import check today.
+
+  **Proposal.** Replace "imports the module" with "**while the test runs, the finding's code
+  actually executes**", observed inside the sandbox:
+  - *What must execute.* If the finding's line is inside a function, at least one line of that
+    function's body (the `def` line and decorators don't count: they run at import). If the line is
+    at module level, that line itself.
+  - *How it is seen.* autosp generates a trace wrapper for RED's test, the way Gate 2 already wraps
+    it (trigate.py `build_oracle_test`), in RED's read-only `autosp_red/` directory. The wrapper runs
+    RED's test under `sys.settrace` (stdlib, every image 3.10 to 3.14), traces only frames from the
+    finding's file, and reports "executed / not executed" through a separate test result that
+    autosp parses. RED's own test runs unchanged in the independent run, so pass/fail still means
+    what it means today.
+  - *E2 then needs* both: the independent run fails as now (failures >= 1, errors == 0) **and** the
+    trace run reports the target executed. Anything else (not executed, no trace result,
+    unparseable, the wrapper erroring) is not E2. It fails closed.
+  - *RED is told once* at finish when its test fails without executing the target, inside the same
+    step budget (like D-045's unused-PAYLOAD hint). RED's prompt stops saying "must import the
+    vulnerable module" and says the test must run it.
+  - *Trust.* The trace result comes from the same process as the test result, which code under test
+    already controls (it can fake a failure today). So the tracer adds no new trust and removes
+    none. Gate 1 (the test passes after the fix), Gate 2 and Gate 3 still have to hold before
+    anything is VERIFIED_FIXED. E2 is RED's tier, not a verification outcome.
+  - *Known effect:* E2 says "fails and runs the vulnerable code", not "fails because of the bug".
+    Task 058's pilot test would become E2 (it runs `auth.login` and fails on the password check);
+    Gate 1 stops it, since it keeps failing after the fix. Expect more E2-then-Gate-1 failures and
+    fewer E0s.
+  - *Not changed:* E1 and E0, Gates 1 to 3, the human merge gate, SCA and dependency upgrades
+    (they use `exercising_tests`, a separate rule).
+
+  **Why now:** the 14 remaining P5 runs (Task 058) wait for this, so quota isn't spent measuring a
+  rule that is about to change (founder, 2026-12-12).
 
 ## DECIDED
 - **D-001 ICP phase (DECIDED 2026-10-14).** Phase 1: 20-150 engineer Series A-C companies with no
