@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-13: **P5 ON HOLD until a paid model key** (founder). Task 058 free tier: 5 valid runs
+  (a1, a2n, b1n, b2n, e1n), all E0. RED on Gemma ends at its step limit without `finish`, and 38-76%
+  of calls hit 503 overload first; free runs can't give a P5 signal. Interrupted runs (b1, e1, a2,
+  b2) don't count; a2's E2 by a route-level test is kept as a note. New operator setting
+  `AUTOSP_DEV_RETRY_BUDGET_S` (free dev provider only, default 120 s). 058 section 8: the paid
+  gate is estimated at ~$14 for 15 runs on Opus 5.5 (~$7 on Sonnet 5.5), high ~$38 / ~$19. The
+  $5 cap is checked per BLUE attempt, not per call, so the worst case is ~$9 per run.
+  Next: item 5 brief (Postgres for tests, SQL capture), waiting for the founder.
 - Task 059 (2026-12-12, D-050 DECIDED with the founder's answers): E2 now needs RED's failing test
   to run the finding's statement (ast, innermost statement; a compound one's header), seen by a
   tracer in its own sandbox run that must fail the same way; unmappable lines and missing trace

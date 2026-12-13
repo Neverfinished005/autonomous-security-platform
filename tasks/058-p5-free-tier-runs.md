@@ -1,6 +1,9 @@
 # Task 058: P5 free-tier runs (dev-model signal), run plan
 
-Status: APPROVED 2026-12-12 (founder) with one change: one pilot run on A first, then stop and
+Status: **ON HOLD 2026-12-13 (founder) until a paid model key.** Free-tier conclusion: RED on
+Gemma ends at E0 (step limit, no `finish`), and 503 overload makes runs slow; free runs can't give
+a P5 signal. 5 valid runs of 15 (a1, a2n, b1n, b2n, e1n), results in section 7. Before: APPROVED
+2026-12-12 (founder) with one change: one pilot run on A first, then stop and
 report; the other 14 wait for the founder. Before approval: PROPOSED 2026-12-11. No model run has happened, apart from the single
 tool-calling check below. Window: Phase P, P5. Depends on: Task 057 (A, B' and E READY), D-049.
 Nothing here is paid: the Gemma 4 models are "Free of charge" on the Gemini API free tier and
@@ -162,3 +165,91 @@ the three clone paths. Order a1 b1 e1 a2 b2, one at a time, 60 s pauses, `--repo
   through. BLUE's first call then gave up on 503s, so Gate 1 never ran: whether this test fails
   for the right reason is unknown.
 - After the stop: `.env` restored to the saved values; notifications back to "slack" (commit below).
+
+### Founder's rules after the first part (2026-12-13)
+- Runs that end on a provider error don't count: b1, e1, a2 and b2 are re-run in full under new
+  assessment IDs (`b1n`, `e1n`, `a2n`, `b2n`). The valid count was 1 of 15 (a1).
+- **Kept as a note, not a result:** a2 (2026-12-12) was the first time the D-050 rule accepted a
+  route-level test: RED's test went through flaskr's route, failed, and the trace saw the finding's
+  statement run (`executed target: yes`, E2). BLUE then gave up on 503s, so Gate 1 never ran.
+- Provider errors made survivable for free: new operator setting `AUTOSP_DEV_RETRY_BUDGET_S`
+  (free dev provider only, default 120 s, attempts scale with it; the paid path is unchanged;
+  tests in tests/test_providers.py; 3bd0866). Set to 600 for these runs only, in the run script's
+  environment, not in `.env`.
+- Runs at US off-peak only: started 19:53 IST (06:23 US Pacific), no new run after 22:00 IST.
+- A 3-run trial, one per repo: if 2 or more still end on provider errors, stop and propose
+  gemini-3.5-flash-lite for all 15. Otherwise continue to 15 valid runs.
+
+### Trial and batch, second part (2026-12-13, 19:53-20:31 IST): dev-model signal (gemma-4-31b-it), not toward the pass bar
+Setup as before: dev tenant notifications off (08efb72, CI GREEN), `.env` with gemma-4-31b-it and
+exactly the three clone paths, `AUTOSP_DEV_RETRY_BUDGET_S=600`. Logs and reports:
+`p5/out058/batch2/`. Trial (b1n, e1n, a2n): 0 of 3 ended on a provider error, so the batch went
+on; the founder stopped it after b2n (20:31 IST). Provider-error rate = retried errors (+1 for a
+give-up) / (successful model calls + those errors).
+
+| Run | E-tier reached | E2 and Gate 1 passed | Final status | Model calls (RED/BLUE) | Provider errors | Error rate | Wall time |
+|---|---|---|---|---|---|---|---|
+| a1 (12-12) | E0 | no | CLOSED_INCONCLUSIVE | 8 (8/0) | 26 (21x 503, 5x 429) | 76% | 589 s |
+| b1n | E0 | no | CLOSED_INCONCLUSIVE | 8 (8/0) | 20 (503) | 71% | 679 s |
+| e1n | E0 | no | CLOSED_INCONCLUSIVE | 8 (8/0) | 16 (503) | 67% | 457 s |
+| a2n | E0 | no | CLOSED_INCONCLUSIVE | 8 (8/0) | 5 (503) | 38% | 299 s |
+| b2n | E0 | no | CLOSED_INCONCLUSIVE | 8 (8/0) | 22 (503) | 73% | 638 s |
+
+Not counted (ended on a provider error, 12-12, 120 s budget): b1 93% (1 call, 13 errors + give-up),
+e1 79%, a2 76% (E2, see the note above), b2 84%.
+
+Per repo (valid runs): A 2 (a1, a2n), 0 E2; B' 2 (b1n, b2n), 0 E2; E 1 (e1n), 0 E2. Remaining 10
+(a3-a5, b3-b5, e2-e5) not run: P5 on hold.
+
+- **Why every valid run is E0:** RED used all 8 steps without calling `finish` in every run. b1n and
+  b2n read 8 files and never wrote a test. e1n's test errored, then passed (3 tests, 0 failures).
+  a2n's two tests errored. a1's test passed on the vulnerable code. Nothing failed, so the trace never
+  ran (`executed target: not checked`). In a1 and a2n RED again asked for `schema.sql` by the wrong
+  path.
+- **503 overload:** with the 600 s budget no run gave up, but 38-76% of calls needed a retry, and
+  runs took 5-11 min for 8 model calls.
+- **No autosp bug found.** Docker Desktop was found stopped on 12-12 before a1; restarted, a1 re-run.
+- After the stop: dev tenant `notifications = "slack"` and `.env` restored to the saved values
+  (commit below).
+
+## 8. What the paid-model gate would cost (estimate; nothing spent)
+For the founder's later decision. UNVERIFIED estimate: Gemma token counts, not Claude's (Claude's
+tokenizer can count about 1x-1.35x as many for the same text), and BLUE has never been measured past
+one call.
+
+**Measured (Gemma, 6 full RED runs of 8 calls: pilot, a1, a2n, b1n, b2n, e1n):** input including
+cached tokens 17k-46k per RED run (mean about 28k; largest single call 9.8k), output 0.2k-1.6k per
+run. BLUE: one call (0.4k in), so BLUE is assumed below.
+
+**Prices** (claude.com list, per million tokens; the same as config/model_prices.toml, as_of
+2026-10-12; re-check before spending): Claude Opus 5.5 `claude-opus-5-5` $4 in / $20 out; Claude
+Sonnet 5.5 `claude-sonnet-5-5` $2 / $10. Thinking tokens are billed as output (Opus 5.5 always
+thinks; Sonnet 5.5 thinks adaptively). Cache reads ($0.20 / $0.10) are ignored: priced as full input,
+the conservative side.
+
+**Assumptions per run:**
+- RED: 8 calls, 28k in (46k high), output 1k plus about 1.5k thinking per call: about 13k out.
+- BLUE: per attempt 10 calls, about 60k in and 15k out (unmeasured).
+- Expected: RED plus one BLUE attempt. High: RED high plus all 3 BLUE attempts (100k in each).
+
+| Per run | Input | Output | Opus 5.5 | Sonnet 5.5 |
+|---|---|---|---|---|
+| Expected | ~90k | ~28k | ~$0.92 | ~$0.46 |
+| High | ~350k | ~58k | ~$2.56 | ~$1.28 |
+| **15 runs, expected** | | | **~$14** | **~$7** |
+| **15 runs, high** | | | **~$38** | **~$19** |
+
+**Worst case under the $5 per run cap** (056: `--max-cost-usd 5`, $100 for all of P5):
+- The cap is checked before each BLUE attempt (pipeline.py `_fix`, `_over_budget`), not before each
+  model call. A run just under $5 can still start one more BLUE attempt: up to 10 calls, each with
+  at most 8,192 output tokens (`MAX_OUTPUT_TOKENS`) and input growing with the history (assumed up to
+  ~650k across the attempt).
+- One attempt's overshoot is then about $4.24 on Opus 5.5 or $2.12 on Sonnet 5.5: about $9.2 per run
+  (Opus) or $7.1 (Sonnet) worst case, not $5.
+- 15 runs: $75 if the cap held exactly; up to ~$139 (Opus) or ~$107 (Sonnet) with the overshoot.
+  Both are above the $100 P5 total. That total is an operator check before each run, not enforced in
+  code, so the operator must stop at the run that would cross it.
+
+**Which model:** the paid pass bar (056) names no model. Opus 5.5 is the current default Claude
+model; Sonnet 5.5 is half the price per token. The model goes in `ANTHROPIC_MODEL` in `.env`, never
+in code. D-003: no per-stage tiering until false-closure tracking exists. Founder's decision.

@@ -34,7 +34,7 @@ test_runner = "unittest"
 # Dev tenant only (autosp-test and testapps).
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376"]
 grouping = "same_function"
-notifications = "off"
+notifications = "slack"
 slack_webhook_env = "AUTOSP_SLACK_WEBHOOK_URL"
 
 # P5 local clones (Tasks 056/057), dev tenant. Every setting a repo needed is here, so it's recorded.
