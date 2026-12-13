@@ -43,6 +43,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "GEMINI_API_KEY",
         "ANTHROPIC_API_KEY",
         "AUTOSP_DEV_REPO_ALLOWLIST",
+        "AUTOSP_DEV_RETRY_BUDGET_S",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -260,3 +261,34 @@ def test_paid_provider_priced_from_config() -> None:
         LlmUsage("j", "f", "red", "anthropic", "claude-x", 1_000_000, 100_000, 0, datetime.now(UTC))
     )
     assert entry.usd == pytest.approx(3.0)
+
+
+def _built(monkeypatch: pytest.MonkeyPatch, provider: str, budget: str | None):  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("MODEL_PROVIDER", provider)
+    monkeypatch.setenv("MODEL_NAME", "m")
+    monkeypatch.setenv(f"{provider.upper()}_API_KEY", KEY)
+    if budget is not None:
+        monkeypatch.setenv("AUTOSP_DEV_RETRY_BUDGET_S", budget)
+    return from_env()("red")
+
+
+def test_dev_retry_budget_defaults_to_120_s_and_8_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    c = _built(monkeypatch, "gemini", None)
+    assert (c.max_total_wait, c.max_attempts) == (120.0, 8)
+
+
+def test_dev_retry_budget_is_an_operator_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    c = _built(monkeypatch, "gemini", "600")
+    assert c.max_total_wait == 600.0
+    assert c.max_attempts == 16  # enough attempts that the budget, not the cap, ends retrying
+
+
+def test_dev_retry_budget_never_touches_the_paid_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    c = _built(monkeypatch, "anthropic", "600")
+    assert (c.max_total_wait, c.max_attempts, c.max_delay) == (120.0, 5, 30.0)
+
+
+@pytest.mark.parametrize("bad", ["0", "-5", "abc", "3601", "nan"])
+def test_bad_dev_retry_budget_is_refused(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    with pytest.raises(ProviderConfigError, match="AUTOSP_DEV_RETRY_BUDGET_S"):
+        _built(monkeypatch, "gemini", bad)

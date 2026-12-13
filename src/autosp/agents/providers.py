@@ -13,6 +13,7 @@ status or error type, so a 429 can be told from a 5xx (Task 048).
 from __future__ import annotations
 
 import logging
+import math
 import os
 import random
 import time
@@ -29,6 +30,11 @@ TESTAPPS = REPO_ROOT / "testapps"
 DEV_PROVIDERS = frozenset({"gemini"})  # free tier: development only (D-036)
 DEV_MAX_ATTEMPTS = 8  # enough to outlast a per-minute limit, within max_total_wait (Task 048)
 DEV_MAX_DELAY_S = 60.0
+# Task 058: operator setting for the free dev provider only (overloaded free endpoints); the paid
+# path keeps ResilientModelClient's own defaults.
+DEV_RETRY_BUDGET_VAR = "AUTOSP_DEV_RETRY_BUDGET_S"
+DEV_RETRY_BUDGET_S = 120.0
+MAX_DEV_RETRY_BUDGET_S = 3600.0
 KEY_VARS = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 MODEL_VARS = {"gemini": "GEMINI_MODEL", "anthropic": "ANTHROPIC_MODEL"}
 
@@ -235,12 +241,18 @@ class ProviderFactory:
     """`factory(stage)` -> fresh ResilientModelClient. Exposes `provider` and `check_repo`."""
 
     def __init__(
-        self, provider: str, model: str, api_key: str, transport_cls: type[ProviderTransport]
+        self,
+        provider: str,
+        model: str,
+        api_key: str,
+        transport_cls: type[ProviderTransport],
+        dev_retry_budget: float = DEV_RETRY_BUDGET_S,
     ) -> None:
         self.provider = provider
         self.model = model
         self._api_key = api_key
         self._transport_cls = transport_cls
+        self.dev_retry_budget = dev_retry_budget
 
     def __repr__(self) -> str:
         return f"ProviderFactory(provider={self.provider!r}, model={self.model!r}, key=<redacted>)"
@@ -248,8 +260,14 @@ class ProviderFactory:
     def __call__(self, stage: str) -> ModelClient:
         transport = self._transport_cls(model=self.model, api_key=self._api_key)  # type: ignore[call-arg]
         if self.provider in DEV_PROVIDERS:
+            # a longer budget also needs more attempts, or the attempt cap ends it first
+            longer = max(0.0, self.dev_retry_budget - DEV_RETRY_BUDGET_S)
+            extra = math.ceil(longer / DEV_MAX_DELAY_S)
             return ResilientModelClient(
-                transport, max_attempts=DEV_MAX_ATTEMPTS, max_delay=DEV_MAX_DELAY_S
+                transport,
+                max_attempts=DEV_MAX_ATTEMPTS + extra,
+                max_delay=DEV_MAX_DELAY_S,
+                max_total_wait=self.dev_retry_budget,
             )
         return ResilientModelClient(transport)
 
@@ -273,4 +291,19 @@ def from_env() -> ProviderFactory:
     key = os.environ.get(key_var, "").strip()
     if not key:
         raise ProviderConfigError(f"{key_var} is not set; it is required for {provider}")
-    return ProviderFactory(provider, model, key, TRANSPORTS[provider])
+    return ProviderFactory(provider, model, key, TRANSPORTS[provider], _dev_retry_budget())
+
+
+def _dev_retry_budget() -> float:
+    raw = os.environ.get(DEV_RETRY_BUDGET_VAR, "").strip()
+    if not raw:
+        return DEV_RETRY_BUDGET_S
+    try:
+        value = float(raw)
+    except ValueError:
+        value = -1.0
+    if not 1.0 <= value <= MAX_DEV_RETRY_BUDGET_S:
+        raise ProviderConfigError(
+            f"{DEV_RETRY_BUDGET_VAR} must be seconds between 1 and {MAX_DEV_RETRY_BUDGET_S:.0f}"
+        )
+    return value
