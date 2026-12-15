@@ -284,10 +284,16 @@ kbd {
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .steps li + li { border-top: 1px solid var(--line); }
 .step { width: 100%; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; height: 40px; padding: 0 8px; margin: 0 -8px; border: 0; border-radius: 8px; background: none; color: var(--t1); font-size: 13px; text-align: left; width: calc(100% + 16px); }
-.step-name { font-weight: 500; }
+.step-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step-title { color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step-result { font-size: 13px; color: var(--t2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.step-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/*
+ * A term is normally its own tip's containing block, but .step-name clips to an ellipsis, which cut the
+ * tip off entirely: the dotted word invited a hover that could never show anything. Inside a step the row
+ * is the containing block instead, so the name still truncates and the tip still escapes it.
+ */
+.step { position: relative; }
+.step .term { position: static; }
 
 /* a plain word with its technical name on hover or focus */
 .term { position: relative; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; cursor: help; outline-offset: 2px; }
@@ -298,7 +304,7 @@ kbd {
   transition: opacity var(--fast) var(--ease), transform var(--fast) var(--ease);
 }
 .term:hover > .term-tip, .term:focus-visible > .term-tip { opacity: 1; transform: none; }
-.step .term-tip, .chain-table .term-tip { left: auto; }
+.step .term-tip, .chain-table .term-tip { left: 0; max-width: 220px; }
 /* the heading sits at the top of a scrolling panel, which would cut a tip opening upward: open it below */
 .finding-head .term-tip { bottom: auto; top: calc(100% + 8px); transform: translateY(-4px); }
 .finding-head .term:hover > .term-tip, .finding-head .term:focus-visible > .term-tip { transform: none; }

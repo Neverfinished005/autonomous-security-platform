@@ -110,33 +110,49 @@ export function VariantBars({ finding, selected, onSelect }: { finding: Finding;
   );
 }
 
-/** Every gate and the merge step as one compact list: a status dot, the step, and its result. */
+/** One row of the verification list: a gate that can be opened, or the merge step, which cannot. */
+interface Step { key: string; name: string; tip: string; color: string; result: string; openable: boolean }
+
+/*
+ * Every gate and the merge step as one compact list: a status dot, the step, and its result.
+ *
+ * All rows are written the same way, including merge. Merge has no gate record behind it, so it never
+ * becomes a button, but it must not be the one row carrying a dotted underline and a help cursor while
+ * its neighbours are plain: in a list of four steps that reads as a defect, not as an affordance.
+ */
 export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key: string) => void }) {
-  const rows = finding.gates.map((g) => {
+  const gates: Step[] = finding.gates.map((g) => {
     const w = gateWords(g, finding);
-    return { key: g.key, name: w.name, tip: `${w.checks}. Technical name: ${g.name}, ${(g.title || g.key).toLowerCase()}.`, color: GATE_TONE[g.status] ?? TONE.idle, result: w.result };
+    return { key: g.key, name: w.name, tip: `${w.checks}. Technical name: ${g.name}, ${(g.title || g.key).toLowerCase()}.`, color: GATE_TONE[g.status] ?? TONE.idle, result: w.result, openable: true };
   });
   const merge = finding.outcome.key === 'merged'
     ? { result: `done by ${finding.approvals[0]?.approver ?? 'a person'}`, color: TONE.ok }
     : finding.outcome.key === 'review' ? { result: 'your call, on GitHub', color: accent() } : { result: 'not offered', color: TONE.idle };
+  const steps: Step[] = [...gates, {
+    key: 'merge', name: 'Merge', tip: 'A person merges the fix on GitHub. AUTOSP never merges.',
+    color: merge.color, result: merge.result, openable: false
+  }];
   return (
     <div className="card">
       <span className="card-title">Verification</span>
       <ul className="steps">
-        {rows.map((r) => (
+        {steps.map((r) => (
           <li key={r.key}>
             {onOpen ? (
-              <button type="button" className="step tap" onClick={() => onOpen(r.key)} title={r.tip}>
-                <StatusDot color={r.color} /><span className="step-name">{r.name}</span><span className="step-result">{r.result}</span>
-              </button>
+              r.openable ? (
+                <button type="button" className="step tap" onClick={() => onOpen(r.key)} title={r.tip}>
+                  <StatusDot color={r.color} /><span className="step-name">{r.name}</span><span className="step-result">{r.result}</span>
+                </button>
+              ) : (
+                <span className="step" title={r.tip}>
+                  <StatusDot color={r.color} /><span className="step-name">{r.name}</span><span className="step-result">{r.result}</span>
+                </span>
+              )
             ) : (
               <span className="step"><StatusDot color={r.color} /><Term tip={r.tip} className="step-name">{r.name}</Term><span className="step-result">{r.result}</span></span>
             )}
           </li>
         ))}
-        <li>
-          <span className="step"><StatusDot color={merge.color} /><Term tip="A person merges the fix on GitHub. AUTOSP never merges." className="step-name">Merge</Term><span className="step-result">{merge.result}</span></span>
-        </li>
       </ul>
     </div>
   );
