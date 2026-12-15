@@ -78,8 +78,11 @@ def test_outcomes_from_both_runners() -> None:
          "turn dependencies on"),
         ("ModuleNotFoundError: No module named 'flask'", ("auto",), "missing package flask",
          "not installed from the lock"),
-        ("psycopg.OperationalError: connection failed", (), "needs a service", "no network"),
-        ("ConnectionRefusedError: [Errno 111] Connection refused", (), "needs a service", "P4"),
+        ("psycopg.OperationalError: connection failed", (), "needs a service",
+         'services = ["postgres"]'),
+        ("ConnectionRefusedError: [Errno 111] Connection refused", (), "needs a service",
+         "--service postgres"),
+        ("KeyError: 'DATABASE_URL'", (), "needs a service", "postgres_url_env"),
         ('  File "a.py"\n    match x:\nSyntaxError: invalid syntax', (), "does not parse",
          "set python"),
     ],
@@ -263,6 +266,18 @@ def test_real_suite_needing_a_database(capsys: pytest.CaptureFixture[str], tmp_p
     )
     code, out = _cli(capsys, tmp_path)
     assert code == NOT_READY and "needs a service" in out["cause"], out
+
+
+@pytest.mark.usefixtures("docker")
+def test_real_postgres_suite_ready_with_the_service(capsys: pytest.CaptureFixture[str]) -> None:
+    """Task 060 (D-051). Needs the network: fetches psycopg from PyPI. Each run inserts one row
+    and expects one, so the stability re-run also shows two runs never share a database."""
+    app = TESTAPPS / "pg_app"
+    code, out = _cli(capsys, app, "--dependencies", "requirements.txt")
+    assert code == NOT_READY and "needs a service" in out["cause"], out
+    assert 'services = ["postgres"]' in out["fix"], out
+    code, out = _cli(capsys, app, "--dependencies", "requirements.txt", "--service", "postgres")
+    assert code == READY, out
 
 
 @pytest.mark.usefixtures("docker")

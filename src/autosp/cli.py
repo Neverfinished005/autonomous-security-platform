@@ -91,6 +91,13 @@ def _test_flags(p: argparse.ArgumentParser) -> None:
         help="off, auto, or a hashed requirements file / uv.lock in the repo (repeatable; D-048)",
     )
     p.add_argument(
+        "--service",
+        action="append",
+        choices=["postgres"],
+        help="give every test run its own throwaway database (D-051; repeatable)",
+    )
+    p.add_argument("--postgres-url-env", help="the database URL variable (DATABASE_URL)")
+    p.add_argument(
         "--repo-policy",
         help="use this repo entry of tenant_policies.toml (default: --github-repo); "
         "no GitHub client (Task 058)",
@@ -112,6 +119,8 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         python=args.python,
         args=tuple(args.test_arg) if args.test_arg else None,
         dependencies=tuple(args.dependencies) if args.dependencies else None,
+        services=tuple(args.service) if args.service else None,
+        postgres_url_env=args.postgres_url_env,
     )
 
 

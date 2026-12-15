@@ -1,6 +1,7 @@
 # Task 060: Postgres for test runs, and SQL capture for psycopg and SQLAlchemy (item 5)
 
-Status: PROPOSED 2026-12-13, waiting for the founder. No code yet. Window: Phase P, item 5 of the
+Status: APPROVED 2026-12-15 with the founder's answers (section 8). Part A BUILT 2026-12-15;
+Part B next. Window: Phase P, item 5 of the
 ordered sequence (docs/ROADMAP.md: "Postgres sidecar and psycopg/SQLAlchemy capture"). P5 is on
 hold until a paid key (Task 058), so this does not wait for P5. No model call, no paid service,
 no new autosp dependency.
@@ -92,3 +93,26 @@ no new autosp dependency.
   PROGRESS.md updated.
 - Not in scope: MySQL and other databases, Redis or other services, ORM-level query building beyond
   what reaches the driver, stored procedures.
+
+## 8. Founder's answers (2026-12-15)
+1. Postgres 16 for every repo, pinned by digest. No per-repo setting for now.
+2. Internal network approved, with conditions: one network per test run, `--internal`, deleted
+   afterwards; only that run's Postgres on it; only one function in the sandbox code may create it,
+   as with the fetch network; a test run with no service keeps network none; tests prove the test
+   container can't reach the internet or another run's database; recorded as a decision (D-051).
+3. psycopg2 and psycopg 3, both.
+4. Values put into the SQL text by the driver: fall back to the weaker check, as proposed. State the
+   reason, and label it clearly in the evidence pack so a reviewer can see Gate 2 didn't run its
+   strong check.
+5. Two pushes: Part A, then Part B.
+
+## 9. As built, Part A
+- `docker_runner._run_with_service`: per run, an `autosp-int-svc-*` `--internal` network and an
+  `autosp-svc-*` Postgres (`postgres:16.4@sha256:e62f...`, user 999, `--cap-drop ALL`, read-only
+  root, data on a tmpfs, 512 MB, 128 PIDs); ready check with `pg_isready` (about 2 s measured on
+  the dev machine); both removed in `finally`.
+- Settings: `services` and `postgres_url_env` in tenant_policies.toml (TEST_KEYS), `--service
+  postgres` / `--postgres-url-env` on run and check-repo. check-repo names the setting when a suite
+  needs a database (also a `KeyError` on a database variable), and shows the service in its plan.
+- testapps/pg_app (psycopg 3, hash-pinned): NOT_READY without the service, READY with it; each run
+  inserts one row and expects one, so the stability re-run shows runs never share a database.

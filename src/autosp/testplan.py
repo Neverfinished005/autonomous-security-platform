@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from autosp.sandbox import SandboxResult, SandboxSpec, readable_by_sandbox
-from autosp.sandbox.docker_runner import DEPS_TARGET, WORKSPACE_MIB, Mount
+from autosp.sandbox.docker_runner import DEPS_TARGET, SERVICES, WORKSPACE_MIB, Mount
 from autosp.tenant_policy import DEFAULT_PATH as POLICY_PATH
 from autosp.tenant_policy import TEST_KEYS
 from autosp.unittest_output import UnitTestRun, parse_pytest, parse_unittest
@@ -131,6 +131,8 @@ class TestPlan:
     extras: tuple[str, ...] = ()  # uv.lock extras to export
     groups: tuple[str, ...] = ()  # uv.lock dependency groups to export
     test_env: tuple[tuple[str, str], ...] = ()  # test-only values for the suite's environment
+    services: tuple[str, ...] = ()  # D-051: ("postgres",) gives every test run its own database
+    postgres_url_env: str = "DATABASE_URL"  # the variable that gets that database's URL
 
     @property
     def env(self) -> tuple[tuple[str, str], ...]:
@@ -138,7 +140,8 @@ class TestPlan:
         return base + ((("PYTHONPATH", DEPS_TARGET),) if self.deps_dir else ()) + self.test_env
 
     def sandbox_spec(self, ws: Path, command: tuple[str, ...], timeout_s: float) -> SandboxSpec:
-        """Every run of tests (Task 057): a fresh writable copy of ws, network none."""
+        """Every run of tests (Task 057): a fresh writable copy of ws, network none; with a
+        service (D-051), its own internal network and a fresh database, set up by the sandbox."""
         check_workspace_size(ws)
         readable_by_sandbox(ws)
         return SandboxSpec(
@@ -150,6 +153,8 @@ class TestPlan:
             extra_mounts=self.mounts,
             memory=TEST_MEMORY,
             timeout_s=timeout_s,
+            service="postgres" if "postgres" in self.services else None,
+            service_env=self.postgres_url_env,
         )
 
     @property
@@ -180,6 +185,11 @@ class TestPlan:
                                      "LD_* and AUTOSP_* are autosp's)")  # fmt: skip
             if "\0" in v or len(v) > MAX_ENV_VALUE:
                 raise TestSetupError(f"test_env {k}: at most {MAX_ENV_VALUE} characters, no NUL")
+        if set(self.services) - SERVICES or len(set(self.services)) != len(self.services):
+            raise TestSetupError(f"services: a list of {sorted(SERVICES)} (got {self.services!r})")
+        url = self.postgres_url_env
+        if not ENV_NAME.fullmatch(url) or ENV_RESERVED.fullmatch(url) or url in dict(self.test_env):
+            raise TestSetupError(f"postgres_url_env: {url[:40]!r} is reserved or in test_env")
 
     @property
     def image(self) -> str:
@@ -275,6 +285,8 @@ def plan_for(
     python: str | None = None,
     args: tuple[str, ...] | None = None,
     dependencies: tuple[str, ...] | None = None,
+    services: tuple[str, ...] | None = None,
+    postgres_url_env: str | None = None,
     path: Path = POLICY_PATH,
 ) -> TestPlan:
     """The plan for one run: CLI flags, then the operator's settings, then the repo's files."""
@@ -301,15 +313,19 @@ def plan_for(
         )
     extras, groups = s.get("dependency_extras", []), s.get("dependency_groups", [])
     env = s.get("test_env", {})
-    names = (extras, groups)
+    svc = list(services) if services is not None else s.get("services", [])
+    url_env = postgres_url_env or s.get("postgres_url_env", "DATABASE_URL")
+    names = (extras, groups, svc)
     if (
         not all(isinstance(x, list) and all(isinstance(n, str) for n in x) for x in names)
         or not isinstance(env, dict)
         or not all(isinstance(v, str) for v in env.values())
+        or not isinstance(url_env, str)
     ):
         raise TestSetupError(
-            "tenant_policies.toml: dependency_extras and dependency_groups are lists of names, "
-            'test_env a table of strings (test_env = { NAME = "value" })'
+            "tenant_policies.toml: dependency_extras, dependency_groups and services are lists of "
+            'names, test_env a table of strings (test_env = { NAME = "value" }), '
+            "postgres_url_env a string"
         )
     plan = resolve(repo, runner=chosen, python=version, args=tuple(argv))
     return replace(
@@ -318,6 +334,8 @@ def plan_for(
         extras=tuple(extras),
         groups=tuple(groups),
         test_env=tuple(sorted(env.items())),
+        services=tuple(svc),
+        postgres_url_env=url_env,
     )
 
 

@@ -43,7 +43,7 @@ _MISSING = re.compile(r"ModuleNotFoundError: No module named '([\w.]+)'")
 _SERVICE = re.compile(
     r"Connection refused|could not connect to server|Name or service not known|"
     r"Temporary failure in name resolution|getaddrinfo failed|Network is unreachable|"
-    r"OperationalError"
+    r"OperationalError|KeyError: '\w*(?:DATABASE|POSTGRES|DB_|PG)\w*'"
 )
 _SYNTAX = re.compile(r"^\s*SyntaxError: ", re.M)
 _IMPORT = re.compile(
@@ -137,7 +137,13 @@ def diagnose(run: UnitTestRun, plan: TestPlan, repo: Path) -> tuple[str, str, bo
     if _SERVICE.search(out):
         return (
             "the suite needs a service or the network (for example a database)",
-            "not supported yet: tests run with no network (Postgres sidecar is planned, P4)",
+            (
+                'for Postgres: set services = ["postgres"] (and postgres_url_env if the suite '
+                "reads another variable than DATABASE_URL) on the repo entry, or --service postgres"
+                if not plan.services
+                else "the suite still could not reach what it needs: tests have no internet, and "
+                f"its database is at ${plan.postgres_url_env}"
+            ),
             False,
         )
     if _SYNTAX.search(out):
@@ -223,6 +229,8 @@ def check(
     deps += f" ({', '.join(picks)})" if picks else ""
     env = ", ".join(k for k, _ in plan.test_env) or "none"  # names only: values stay in config
     detail = f"{plan.label}, args {args}, dependencies {deps}, test_env {env}"
+    if plan.services:
+        detail += f", services {', '.join(plan.services)} at ${plan.postgres_url_env}"
     report.steps.append(Step("test plan", "PASS", detail + (f" ({origin})" if origin else "")))
     stage = "test image"
     try:

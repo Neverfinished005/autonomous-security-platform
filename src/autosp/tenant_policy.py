@@ -21,6 +21,7 @@ TEST_KEYS = frozenset(
     {
         "test_runner", "test_args", "python", "dependencies",
         "dependency_extras", "dependency_groups", "test_env",  # Task 057
+        "services", "postgres_url_env",  # Task 060, D-051
     }
 )  # fmt: skip
 

@@ -12,12 +12,30 @@ Since: D-046 (2026-12-02) dashboard access follows GitHub App installation acces
 (2026-12-10) test images per Python version with hash-pinned pytest; D-048 (2026-12-10)
 customer dependencies through a hash-checked wheel cache, no proxy; D-049 (2026-12-11) free tier
 on the P5 clones once 2 repos are ready, "dev-model signal" only; D-050 (2026-12-12) E2 by
-traced execution of the finding's statement instead of an import check.
+traced execution of the finding's statement instead of an import check; D-051 (2026-12-15) a
+test run with a service gets its own --internal network and Postgres (amends "no network").
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-051 A test run with a service gets its own internal network and database (DECIDED
+  2026-12-15, founder; amends the Task 057 rule "a test run's copy has no network"; built in Task
+  060 Part A).** Founder's answers:
+  - *Postgres 16 for every repo, pinned by digest* (config/service_images.toml). No per-repo
+    version for now. Pulled by scripts/setup-test-images.sh; runs use `--pull never`.
+  - *One network per test run*, created `--internal` (no route out) and removed afterwards, also on
+    a failure or timeout. Only that run's Postgres container is on it (alias `db`, a random password,
+    data on a tmpfs; no capabilities, read-only root, its own non-root user, memory and PID limits).
+  - *Only one function may create it:* `docker_runner._run_with_service`, the same way as the
+    fetch network (D-048). A spec can never name a network for a test run (`validate` still refuses
+    it); the operator's `services = ["postgres"]` (or `--service postgres`), never repo files,
+    makes `TestPlan.sandbox_spec` ask for the service, and the URL goes in `postgres_url_env`
+    (default `DATABASE_URL`).
+  - *A test run with no service keeps network none.* A database that isn't ready in 30 s is an
+    error result, never a pass.
+  - *Tests prove* the test container can't reach the internet, the metadata address or DNS, nor
+    another run's database (tests/test_sandbox_service.py).
 - **D-050 E2 means the test ran the vulnerable code, traced in the sandbox (DECIDED 2026-12-12,
   founder; amends the E2 definition in agents/red.py; built in Task 059).** Founder's answers,
   which override the proposal below where they differ:

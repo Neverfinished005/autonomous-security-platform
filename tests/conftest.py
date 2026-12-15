@@ -6,9 +6,10 @@ from collections.abc import Iterator
 
 import pytest
 
+from autosp.sandbox.docker_runner import service_image
 from autosp.testplan import DEFAULT_PYTHON, build_image
 
-SANDBOX_IMAGES = ("busybox:1.36.1",)
+SANDBOX_IMAGES = ("busybox:1.36.1", service_image("postgres"))  # D-051: runs use --pull never
 POSTGRES_IMAGE = "postgres:16.4"
 
 

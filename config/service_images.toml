@@ -1,0 +1,4 @@
+# D-051: service containers a test run may have (Task 060). Pinned by digest; pulled by
+# scripts/setup-test-images.sh, never at run time (--pull never). One version for every repo.
+[images]
+postgres = "postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412"

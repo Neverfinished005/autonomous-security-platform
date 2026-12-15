@@ -11,6 +11,10 @@ Resume from: AGENTS.md, then this file.
   gate is estimated at ~$14 for 15 runs on Opus 5.5 (~$7 on Sonnet 5.5), high ~$38 / ~$19. The
   $5 cap is checked per BLUE attempt, not per call, so the worst case is ~$9 per run.
   Next: item 5 brief (Postgres for tests, SQL capture), waiting for the founder.
+- Task 060 Part A (2026-12-15, D-051): `services = ["postgres"]` gives each test run its own
+  --internal network and throwaway Postgres 16 (pinned by digest), created only by
+  `docker_runner._run_with_service` and removed after the run; runs without a service keep network
+  none. check-repo names the setting. testapps/pg_app, tests/test_sandbox_service.py. Part B next.
 - Cost cap per call (2026-12-15, from 058 §8): `--max-cost-usd` is now checked before every model
   call, at the call's worst case (full output cap), so a run can no longer pass its cap (was ~$9 on
   $5). RED stopped on budget closes INCONCLUSIVE; BLUE ESCALATED; ADVISOR not made. Dev providers are

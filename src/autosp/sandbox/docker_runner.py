@@ -4,7 +4,8 @@ Every container gets: non-root user, all capabilities dropped, no-new-privileges
 root fs, size-limited tmpfs, memory/CPU/PID limits, a wall-clock timeout, no Docker socket, no host
 credential mounts, and either no network at all or a per-job `--internal` network (no route to the
 internet or to 169.254.169.254). Egress allowlists are rejected until a proxy-based allowlist exists
-(Window 2).
+(Window 2). A test run has network none, except a run with a service (D-051): `_run_with_service`
+alone puts it on its own `--internal` network holding only its own throwaway Postgres.
 
 The docker CLI is invoked with argument lists only (never a shell).
 """
@@ -13,13 +14,17 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
+import secrets
 import shutil
 import subprocess
 import tempfile
 import time
+import tomllib
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import cache
 from pathlib import Path
 
 SANDBOX_USER = "65532:65532"
@@ -29,6 +34,13 @@ LOCAL_IMAGE_PREFIX = "autosp-"  # Task 053: test images built by scripts/setup-t
 DEPS_PREFIX = "autosp-deps-"  # Task 054: per-run directories of unpacked wheels
 DEPS_TARGET = "/deps"
 FETCH_NETWORK = "bridge"  # D-048: only run_fetch uses it; a SandboxSpec can never ask for it
+# D-051: services a test run may have, each on its own --internal network. Image pinned by digest.
+SERVICE_IMAGES = Path(__file__).resolve().parents[3] / "config" / "service_images.toml"
+SERVICES = frozenset({"postgres"})
+SERVICE_READY_S = 30.0
+POSTGRES_UID = "999:999"  # the official image's postgres user: no root, so no capability needed
+_ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
+_ENV_RESERVED = re.compile(r"PATH|HOME|PYTHON.*|LD_.*|AUTOSP_.*")
 # Task 057: a test run's writable copy. The host copy mounts read-only at /src and is copied into a
 # tmpfs at /workspace that dies with the container; autosp's own test dirs stay read-only on top.
 WORKSPACE_MIB = 256
@@ -86,6 +98,8 @@ class SandboxSpec:
     tmpfs_size: str = "64m"
     timeout_s: float = 120.0
     env: tuple[tuple[str, str], ...] = field(default=())
+    service: str | None = None  # D-051: test runs only; "postgres"
+    service_env: str = ""  # the variable that gets the service's URL
 
 
 @dataclass(frozen=True)
@@ -138,6 +152,11 @@ def validate(spec: SandboxSpec) -> None:
         raise SandboxPolicyError("egress allowlists are not supported yet; egress is denied")
     if spec.workspace_copy and (spec.workspace_writable or spec.network != NETWORK_NONE):
         raise SandboxPolicyError("a test run's copy keeps /src read-only and has no network")
+    if spec.service is not None:  # its network is set by _run_with_service only, never by a spec
+        if spec.service not in SERVICES or not spec.workspace_copy:
+            raise SandboxPolicyError(f"service {spec.service!r}: {sorted(SERVICES)} for test runs")
+        if not _ENV_NAME.fullmatch(spec.service_env) or _ENV_RESERVED.fullmatch(spec.service_env):
+            raise SandboxPolicyError(f"service variable {spec.service_env[:40]!r} is not allowed")
     if spec.network != NETWORK_NONE and not spec.network.startswith(INTERNAL_PREFIX):
         raise SandboxPolicyError(f"network {spec.network!r} is not an autosp internal network")
     if spec.network == NETWORK_NONE and spec.network_alias:
@@ -229,6 +248,8 @@ def stop_container(name: str) -> None:
 
 
 def run(spec: SandboxSpec) -> SandboxResult:
+    if spec.service is not None:
+        return _run_with_service(spec)
     name = f"autosp-job-{uuid.uuid4().hex[:12]}"
     args = build_run_args(spec, name)
     _assert_internal(spec.network)
@@ -246,6 +267,70 @@ def run_fetch(spec: SandboxSpec) -> SandboxResult:
     args = build_run_args(spec, name)
     args[args.index("--network") + 1] = FETCH_NETWORK
     return _execute(args, spec, name)
+
+
+@cache
+def service_image(service: str, path: Path = SERVICE_IMAGES) -> str:
+    image = str(tomllib.loads(path.read_text("utf-8"))["images"][service])
+    if "@sha256:" not in image:
+        raise SandboxPolicyError(f"{path.name}: {service} must be pinned by digest")
+    return image
+
+
+def _postgres_args(name: str, network: str, password: str) -> list[str]:
+    """The service container: the sandbox's controls, as its own user, data on a tmpfs."""
+    uid, gid = POSTGRES_UID.split(":")
+    return [
+        "docker", "run", "--detach", "--rm", "--name", name,
+        "--user", POSTGRES_UID, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--read-only",
+        "--tmpfs",
+        f"/var/lib/postgresql/data:rw,nosuid,nodev,mode=0700,uid={uid},gid={gid},size=256m",
+        "--tmpfs", f"/var/run/postgresql:rw,nosuid,nodev,uid={uid},gid={gid},size=1m",
+        "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m",
+        "--memory", "512m", "--memory-swap", "512m", "--cpus", "1", "--pids-limit", "128",
+        "--network", network, "--network-alias", "db",
+        "--env", f"POSTGRES_PASSWORD={password}",
+        "--pull", "never", service_image("postgres"),
+    ]  # fmt: skip
+
+
+def _service_ready(name: str) -> bool:
+    deadline = time.monotonic() + SERVICE_READY_S
+    while time.monotonic() < deadline:
+        probe = ["docker", "exec", name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]
+        if subprocess.run(probe, capture_output=True, check=False).returncode == 0:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def _run_with_service(spec: SandboxSpec) -> SandboxResult:
+    """D-051: the one place a test run joins a network. A fresh `--internal` network for this run
+    alone, with only this run's Postgres on it (alias `db`, random password, data on a tmpfs);
+    both are removed afterwards, also on failure or timeout. Not ready in time: an error result,
+    never a pass."""
+    validate(spec)
+    tag = uuid.uuid4().hex[:12]
+    name, db = f"autosp-job-{tag}", f"autosp-svc-{tag}"
+    password = secrets.token_hex(16)
+    with internal_network(f"svc-{tag}") as net:
+        _assert_internal(net)
+        try:
+            started = subprocess.run(
+                _postgres_args(db, net, password), capture_output=True, text=True, check=False
+            )
+            if started.returncode != 0 or not _service_ready(db):
+                why = started.stderr.strip()[-500:] or f"not ready within {SERVICE_READY_S:.0f} s"
+                return SandboxResult(125, "", f"autosp: the postgres service failed: {why}",
+                                     False, 0.0, name)  # fmt: skip
+            url = f"postgresql://postgres:{password}@db:5432/postgres"
+            test = replace(spec, env=(*spec.env, (spec.service_env, url)))
+            args = build_run_args(test, name)
+            args[args.index("--network") + 1] = net
+            return _execute(args, test, name)
+        finally:
+            stop_container(db)
 
 
 def _execute(args: list[str], spec: SandboxSpec, name: str) -> SandboxResult:
