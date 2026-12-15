@@ -189,7 +189,7 @@ def test_statement_changes_and_sql_errors_are_reported(tmp_path: Path) -> None:
     assert (ran, fails) == (len(CORPUS), sum("'" in p for p in CORPUS))  # quoted ones switch
     assert "statements changed" in output
     assert "payload text found in SQL text" in output
-    assert "sqlite3 error raised by a statement" in output
+    assert "driver error raised by a statement" in output
 
 
 @pytest.mark.parametrize("rule", [ORACLE_VERSION, "red-assertions (no observable SQL)"])
@@ -262,7 +262,7 @@ def test_no_observable_sql_falls_back_and_says_so(tmp_path: Path) -> None:
     finding, result = verify_with(tmp_path, REPRO_TEST, NO_SQLITE_DB)
     g2 = gates_of(result)["gate2"]
     assert result.gate2_rule == "red-assertions (no observable SQL)"
-    assert any("no sqlite3 statement captured" in d for d in g2.details)
+    assert any("no SQL statement captured" in d for d in g2.details)
     assert g2.status == "pass"  # today's Gate 2: RED's assertions on every variant
     record = json.loads(finding.verification_record or "{}")
     assert record["gate2_rule"] == "red-assertions (no observable SQL)"

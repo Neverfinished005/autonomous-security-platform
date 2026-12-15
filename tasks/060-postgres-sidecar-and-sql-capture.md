@@ -1,7 +1,7 @@
 # Task 060: Postgres for test runs, and SQL capture for psycopg and SQLAlchemy (item 5)
 
-Status: APPROVED 2026-12-15 with the founder's answers (section 8). Part A BUILT 2026-12-15;
-Part B next. Window: Phase P, item 5 of the
+Status: APPROVED 2026-12-15 with the founder's answers (section 8). Parts A and B
+BUILT 2026-12-15. Window: Phase P, item 5 of the
 ordered sequence (docs/ROADMAP.md: "Postgres sidecar and psycopg/SQLAlchemy capture"). P5 is on
 hold until a paid key (Task 058), so this does not wait for P5. No model call, no paid service,
 no new autosp dependency.
@@ -116,3 +116,28 @@ no new autosp dependency.
   needs a database (also a `KeyError` on a database variable), and shows the service in its plan.
 - testapps/pg_app (psycopg 3, hash-pinned): NOT_READY without the service, READY with it; each run
   inserts one row and expects one, so the stability re-run shows runs never share a database.
+
+## 10. As built, Part B
+- verifier/sqli_oracle.py `sqli-queryshape-v2`: psycopg 3 captured by patching `psycopg.Cursor`
+  execute/executemany (covers `Connection.execute` and `ClientCursor`); psycopg2 by wrapping
+  `psycopg2.connect` with a connection factory whose `cursor()` gives every cursor factory (the
+  default, a connection's, or one passed per call) an observing subclass; a caller's own
+  `connection_factory` is not observed, like sqlite3's `factory`. Driver errors count. The skip
+  reason for "nothing captured" now reads "no SQL statement captured".
+- Driver interpolation: psycopg2 `mogrify` (what `execute_values` / `execute_batch` call), psycopg 3
+  `ClientCursor.mogrify`, and `sql.Literal` in either driver are watched. If any ran, every variant
+  skips with "the driver put values into the SQL text (...)" and trigate falls back to RED-assertion
+  variants as `red-assertions (driver put values into the SQL text)`. report.py (PR body and report)
+  and the evidence pack say in bold / in their own line that Gate 2 did not run its strong check.
+  A plain `ClientCursor.execute` is still judged by the strong rule: what it records is the
+  template, before the driver merges the values.
+- testapps/pg_sqli_app (psycopg 3.2.3) and testapps/sqla_pg_sqli_app (SQLAlchemy 2.0.36 over
+  psycopg2-binary 2.9.10), hash-pinned. tests/test_sqli_postgres.py, real sandbox and service:
+  parameterized -> VERIFIED_FIXED under v2; denylist, %-format / f-string, quote-doubling ->
+  NOT_FIXED; early-return stub -> REGRESSION; removed function -> NOT_FIXED (RED's test can't import
+  it, so Gate 1 fails first; Gate 3 also names the removed function); `sql.Literal` (psycopg 3) and
+  `execute_values` (psycopg2) with a correct fix -> the labelled fallback.
+- Bug found and fixed on the way: the shared wheel cache (D-048) failed with "Access is denied" on
+  Windows when two runs stored the same wheel at once (`os.replace` onto a file the other run held
+  open). It now keeps an existing copy whose hash matches and still fails on anything else; test
+  in tests/test_deps.py.

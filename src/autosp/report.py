@@ -45,8 +45,15 @@ def gate2_rule_lines(rule: str | None) -> list[str]:
     if rule.startswith("red-assertions (no observable SQL"):
         return [
             "- Mutation check rule: RED's own assertions. **No SQL statement could be observed "
-            "for this code (the query-shape rule covers Python sqlite3 only), so gate2 used the "
-            "weaker check.**"
+            "for this code (the query-shape rule covers Python sqlite3, psycopg 3 and psycopg2), "
+            "so gate2 used the weaker check.**"
+        ]
+    if rule.startswith("red-assertions (driver put values"):
+        return [
+            "- Mutation check rule: RED's own assertions. **The database driver put the values "
+            "into the SQL text itself (mogrify, execute_values / execute_batch or sql.Literal), so "
+            "the query-shape rule could not tell a correct fix from string-built SQL. gate2 did "
+            "not run its strong check; it used the weaker one.**"
         ]
     return [f"- Mutation check rule: {rule}"]
 

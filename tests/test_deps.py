@@ -391,3 +391,25 @@ def test_uv_lock_is_exported_offline_and_installed(tmp_path: Path) -> None:
     with prepared(UV_APP, plan, cache=WheelCache(tmp_path)) as (ready, record):
         assert ready.deps_dir is not None and record is not None
         assert (Path(ready.deps_dir) / "six.py").is_file()
+
+
+def test_cache_put_tolerates_a_concurrent_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows refuses os.replace onto a wheel another run holds open (seen with parallel runs)."""
+    wheel = tmp_path / "six-1.0-py3-none-any.whl"
+    wheel.write_bytes(b"wheel")
+    sha = hashlib.sha256(b"wheel").hexdigest()
+    cache = WheelCache(tmp_path / "cache")
+    cache.put(wheel, sha)  # the other run's copy is already there
+
+    def busy(src: object, dst: object) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(deps.os, "replace", busy)
+    cache.put(wheel, sha)  # same content: accepted, temporary file removed
+    entry = cache.root / sha
+    assert sorted(p.name for p in entry.iterdir()) == [wheel.name]
+    (entry / wheel.name).write_bytes(b"other")  # a wrong copy is never taken for this one
+    with pytest.raises(PermissionError):
+        cache.put(wheel, sha)

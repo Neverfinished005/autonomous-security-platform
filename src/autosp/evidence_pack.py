@@ -39,6 +39,7 @@ from autosp.rollback import ROLLBACK_BRANCH_PREFIX
 
 CLASS_NAMES = {"CWE-89": "SQLi", "CWE-79": "XSS", "CWE-639": "IDOR", "SCA": "Dependency"}
 SQL_FALLBACK = "red-assertions (no observable SQL)"
+SQL_INTERPOLATED = "red-assertions (driver put values into the SQL text)"  # Task 060
 LANGUAGE_NOTE = (
     "Python repositories only (3.10-3.14, unittest or pytest, standard-library dependencies); "
     "other languages are not supported yet."
@@ -509,7 +510,16 @@ def _limitations(
     if fallback:
         items.append(
             f"{fallback} verified SQLi fix(es) used the weaker mutation check (RED's own "
-            "assertions) because no SQL statement could be observed (Python sqlite3 only)."
+            "assertions) because no SQL statement could be observed (the query-shape rule covers "
+            "Python sqlite3, psycopg 3 and psycopg2)."
+        )
+    interpolated = sum(v.get("gate2_rule") == SQL_INTERPOLATED for v in verified)
+    if interpolated:
+        items.append(
+            f"{interpolated} verified SQLi fix(es) did NOT get Gate 2's strong check: the database "
+            "driver put the values into the SQL text itself (mogrify, execute_values / "
+            "execute_batch or sql.Literal), so the weaker mutation check (RED's own assertions) "
+            "was used instead."
         )
     items.append(
         f"False-closure audit: {fc['audited']} of {fc['sampled']} sampled fixes audited by a "

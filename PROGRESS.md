@@ -14,7 +14,13 @@ Resume from: AGENTS.md, then this file.
 - Task 060 Part A (2026-12-15, D-051): `services = ["postgres"]` gives each test run its own
   --internal network and throwaway Postgres 16 (pinned by digest), created only by
   `docker_runner._run_with_service` and removed after the run; runs without a service keep network
-  none. check-repo names the setting. testapps/pg_app, tests/test_sandbox_service.py. Part B next.
+  none. check-repo names the setting. testapps/pg_app, tests/test_sandbox_service.py.
+- Task 060 Part B (2026-12-15, D-042 amended): Gate 2's SQLi rule is `sqli-queryshape-v2`, capturing
+  psycopg 3 and psycopg2 (SQLAlchemy through them) as well as sqlite3. When the driver puts values
+  into the SQL text (mogrify / execute_values / execute_batch / sql.Literal), Gate 2 falls back to
+  RED's assertions as `red-assertions (driver put values into the SQL text)`, labelled in the PR
+  body, report and evidence pack. Known-bad-fix table re-run on both drivers
+  (tests/test_sqli_postgres.py). Also fixed: concurrent writes to the wheel cache on Windows.
 - Cost cap per call (2026-12-15, from 058 §8): `--max-cost-usd` is now checked before every model
   call, at the call's worst case (full output cap), so a run can no longer pass its cap (was ~$9 on
   $5). RED stopped on budget closes INCONCLUSIVE; BLUE ESCALATED; ADVISOR not made. Dev providers are

@@ -257,7 +257,7 @@ def test_pytest_repo_on_python_313_end_to_end(
     assert run.verification is not None, run.notes
     assert run.verification.outcome is VerificationOutcome.VERIFIED_FIXED, run.verification
     gate2 = next(g for g in run.verification.gates if g.gate == "gate2")
-    assert "rule=sqli-queryshape-v1" in gate2.details, gate2  # the code-owned rule, no fallback
+    assert "rule=sqli-queryshape-v2" in gate2.details, gate2  # the code-owned rule, no fallback
     assert run.job.state is State.MERGE_REVIEW
 
 

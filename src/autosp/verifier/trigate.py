@@ -50,12 +50,15 @@ CORPUS_DIR = Path(__file__).parent / "payloads"
 SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw"})
 _SQL_HINTS = ("'", '"', "--", " or ", " union ", ";")
 SQL_FALLBACK_RULE = "red-assertions (no observable SQL)"  # D-042 decision (a)
+# Task 060, founder 2026-12-15: the driver put the values into the SQL text, so the query-shape rule
+# can't tell a correct fix from string-built SQL; the weaker check, under a name of its own.
+SQL_INTERPOLATED_RULE = "red-assertions (driver put values into the SQL text)"
 PAYLOAD_UNUSED = (
     "payload not used by RED's test: Gate 2's variants cannot reach the code under test"
 )
-NO_STATEMENTS = (
-    "no sqlite3 statement captured"  # the only reason the D-042 fallback applies (D-045)
-)
+# The only reasons the RED-assertion fallback applies (D-042 (a), D-045, Task 060).
+NO_STATEMENTS = sqli_oracle.NO_STATEMENTS
+INTERPOLATED = sqli_oracle.INTERPOLATED
 # Fallback substitution hints when RED's test has no PAYLOAD constant (older SQLi tests only).
 CLASS_HINTS: dict[str, tuple[str, ...]] = {"CWE-89": _SQL_HINTS}
 
@@ -453,13 +456,14 @@ def verify(
             reason = _unobservable_reason(run.output)
             if reason is None or run.skipped != expected or run.failures or run.errors:
                 fallback = ["some variants skipped by the query-shape rule; cannot judge"]
-            elif not reason.startswith(NO_STATEMENTS):
+            elif not reason.startswith((NO_STATEMENTS, INTERPOLATED)):
                 # D-045: SQL ran but the payload reached none of it -> the variants cannot reach
                 # the code under test. Never fall back to equally hollow RED-assertion variants.
                 unreachable = True
                 fallback = [f"query-shape rule: {reason}", PAYLOAD_UNUSED]
-            else:  # D-042 (a): no observable SQL -> today's Gate 2, and the record says so
-                gate2_rule = SQL_FALLBACK_RULE
+            else:  # D-042 (a) / Task 060: today's Gate 2, and the record says why
+                interpolated = reason.startswith(INTERPOLATED)
+                gate2_rule = SQL_INTERPOLATED_RULE if interpolated else SQL_FALLBACK_RULE
                 fallback = [f"query-shape rule not applicable: {reason}"]
                 variants = _red_assertion_variants(red_src, corpus, finding.category)
                 expected = len(variants)

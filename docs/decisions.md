@@ -210,6 +210,16 @@ test run with a service gets its own --internal network and Postgres (amends "no
   RED-assertion variants with `gate2_rule = "red-assertions (no observable SQL)"`, stated in the
   verification record, the Gate 2 details, the PR body and the report. Only `sqlite3` is captured;
   psycopg/SQLAlchemy capture is backlog.
+  - *Amended 2026-12-15 (Task 060 Part B, founder): `sqli-queryshape-v2`.* Also captured: psycopg 3
+    (`psycopg.Cursor` execute/executemany) and psycopg2 (a connection factory that gives every cursor
+    factory an observing subclass); SQLAlchemy over either driver needs nothing of its own. Driver
+    errors count like sqlite3 errors. The rule itself is unchanged; v1 records stay readable.
+    *Values put into the SQL text by the driver* (psycopg2 `mogrify`, so `execute_values` /
+    `execute_batch`; psycopg 3 `ClientCursor.mogrify`; either driver's `sql.Literal`): the rule
+    can't tell a correct fix from string-built SQL, so Gate 2 falls back to RED-assertion variants
+    under `gate2_rule = "red-assertions (driver put values into the SQL text)"`, with the reason in
+    the Gate 2 details and a bold line in the PR body, the report and the evidence pack saying
+    Gate 2 did not run its strong check.
 - **D-043 Retention loop (DECIDED 2026-10-15 with the Task 032 brief; builds D-029's "later").**
   After a fix job reaches COMPLETED, and if the tenant's `retention` policy is `follow_up_pr`
   (default; `off` per tenant in config/tenant_policies.toml), autosp offers RED's test, loaded by
@@ -260,7 +270,8 @@ test run with a service gets its own --internal network and Postgres (amends "no
     ("payload not used by RED's test"), for every class, before any variant runs.
   - SQLi query-shape rule: statements captured but the marker in none of them -> NEEDS_HUMAN_REVIEW
     (variants cannot reach the code under test). Only "no sqlite3 statement captured" keeps the D-042
-    (a) fallback, labelled `red-assertions (no observable SQL)`.
+    (a) fallback, labelled `red-assertions (no observable SQL)` (since v2 the reason reads "no SQL
+    statement captured"; v2 adds the driver-interpolation fallback, see D-042).
   - RED is told once at finish when its test defines PAYLOAD without using it (same step budget,
     like the Task 037 deferral).
   - Found in the Task 038 baseline (SQLi run 1: 18/18 "passed" with an unused PAYLOAD).

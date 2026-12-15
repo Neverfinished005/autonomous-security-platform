@@ -332,7 +332,14 @@ class WheelCache:
             shutil.copyfileobj(r, w)
             w.flush()
             os.fsync(w.fileno())
-        os.replace(tmp, final)
+        try:
+            os.replace(tmp, final)
+        except PermissionError:
+            # Windows: another run is reading or writing the same wheel. Content is keyed by its
+            # hash, so an existing copy with the right hash is this one; anything else is an error.
+            tmp.unlink(missing_ok=True)
+            if not (final.is_file() and _sha256(final) == sha):
+                raise
 
     def copy_out(self, sha: str, dest_dir: Path) -> Path | None:
         """Copy a cached wheel into dest_dir and re-hash the copy; a bad entry is deleted."""
