@@ -1,4 +1,4 @@
-"""User lookup through SQLAlchemy over psycopg2. find_user formats the name into its SQL (CWE-89)."""
+"""User lookup through SQLAlchemy over psycopg2. find_user formats the name into SQL (CWE-89)."""
 
 import os
 
@@ -20,5 +20,5 @@ def init_db(eng: Engine) -> None:
 
 def find_user(eng: Engine, name: str) -> list[tuple[int, str]]:
     with eng.connect() as conn:
-        rows = conn.execute(text("SELECT id, name FROM users WHERE name = '%s'" % name))  # FINDING
+        rows = conn.execute(text("SELECT id, name FROM users WHERE name = '%s'" % name))  # noqa: UP031  # FINDING
         return [(int(r[0]), str(r[1])) for r in rows]
