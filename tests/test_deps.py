@@ -406,7 +406,7 @@ def test_cache_put_tolerates_a_concurrent_writer(
     def busy(src: object, dst: object) -> None:
         raise PermissionError("in use")
 
-    monkeypatch.setattr(deps.os, "replace", busy)
+    monkeypatch.setattr("autosp.deps.os.replace", busy)
     cache.put(wheel, sha)  # same content: accepted, temporary file removed
     entry = cache.root / sha
     assert sorted(p.name for p in entry.iterdir()) == [wheel.name]
