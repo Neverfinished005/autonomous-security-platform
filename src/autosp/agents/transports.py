@@ -37,7 +37,7 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as gt
 
-from autosp.agents.model_client import ModelRequest, ToolCall
+from autosp.agents.model_client import MAX_OUTPUT_TOKENS, ModelRequest, ToolCall
 from autosp.agents.providers import (
     AuthError,
     ProviderError,
@@ -50,7 +50,6 @@ from autosp.agents.tool_schemas import schema_for
 
 HttpPost = Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, str], Any]]
 
-MAX_OUTPUT_TOKENS = 8192
 FINISH = ToolCall("finish", {})
 
 

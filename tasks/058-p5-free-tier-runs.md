@@ -250,6 +250,12 @@ the conservative side.
   Both are above the $100 P5 total. That total is an operator check before each run, not enforced in
   code, so the operator must stop at the run that would cross it.
 
+**Fixed 2026-12-15:** the cap is now checked before every model call (RED, BLUE, group BLUE and
+ADVISOR). Each call is priced at its worst case first (input at 2 characters per token, plus the full
+8,192 output tokens at that model's price); if it could take the run past the cap, it is not made.
+RED stopped this way closes INCONCLUSIVE, BLUE ESCALATED. Worst case is now $5 per run, $75 for 15.
+A paid model missing from the price table is refused before its first call.
+
 **Which model:** the paid pass bar (056) names no model. Opus 5.5 is the current default Claude
 model; Sonnet 5.5 is half the price per token. The model goes in `ANTHROPIC_MODEL` in `.env`, never
 in code. D-003: no per-stage tiering until false-closure tracking exists. Founder's decision.

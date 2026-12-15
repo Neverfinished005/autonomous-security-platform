@@ -9,6 +9,7 @@ from verified GitHub webhooks (github.pr_flow.handle_event), followed by `finali
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import time
 import uuid
@@ -22,10 +23,16 @@ from typing import Any
 from autosp import grouping
 from autosp.agents.advisor import advise
 from autosp.agents.blue import BluePatch, remediate
-from autosp.agents.model_client import ModelClient
+from autosp.agents.model_client import (
+    MAX_OUTPUT_TOKENS,
+    ModelClient,
+    ModelRequest,
+    ModelResponse,
+)
 from autosp.agents.providers import ProviderUnavailable
 from autosp.agents.red import EvidenceTier, RedRun, reproduce
-from autosp.cost import DEV_MODEL_LABEL, CostLedger, CostSummary, PriceTable
+from autosp.agents.tool_schemas import schema_for
+from autosp.cost import DEV_MODEL_LABEL, CostLedger, CostSummary, ModelPrice, PriceTable
 from autosp.db import (
     append_audit,
     link_findings,
@@ -196,9 +203,14 @@ def _persist(
             append_audit(conn, cfg.tenant_id, event, {**entry, **(detail or {})})
 
 
-def _ledger(cfg: PipelineConfig, run: FindingRun) -> CostLedger:
+def _usage_ledger(cfg: PipelineConfig, usage: UsageLog) -> CostLedger:
     ledger = CostLedger(cfg.prices)
-    ledger.add_usage_log(run.usage.events)
+    ledger.add_usage_log(usage.events)
+    return ledger
+
+
+def _ledger(cfg: PipelineConfig, run: FindingRun) -> CostLedger:
+    ledger = _usage_ledger(cfg, run.usage)
     if run.shared is not None:  # Task 046: this member's equal share of the group's work
         group_id, members, events = run.shared
         ledger.add_shared(list(events), run.finding.finding_id, run.job.job_id, members, group_id)
@@ -220,6 +232,69 @@ def _over_budget(cfg: PipelineConfig, run: FindingRun, started: float) -> str | 
     return None
 
 
+class BudgetStop(Exception):
+    """The next model call could take the run past its cost cap, so it was not made."""
+
+
+@dataclass
+class _BudgetGuard:
+    """Checks the cap before every model call, not only before each BLUE attempt (058 §8)."""
+
+    client: ModelClient
+    check: Callable[[ModelRequest], str | None]
+
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        if why := self.check(request):
+            raise BudgetStop(why)
+        return self.client.complete(request)
+
+
+def _call_price(cfg: PipelineConfig, deps: PipelineDeps) -> ModelPrice | None | bool:
+    """The price of the factory's model; True for a dev provider (never priced, never capped).
+    A factory that does not say its model is priced at the dearest model in the table."""
+    provider = getattr(deps.model_factory, "provider", None)
+    if provider in cfg.prices.dev_providers:
+        return True
+    if provider is not None:
+        return cfg.prices.models.get((provider, getattr(deps.model_factory, "model", "")))
+    dearest = sorted(cfg.prices.models.values(), key=lambda p: p.input_per_m + p.output_per_m)
+    return dearest[-1] if dearest else None
+
+
+def _worst_call_usd(price: ModelPrice, request: ModelRequest) -> float:
+    # shortcut: 2 characters per token over-counts every tokenizer we use; replace with the
+    # provider's token counter if the estimate stops runs that would have fitted.
+    chars = len(request.system) + sum(len(m.content) for m in request.messages)
+    chars += sum(len(json.dumps(schema_for(request.stage, t))) for t in request.tools)
+    tokens_in = chars // 2 + 1
+    return (tokens_in * price.input_per_m + MAX_OUTPUT_TOKENS * price.output_per_m) / 1_000_000
+
+
+def _guard(
+    client: ModelClient, cfg: PipelineConfig, deps: PipelineDeps, spent: Callable[[], float]
+) -> ModelClient:
+    price = _call_price(cfg, deps)
+    if price is True:
+        return client
+
+    def check(request: ModelRequest) -> str | None:
+        if not isinstance(price, ModelPrice):
+            return "cost budget cannot be enforced: the model is missing from the price table"
+        so_far, next_call = spent(), _worst_call_usd(price, request)
+        if so_far + next_call > cfg.max_cost_usd:
+            return (
+                f"cost budget exceeded: the next {request.stage} call could take the run from "
+                f"${so_far:.4f} to ${so_far + next_call:.4f} > ${cfg.max_cost_usd:.4f}"
+            )
+        return None
+
+    return _BudgetGuard(client, check)
+
+
+def _spent(cfg: PipelineConfig, run: FindingRun) -> Callable[[], float]:
+    return lambda: _ledger(cfg, run).summary(run.finding.finding_id).total_usd
+
+
 def _add_provenance(run: FindingRun) -> None:
     seen = {(p.stage, p.provider, p.model) for p in run.finding.model_provenance}
     for e in run.usage.events:
@@ -238,6 +313,8 @@ def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSumm
             _recommend_for_run(cfg, deps, run)  # before the ledger: advice is part of this cost
         except ProviderUnavailable as exc:  # the finding's outcome stands; only the advice is lost
             run.notes.append(f"Recommendation not made: provider unavailable ({exc.last_error}).")
+        except BudgetStop as exc:
+            run.notes.append(f"Recommendation not made: {exc}.")
     ledger = _ledger(cfg, run)
     summary = ledger.close_finding(run.finding)
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
@@ -410,6 +487,7 @@ def _record_recommendation(
     ev: Evidence,
     job_id: str | None,
     usage: UsageLog,
+    spent: Callable[[], float] | None = None,
 ) -> Recommendation | None:
     parts = (_context(ev), missing_file_note(cfg.repo, finding.location))
     context = "\n".join(x for x in parts if x)
@@ -422,6 +500,12 @@ def _record_recommendation(
 
     if hasattr(client, "on_retry"):
         client.on_retry = record
+    if spent is None:  # advice on its own: only this usage counts against the cap
+
+        def spent() -> float:
+            return sum(e.usd or 0.0 for e in _usage_ledger(cfg, usage).entries)
+
+    client = _guard(client, cfg, deps, spent)
     advisor = advise(
         finding,
         cfg.repo,
@@ -487,7 +571,7 @@ def _recommend_for_run(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun)
         attempt_diff=run.patch.diff if run.patch else "",
     )
     run.recommendation = _record_recommendation(
-        cfg, deps, run.finding, ev, run.job.job_id, run.usage
+        cfg, deps, run.finding, ev, run.job.job_id, run.usage, _spent(cfg, run)
     )
     if run.recommendation is None:
         run.notes.append("Recommendation refused: the ADVISOR output was incomplete.")
@@ -503,9 +587,12 @@ def _recommend_unsupported(cfg: PipelineConfig, deps: PipelineDeps, result: Tria
         ev = Evidence(source=f.source_tool, severity=f.severity, location=f.location)
         try:
             _record_recommendation(cfg, deps, f, ev, None, UsageLog())
-        except ProviderUnavailable as exc:
+        except (ProviderUnavailable, BudgetStop) as exc:
+            why = str(exc)
+            if isinstance(exc, ProviderUnavailable):
+                why = f"provider: {exc.last_error}"
             with tenant_session(deps.dsn, cfg.tenant_id) as conn:
-                entry = {"finding_id": f.finding_id, "reason": f"provider: {exc.last_error}"}
+                entry = {"finding_id": f.finding_id, "reason": why}
                 append_audit(conn, cfg.tenant_id, "recommendation.not_made", entry)
 
 
@@ -652,8 +739,15 @@ def _new_run(finding: Finding, cfg: PipelineConfig) -> FindingRun:
     return FindingRun(finding=finding, job=job, usage=UsageLog())
 
 
-def _model(stage: str, run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> ModelClient:
-    """A fresh client whose retries are audited with the real status (Task 048)."""
+def _model(
+    stage: str,
+    run: FindingRun,
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+    budget: FindingRun | None = None,
+) -> ModelClient:
+    """A fresh client whose retries are audited with the real status (Task 048) and whose every
+    call is checked against `budget`'s cost cap first (the run itself unless a group's)."""
     client = deps.model_factory(stage)
 
     def record(event: dict[str, Any]) -> None:
@@ -664,7 +758,7 @@ def _model(stage: str, run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps)
 
     if hasattr(client, "on_retry"):
         client.on_retry = record
-    return client
+    return _guard(client, cfg, deps, _spent(cfg, budget or run))
 
 
 def _interrupt(
@@ -906,16 +1000,19 @@ def _group_attempt(
     while job.state is State.REMEDIATION:
         if over := _over_budget(cfg, pseudo, started):
             return _GroupAttempt(reason=over)
-        blue = remediate(
-            leader.finding,
-            job,
-            cfg.repo,
-            client=_model("blue", leader, cfg, deps),
-            usage=shared,
-            runner=deps.runner,
-            plan=cfg.tests,
-            also=tuple(r.finding for r in alive[1:]),
-        )
+        try:
+            blue = remediate(
+                leader.finding,
+                job,
+                cfg.repo,
+                client=_model("blue", leader, cfg, deps, budget=pseudo),
+                usage=shared,
+                runner=deps.runner,
+                plan=cfg.tests,
+                also=tuple(r.finding for r in alive[1:]),
+            )
+        except BudgetStop as exc:
+            return _GroupAttempt(reason=str(exc))
         with tenant_session(deps.dsn, cfg.tenant_id) as conn:
             entry = {"group_id": group_id, "escalation": blue.escalation_reason}
             append_audit(conn, cfg.tenant_id, "group.blue_completed", entry)
@@ -1037,16 +1134,23 @@ def _investigate(run: FindingRun, cfg: PipelineConfig, deps: PipelineDeps) -> st
         transition(job, state)
     _persist(cfg, deps, run, "finding.investigation_started")
 
-    run.red = reproduce(
-        finding,
-        cfg.repo,
-        client=_model("red", run, cfg, deps),
-        usage=run.usage,
-        job_id=job.job_id,
-        artifact_dir=cfg.artifact_dir,
-        runner=deps.runner,
-        plan=cfg.tests,
-    )
+    try:
+        run.red = reproduce(
+            finding,
+            cfg.repo,
+            client=_model("red", run, cfg, deps),
+            usage=run.usage,
+            job_id=job.job_id,
+            artifact_dir=cfg.artifact_dir,
+            runner=deps.runner,
+            plan=cfg.tests,
+        )
+    except BudgetStop as exc:  # no reproduction yet, so nothing is known about the code
+        transition(job, State.CLOSED_INCONCLUSIVE)
+        finding.status = FindingStatus.INCONCLUSIVE
+        run.notes.append(f"RED stopped: {exc}")
+        _close(cfg, deps, run)
+        return None
     tier = run.red.report.evidence_tier
     rejected = list(run.red.rejected_tool_calls)
     if rejected:  # Task 031: keep the reasons the code-side checks gave, for diagnosis
@@ -1092,15 +1196,20 @@ def _fix(
             transition(job, State.ESCALATED)
             run.notes.append(reason)
             break
-        blue = remediate(
-            finding,
-            job,
-            cfg.repo,
-            client=_model("blue", run, cfg, deps),
-            usage=run.usage,
-            runner=deps.runner,
-            plan=cfg.tests,
-        )
+        try:
+            blue = remediate(
+                finding,
+                job,
+                cfg.repo,
+                client=_model("blue", run, cfg, deps),
+                usage=run.usage,
+                runner=deps.runner,
+                plan=cfg.tests,
+            )
+        except BudgetStop as exc:
+            transition(job, State.ESCALATED)
+            run.notes.append(str(exc))
+            break
         _persist(cfg, deps, run, "blue.completed", {"escalation": blue.escalation_reason})
         if blue.patch is None:
             if job.state is State.REMEDIATION:

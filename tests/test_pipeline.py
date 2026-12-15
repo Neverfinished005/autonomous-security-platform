@@ -3,13 +3,14 @@
 import json
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from autosp import pipeline
 from autosp.agents.blue import BluePatch, BlueRun
-from autosp.agents.model_client import FakeModelClient, ModelClient
+from autosp.agents.model_client import FakeModelClient, Message, ModelClient, ModelRequest
 from autosp.cli import build_parser, load_factory
 from autosp.cost import ModelPrice, PriceTable
 from autosp.db import create_tenant, tenant_session, verify_chain
@@ -80,6 +81,45 @@ def test_scope_without_authorization_is_rejected(tmp_path: Path) -> None:
     deps = PipelineDeps(dsn="postgresql://unused", model_factory=factory(patch_script))
     with pytest.raises(ScopeError):
         run_pipeline(FIXTURE.read_bytes(), cfg, deps)
+
+
+def _declared(provider: str, model: str) -> Callable[[str], ModelClient]:
+    def make(stage: str) -> ModelClient:
+        return FakeModelClient([])
+
+    make.provider = provider  # type: ignore[attr-defined]
+    make.model = model  # type: ignore[attr-defined]
+    return make
+
+
+def test_budget_guard_stops_the_call_that_could_cross_the_cap(tmp_path: Path) -> None:
+    request = ModelRequest("blue", "s" * 1000, (Message("user", "u" * 3000),), ("finish",))
+    price = PRICES.models[("fake", "fake-model")]
+    worst = pipeline._worst_call_usd(price, request)
+    assert worst > 8192 * 10.0 / 1e6  # the whole output cap, plus the input
+    for cap, allowed in ((0.5 + worst + 1e-9, True), (0.5 + worst - 1e-9, False)):
+        cfg = config(uuid.uuid4(), tmp_path, max_cost_usd=cap)
+        deps = PipelineDeps("postgresql://unused", _declared("fake", "fake-model"))
+        inner = FakeModelClient([])
+        client = pipeline._guard(inner, cfg, deps, lambda: 0.5)
+        if allowed:
+            client.complete(request)
+        else:
+            with pytest.raises(pipeline.BudgetStop, match="next blue call"):
+                client.complete(request)
+        assert len(inner.requests) == (1 if allowed else 0)
+
+
+def test_budget_guard_dev_and_unpriced_models(tmp_path: Path) -> None:
+    request = ModelRequest("red", "s", (), ())
+    cfg = config(uuid.uuid4(), tmp_path, prices=replace(PRICES, dev_providers=frozenset({"free"})))
+    inner = FakeModelClient([])
+    dev = PipelineDeps("postgresql://unused", _declared("free", "any"))
+    assert pipeline._guard(inner, cfg, dev, lambda: 1e9) is inner  # never priced, never capped
+    unpriced = PipelineDeps("postgresql://unused", _declared("fake", "not-in-table"))
+    with pytest.raises(pipeline.BudgetStop, match="cannot be enforced"):
+        pipeline._guard(inner, cfg, unpriced, lambda: 0.0).complete(request)
+    assert inner.requests == []
 
 
 def test_cli_parses_and_loads_factory() -> None:
@@ -318,12 +358,47 @@ def test_tampering_model_escalates_without_pr(
 
 
 @pytest.mark.usefixtures("docker")
-def test_cost_budget_escalates_before_remediation(
+def test_cost_budget_stops_red_before_its_first_call(
     postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
 ) -> None:
+    clients: list[FakeModelClient] = []
+
+    def make(stage: str) -> ModelClient:
+        clients.append(FakeModelClient(script_for(REPRO_TEST, "string-built SQL in find_user")))
+        return clients[-1]
+
     cfg = config(tenant, tmp_path, max_cost_usd=0.0, github_repo=None)
-    deps = PipelineDeps(dsn=postgres_dsn, model_factory=factory(patch_script))
+    deps = PipelineDeps(dsn=postgres_dsn, model_factory=make)
     (run,) = run_pipeline(FIXTURE.read_bytes(), cfg, deps).runs
-    assert run.job.state is State.ESCALATED
+    assert run.job.state is State.CLOSED_INCONCLUSIVE
     assert run.patch is None
-    assert any("cost budget exceeded" in n for n in run.notes)
+    assert [c.requests for c in clients] == [[]]  # the call was never made
+    assert any("cost budget exceeded: the next red call" in n for n in run.notes)
+
+
+@pytest.mark.usefixtures("docker")
+def test_cost_budget_stops_blue_mid_run(
+    postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    """RED's calls fit; BLUE's first call could cross the cap, so it is not made (058 §8: the
+    cap used to be checked only before each BLUE attempt, so a run could reach ~$9 on $5)."""
+    red_script = script_for(REPRO_TEST, "string-built SQL in find_user")
+    blue: list[FakeModelClient] = []
+
+    def make(stage: str) -> ModelClient:
+        if stage == "red":  # $0.10 a call at the test price
+            return FakeModelClient(red_script, tokens=(50_000, 0))
+        blue.append(FakeModelClient(patch_script()))
+        return blue[-1]
+
+    # every call's worst case includes 8192 output tokens = $0.08; 0.05 of headroom is less
+    cap = len(red_script) * 0.10 + 0.05
+    cfg = config(tenant, tmp_path, max_cost_usd=cap, github_repo=None, advise=False)
+    deps = PipelineDeps(dsn=postgres_dsn, model_factory=make)
+    (run,) = run_pipeline(FIXTURE.read_bytes(), cfg, deps).runs
+    assert run.red is not None and run.red.report.evidence_tier.value == "E2"
+    assert run.job.state is State.ESCALATED and run.patch is None
+    assert [c.requests for c in blue] == [[]]
+    assert any("cost budget exceeded: the next blue call" in n for n in run.notes)
+    spent = pipeline._ledger(cfg, run).summary(run.finding.finding_id).total_usd
+    assert spent <= cap

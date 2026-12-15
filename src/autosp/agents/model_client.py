@@ -10,6 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+MAX_OUTPUT_TOKENS = 8192  # every transport asks for at most this many output tokens per call
+
 
 @dataclass(frozen=True)
 class ToolCall:

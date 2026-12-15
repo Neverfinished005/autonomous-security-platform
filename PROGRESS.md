@@ -11,6 +11,10 @@ Resume from: AGENTS.md, then this file.
   gate is estimated at ~$14 for 15 runs on Opus 5.5 (~$7 on Sonnet 5.5), high ~$38 / ~$19. The
   $5 cap is checked per BLUE attempt, not per call, so the worst case is ~$9 per run.
   Next: item 5 brief (Postgres for tests, SQL capture), waiting for the founder.
+- Cost cap per call (2026-12-15, from 058 §8): `--max-cost-usd` is now checked before every model
+  call, at the call's worst case (full output cap), so a run can no longer pass its cap (was ~$9 on
+  $5). RED stopped on budget closes INCONCLUSIVE; BLUE ESCALATED; ADVISOR not made. Dev providers are
+  not capped (never priced). Tests in tests/test_pipeline.py.
 - Task 059 (2026-12-12, D-050 DECIDED with the founder's answers): E2 now needs RED's failing test
   to run the finding's statement (ast, innermost statement; a compound one's header), seen by a
   tracer in its own sandbox run that must fail the same way; unmappable lines and missing trace
