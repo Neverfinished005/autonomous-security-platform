@@ -32,6 +32,21 @@ from autosp.verifier.trigate import load_corpus
 STATIC_DIR = Path(__file__).resolve().parents[3] / "dashboard" / "dist"
 API = "/api/"
 _SAFE_ID = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:")
+# Windows resolves mimetypes through the registry, where entries are often missing or wrong, and
+# `.webmanifest` predates most installs. A browser refuses the manifest unless it arrives as
+# JSON, and refuses the module script unless it arrives as JavaScript, so the types the app
+# depends on are answered from here rather than guessed per machine.
+_TYPES = {
+    ".css": "text/css",
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".json": "application/json",
+    ".mjs": "text/javascript",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".webmanifest": "application/manifest+json",
+    ".woff2": "font/woff2",
+}
 # The app is served from this process only; nothing is fetched from elsewhere.
 _HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -190,8 +205,16 @@ def make_server(
             if not target.is_file():
                 msg = b"dashboard not built: run `npm install && npm run build` in dashboard/"
                 return self._send(503, msg, "text/plain; charset=utf-8", head)
-            kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-            if kind.startswith("text/") or kind in ("application/javascript", "image/svg+xml"):
+            kind = (
+                _TYPES.get(target.suffix.lower())
+                or mimetypes.guess_type(target.name)[0]
+                or "application/octet-stream"
+            )
+            if kind.startswith("text/") or kind in (
+                "application/javascript",
+                "application/manifest+json",
+                "image/svg+xml",
+            ):
                 kind += "; charset=utf-8"
             return self._send(200, target.read_bytes(), kind, head)
 
