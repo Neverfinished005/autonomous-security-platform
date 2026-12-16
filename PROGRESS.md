@@ -15,6 +15,8 @@ Resume from: AGENTS.md, then this file.
   --internal network and throwaway Postgres 16 (pinned by digest), created only by
   `docker_runner._run_with_service` and removed after the run; runs without a service keep network
   none. check-repo names the setting. testapps/pg_app, tests/test_sandbox_service.py.
+- Task 061 brief (2026-12-16, PROPOSED): lockfile upgrades for uv, poetry and pip-tools (item 6);
+  waiting for the founder's answers. Item 7 waits for P5.
 - Task 060 Part B (2026-12-15, D-042 amended): Gate 2's SQLi rule is `sqli-queryshape-v2`, capturing
   psycopg 3 and psycopg2 (SQLAlchemy through them) as well as sqlite3. When the driver puts values
   into the SQL text (mogrify / execute_values / execute_batch / sql.Literal), Gate 2 falls back to
