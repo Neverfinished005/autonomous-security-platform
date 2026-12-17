@@ -232,7 +232,8 @@ def image_tag(cfg: CodeqlConfig, build_dir: Path = BUILD_DIR) -> str:
     base = load_images()[DEFAULT_PYTHON].base
     h = hashlib.sha256()
     for part in (
-        (build_dir / "Dockerfile").read_bytes(),
+        # LF only: a Windows checkout (CRLF) and a Linux one name the same image the same way
+        (build_dir / "Dockerfile").read_bytes().replace(b"\r\n", b"\n"),
         base.encode(),
         cfg.bundle_sha256.encode(),
     ):

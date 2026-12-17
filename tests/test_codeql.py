@@ -171,6 +171,15 @@ def test_image_tag_is_local_and_follows_the_bundle() -> None:
     assert cq.image_tag(other) != tag
 
 
+def test_image_tag_ignores_line_endings(tmp_path: Path) -> None:
+    text = (cq.BUILD_DIR / "Dockerfile").read_bytes().replace(b"\r\n", b"\n")
+    lf, crlf = tmp_path / "lf", tmp_path / "crlf"
+    for d, data in ((lf, text), (crlf, text.replace(b"\n", b"\r\n"))):
+        d.mkdir()
+        (d / "Dockerfile").write_bytes(data)
+    assert cq.image_tag(CFG, lf) == cq.image_tag(CFG, crlf) == cq.image_tag(CFG)
+
+
 def _bundle_cfg(tmp_path: Path, data: bytes) -> cq.CodeqlConfig:
     sha = hashlib.sha256(data).hexdigest()
     return cq.CodeqlConfig(**{**CFG.__dict__, "cache_dir": tmp_path, "bundle_sha256": sha})
