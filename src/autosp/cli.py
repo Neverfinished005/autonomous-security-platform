@@ -76,6 +76,16 @@ from autosp.testplan import SETTING_RUNNERS, TestPlan, TestSetupError, load_sett
 from autosp.usage import UsageLog
 
 
+def _codeql_flag(p: argparse.ArgumentParser) -> None:
+    """Task 062 (D-052): operator-only; CodeQL never starts any other way."""
+    p.add_argument(
+        "--codeql",
+        metavar="OWNER/NAME",
+        help="also run CodeQL, for autosp's open-source outreach only: --repo must be a clean "
+        "checkout of this public, OSI-licensed GitHub.com repository (checked before it runs)",
+    )
+
+
 def _test_flags(p: argparse.ArgumentParser) -> None:
     """Task 053: one-off test settings; they win over config/tenant_policies.toml."""
     p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS))
@@ -194,6 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--max-cost-usd", type=float, default=25.0)
     r.add_argument("--github-repo")
     r.add_argument("--base-branch", default="main")
+    _codeql_flag(r)
     _test_flags(r)
     e = sub.add_parser("export", help="export one assessment with its audit trail")
     e.add_argument("--tenant", type=uuid.UUID, required=True)
@@ -244,6 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="recommendations for what was found (advice, not verified fixes; calls the model)",
     )
     sc.add_argument("--model-factory", default="env", help="used only with --advise")
+    _codeql_flag(sc)
     t = sub.add_parser("tenant", help="operator: add tenants, map GitHub App installations")
     tsub = t.add_subparsers(dest="tenant_command", required=True)
     ta = tsub.add_parser("add", help="create a tenant (refuses a duplicate id or name)")
@@ -593,7 +605,7 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
     if not args.authorization.strip():
         print("rejected: no authorization basis given", file=sys.stderr)
         return 3
-    found = discovery.discover(args.repo, "scan-only")
+    found = discovery.discover(args.repo, "scan-only", codeql_repo=args.codeql)
     entry = {"scope": "scan-only", "repo": args.repo.name, "authorization": args.authorization}
     with tenant_session(dsn, args.tenant) as conn:
         append_audit(conn, args.tenant, "discovery.completed", {**entry, **found.record()})
@@ -741,6 +753,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _serve(args, dsn)
     if args.command == "dashboard":
         return _dashboard(args, dsn)
+    if args.codeql and not args.scan:
+        print(
+            "rejected: --codeql runs CodeQL during discovery; use it with --scan", file=sys.stderr
+        )
+        return 3
     github = None
     if args.github_repo:
         github = _run_client(dsn, args.tenant, args.github_repo)
@@ -779,7 +796,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     found = None
     try:
         if args.scan:
-            found = discovery.discover(args.repo, args.assessment)
+            found = discovery.discover(args.repo, args.assessment, codeql_repo=args.codeql)
             print("\n".join(found.lines()))
             results = run_scan(cfg, deps, found)
         elif args.osv is not None:

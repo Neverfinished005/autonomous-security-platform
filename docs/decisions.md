@@ -16,11 +16,33 @@ traced execution of the finding's statement instead of an import check; D-051 (2
 test run with a service gets its own --internal network and Postgres (amends "no network");
 D-052 (2026-12-21) lock upgrades with the project's own tool in a second networked run, builds off,
 the new lock checked in code (amends D-048).
+D-052 (2026-12-17) CodeQL discovery for autosp's own outreach on public open-source repos
+(amends D-031 for that use only).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-052 CodeQL as a discovery source for public open-source repositories (DECIDED 2026-12-17
+  with the Phase 1 brief "verifier fix, CodeQL switch, SARIF ingestion", which records the D-044
+  reversal as approved; built in Task 062; amends D-031 for this one use).** Licensing is NOT
+  settled: counsel to confirm before outreach relies on it.
+  - *What the CodeQL CLI terms allow* (github/codeql-cli-binaries LICENSE.md, read 2026-12-17):
+    analysis only of an Open Source Codebase (released under an OSI-approved licence); databases
+    for automated analysis only if that codebase is hosted and maintained on GitHub.com; never as a
+    hosted solution for others; never distributed.
+  - *Enforced in code before CodeQL runs* (`codeql.check_repository`): GitHub's API reports the
+    repository public, not archived, under an SPDX licence on the OSI list in config/codeql.toml
+    (NOASSERTION and unlisted ids refused); the checkout has no modified or untracked files and its
+    HEAD commit exists in that repository. A failed check is a scanner error, never zero findings.
+  - *Who can start it:* only an operator's `scan`/`run --scan --codeql OWNER/NAME`. Not the webhook
+    service, tenant policy or repo files. Customers stay on SARIF they produce (D-031 unchanged).
+  - *How it runs:* the official bundle, sha256-pinned, in a local `autosp-codeql` image (never
+    pushed), in the sandbox with network `none`, `--build-mode=none` (no repo code runs), GitHub's
+    default `python-code-scanning.qls` suite. Findings enter through the unchanged `parse_sarif`.
+  - *For counsel:* whether a commercial company's outreach (findings and fix PRs sent to
+    maintainers) counts as "analysis on the Open Source Codebase". Nothing assumes CodeQL or the
+    Semgrep community rules can be offered to customers.
 - **D-052 Lock upgrades with the project's own tool (DECIDED 2026-12-21, founder; amends D-048's
   "one networked step, which never sees the repo"; Task 061).** Founder's answers:
   - *A second networked sandbox run, for the resolver only:* `docker_runner.run_relock`, built like
