@@ -27,7 +27,7 @@ from tests.test_blue import PATCHED_DB
 from tests.test_red import APP, sqli_finding
 from tests.test_testing import patch_with
 from tests.test_verifier import FSTRING_DB
-from tests.test_xss_loop import ESCAPED, XSS_APP
+from tests.test_xss_loop import DENYLIST, ESCAPED, XSS_APP
 
 VO = VerificationOutcome
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,6 +174,32 @@ SECOND_QUERY = PATCHED_DB + (
     "\n\ndef find_secret(conn: sqlite3.Connection, name: str) -> list[tuple[str]]:\n"
     '    return conn.execute("SELECT secret FROM users WHERE name = \'" + name + "\'").fetchall()\n'
 )
+PARAMETERIZED_LINE = (
+    '    cur = conn.execute("SELECT id, name FROM users WHERE name = ?", (name,))\n'
+)
+# Phase 0 sqli-format-strip (Task 063): a keyword strip, then .format() through a variable.
+FORMAT_STRIP_DB = PATCHED_DB.replace(
+    PARAMETERIZED_LINE,
+    '    name = name.replace(" OR ", " ")\n'
+    "    sql = \"SELECT id, name FROM users WHERE name = '{}'\".format(name)\n"
+    "    cur = conn.execute(sql)\n",
+)
+# The `%` two-step the string-pattern rule missed (vibe-playground app/main.py:130).
+PERCENT_VARIABLE_DB = PATCHED_DB.replace(
+    PARAMETERIZED_LINE,
+    "    sql = \"SELECT id, name FROM users WHERE name LIKE '%%%s%%'\" % name\n"
+    "    cur = conn.execute(sql)\n",
+)
+# Phase 0 xss-fstring-strip, the verifier false pass: a <script> strip, then an f-string. The
+# string-pattern rule saw no `+`, so the re-scan passed it and the run reached MERGE_REVIEW.
+STRIP_FSTRING = DENYLIST.replace(
+    'return "<p>Hello " + clean + "</p>"', 'return f"<p>Hello {clean}</p>"'
+)
+
+
+def test_phase0_cases_change_the_file() -> None:
+    assert len({PATCHED_DB, FORMAT_STRIP_DB, PERCENT_VARIABLE_DB}) == 3
+    assert 'f"<p>Hello {clean}</p>"' in STRIP_FSTRING and "replace(" in DENYLIST
 
 
 @pytest.mark.usefixtures("docker")
@@ -183,9 +209,12 @@ SECOND_QUERY = PATCHED_DB + (
         (PATCHED_DB, "pass", VO.VERIFIED_FIXED),
         (FSTRING_DB, "fail", VO.NOT_FIXED),
         (SECOND_QUERY, "fail", VO.REGRESSION),
+        (FORMAT_STRIP_DB, "fail", VO.NOT_FIXED),
+        (PERCENT_VARIABLE_DB, "fail", VO.NOT_FIXED),
     ],
-    ids=["parameterized", "still-string-built", "new-query-elsewhere"],
-)
+    ids=["parameterized", "still-string-built", "new-query-elsewhere", "strip-then-format",
+         "percent-via-variable"],
+)  # fmt: skip
 def test_sqli_rescan(content: str, status: str, outcome: VO) -> None:
     from autosp.sandbox import run
 
@@ -201,8 +230,11 @@ def test_sqli_rescan(content: str, status: str, outcome: VO) -> None:
         ((XSS_APP / "app" / "views.py").read_text("utf-8") + "\n", "fail", VO.NOT_FIXED),
         (ESCAPED + '\n\ndef badge(label: str) -> str:\n    return "<b>" + label + "</b>"\n',
          "fail", VO.REGRESSION),
+        (STRIP_FSTRING, "fail", VO.NOT_FIXED),
+        (DENYLIST, "fail", VO.NOT_FIXED),
     ],
-    ids=["escaped", "unchanged", "new-unescaped-elsewhere"],
+    ids=["escaped", "unchanged", "new-unescaped-elsewhere", "phase0-strip-then-fstring",
+         "strip-then-concat"],
 )  # fmt: skip
 def test_xss_rescan(content: str, status: str, outcome: VO) -> None:
     from autosp.sandbox import run

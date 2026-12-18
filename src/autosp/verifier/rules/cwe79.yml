@@ -1,17 +1,84 @@
-# Pinned Semgrep CE rules for the Gate 3 re-scan (Task 025, D-039). Offline only; never fetched.
+# Pinned Semgrep CE rules for the Gate 3 re-scan (Task 025, D-039; taint mode, Task 063).
+# Offline only; never fetched. Cases: testapps/rule_cases/cwe79_cases.py (# ruleid / # ok).
+#
+# A caller- or request-controlled value (a function parameter other than self/cls or one annotated
+# int/float/bool, or a request object) reaches HTML markup built by `+`, `%`, `.format()` or an
+# f-string whose literal text has an HTML element tag, or reaches mark_safe(), Markup() or
+# HttpResponse().
+# A module-level constant is not a source, so concatenating a hard-coded style block is not
+# reported. Only an HTML-escaping call, a number conversion or URL quoting clears the value;
+# strip(), replace() and str() do not.
 rules:
   - id: autosp.cwe79.html-built-from-unescaped-input
-    message: HTML markup concatenated with an unescaped value (CWE-79)
+    message: HTML markup built from a caller- or request-controlled value that is not HTML-escaped (CWE-79)
     severity: ERROR
     languages: [python]
     metadata: {cwe: CWE-79}
-    patterns:
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              def $FUNC(..., $ARG, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: int, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: float, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: bool, ...):
+                ...
+          - focus-metavariable: $ARG
+          - metavariable-regex:
+              metavariable: $ARG
+              regex: ^(?!(self|cls)$)
       - pattern-either:
-          - pattern: '"$HTML" + $X'
-          - pattern: '$X + "$HTML"'
-      - metavariable-regex:
-          metavariable: $HTML
-          regex: <[a-zA-Z/!]
-      - metavariable-regex:  # a plain variable or attribute, not an escaping call or literal
-          metavariable: $X
-          regex: ^[A-Za-z_][A-Za-z0-9_.]*$
+          - pattern: flask.request
+          - pattern: bottle.request
+          - pattern: self.request
+    pattern-propagators:
+      - pattern: $LIST.append($X)
+        from: $X
+        to: $LIST
+      - pattern: $LIST.extend($X)
+        from: $X
+        to: $LIST
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: escape(...)
+          - pattern: $MOD.escape(...)
+          - pattern: conditional_escape(...)
+          - pattern: $MOD.conditional_escape(...)
+          - pattern: bleach.clean(...)
+          - pattern: urllib.parse.quote(...)
+          - pattern: urllib.parse.quote_plus(...)
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: len(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '"$HTML" + $X'
+              - pattern: '$X + "$HTML"'
+              - pattern: '"$HTML" % $X'
+              - pattern: '"$HTML".format(...)'
+          # Semgrep anchors metavariable-regex at the start, hence the leading .*; only HTML
+          # element names count, so prompt delimiters such as <untrusted_content> do not.
+          - metavariable-regex:
+              metavariable: $HTML
+              regex: '(?is).*</?(!doctype|a|abbr|article|aside|b|blockquote|body|br|button|caption|code|dd|details|div|dl|dt|em|embed|fieldset|figure|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|label|legend|li|link|main|meta|nav|object|ol|option|p|pre|script|section|select|small|span|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|title|tr|u|ul|video)\b'
+      - patterns:
+          - pattern: $FSTRING
+          - pattern: f"..."
+          - metavariable-regex:
+              metavariable: $FSTRING
+              regex: '(?is).*</?(!doctype|a|abbr|article|aside|b|blockquote|body|br|button|caption|code|dd|details|div|dl|dt|em|embed|fieldset|figure|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|label|legend|li|link|main|meta|nav|object|ol|option|p|pre|script|section|select|small|span|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|title|tr|u|ul|video)\b'
+      - patterns:
+          - pattern-either:
+              - pattern: django.utils.safestring.mark_safe($X)
+              - pattern: markupsafe.Markup($X)
+              - pattern: flask.Markup($X)
+              - pattern: django.http.HttpResponse($X, ...)
+          - pattern-not: django.http.HttpResponse($X, ..., content_type=$T, ...)
+          - focus-metavariable: $X

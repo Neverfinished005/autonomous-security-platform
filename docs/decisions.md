@@ -17,12 +17,29 @@ test run with a service gets its own --internal network and Postgres (amends "no
 D-052 (2026-12-21) lock upgrades with the project's own tool in a second networked run, builds off,
 the new lock checked in code (amends D-048).
 D-052 (2026-12-17) CodeQL discovery for autosp's own outreach on public open-source repos
-(amends D-031 for that use only).
+(amends D-031 for that use only); D-053 (2026-12-18) Gate 3 re-scan rules in taint mode (amends
+D-039's rules).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-053 Gate 3 re-scan rules in Semgrep taint mode (DECIDED 2026-12-18 with Phase 2 of the brief
+  "verifier fix, CodeQL switch, SARIF ingestion"; built in Task 063; amends D-039's rules only).**
+  Code findings now come from customers' scanners (SARIF) and, for outreach, CodeQL (D-052). The two
+  autosp rules are the re-scan that re-checks a fix.
+  - *Why:* Phase 0's `xss-fstring-strip` patch (strip `<script>`, switch `+` to an f-string)
+    passed Gate 3 and reached MERGE_REVIEW, because the CWE-79 rule matched only `+`. The same rule
+    reported a hard-coded style block on memegen.
+  - *What:* the source is a function parameter or a request object, never a module-level constant.
+    Both rules catch `+`, f-string, `.format()` and `%`, inline and through variables. CWE-89
+    reports only SQL built from that input reaching `execute()`, via taint labels. CWE-79 accepts
+    only HTML-escaping, URL quoting or number conversion as a fix.
+  - *Unchanged:* rule ids, offline pinned image, location-tolerant comparison, outcomes (a scanner
+    error is never a pass).
+  - *Known limits:* per-function taint, so one flow through a helper gives two hits. Comprehensions
+    are not followed. Allow-lists and hand-written escapes are not recognised; the latter gives a
+    false alarm, never a false pass.
 - **D-052 CodeQL as a discovery source for public open-source repositories (DECIDED 2026-12-17
   with the Phase 1 brief "verifier fix, CodeQL switch, SARIF ingestion", which records the D-044
   reversal as approved; built in Task 062; amends D-031 for this one use).** Licensing is NOT
