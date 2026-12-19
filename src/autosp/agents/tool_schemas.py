@@ -22,11 +22,30 @@ def _obj(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
 
 
 _PATH = {"type": "string", "description": "Repository-relative path, e.g. app/db.py"}
+_FOLDER = {
+    "type": "string",
+    "description": "Repository-relative folder; leave empty for the whole repository",
+}
+_LIST_FILES = _obj({"path": _FOLDER}, [])
+_SEARCH = _obj(
+    {
+        "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100,
+            "description": "Text to look for (plain text, not a pattern; case-insensitive)",
+        },
+        "path": _FOLDER,
+    },
+    ["query"],
+)
 _NO_ARGS = _obj({}, [])
 
 TOOL_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
     "red": {
         "read_file": _obj({"path": _PATH}, ["path"]),
+        "list_files": _LIST_FILES,
+        "search": _SEARCH,
         "write_test": _obj(
             {
                 "filename": {
@@ -51,6 +70,8 @@ TOOL_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
     },
     "blue": {
         "read_file": _obj({"path": _PATH}, ["path"]),
+        "list_files": _LIST_FILES,
+        "search": _SEARCH,
         "write_file": _obj(
             {"path": _PATH, "content": {"type": "string", "description": "Full new file content"}},
             ["path", "content"],

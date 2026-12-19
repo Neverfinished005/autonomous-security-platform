@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from autosp.agents import repo_tools
 from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
@@ -29,9 +30,10 @@ from autosp.usage import LlmUsage, SandboxUsage, UsageLog
 from autosp.workspace import changed_files, disposable_copy, snapshot, unified_diff
 
 STAGE = "blue"
-BLUE_TOOLS = ("read_file", "write_file", "run_tests", "finish")
+BLUE_TOOLS = ("read_file", "list_files", "search", "write_file", "run_tests", "finish")
 MAX_READ_BYTES = 20_000
 MAX_WRITE_BYTES = 200_000
+MAX_FEEDBACK_DIFF = 6_000
 
 CWE_DESCRIPTIONS = {
     "CWE-89": "SQL injection: untrusted input is concatenated into an SQL statement.",
@@ -45,8 +47,9 @@ SYSTEM_PROMPT = (
     "or denylists). You work on a disposable copy of the repository. You may not modify "
     "tests, CI configuration, lint or scanner configuration, and you may not add "
     "suppression comments; such edits are rejected and escalated to a human. Tools: "
-    "read_file(path), write_file(path, content), run_tests(), finish(root_cause, "
-    "residual_concerns). " + UNTRUSTED_NOTICE
+    "read_file(path), list_files(path), search(query, path), write_file(path, content), "
+    "run_tests(), finish(root_cause, residual_concerns). Use list_files and search to find the "
+    "code you need instead of guessing paths. " + UNTRUSTED_NOTICE
 )
 
 Runner = Callable[[SandboxSpec], SandboxResult]
@@ -103,6 +106,21 @@ def _also_block(also: tuple[Finding, ...]) -> str:
     )
 
 
+def _feedback_block(feedback: tuple[str, ...], previous_diff: str) -> str:
+    """Why the last attempt failed independent verification. Reasons only: never RED's test."""
+    if not feedback:
+        return ""
+    text = (
+        "\nYour previous fix attempt FAILED independent verification. Do not repeat it. Fix the "
+        "cause named below.\n" + untrusted_block("verifier.feedback", "\n".join(feedback))
+    )
+    if previous_diff:
+        text += "\nThe attempted patch that failed:\n" + untrusted_block(
+            "previous.diff", previous_diff[:MAX_FEEDBACK_DIFF]
+        )
+    return text
+
+
 def _added_lines(diff: str) -> str:
     return "\n".join(
         line[1:]
@@ -122,6 +140,8 @@ def remediate(
     max_steps: int = 10,
     plan: TestPlan | None = None,
     also: tuple[Finding, ...] = (),  # Task 046: same root cause; locations only, never RED's tests
+    feedback: tuple[str, ...] = (),  # Task 063: why the previous attempt failed
+    previous_diff: str = "",  # that attempt's patch, so BLUE does not repeat it
 ) -> BlueRun:
     if finding.status is not FindingStatus.CONFIRMED:
         raise ValueError("BLUE only remediates CONFIRMED (E2) findings")
@@ -156,7 +176,10 @@ def remediate(
                 f"Finding {finding.finding_id}: {finding.category} at {location}. "
                 f"{CWE_DESCRIPTIONS.get(finding.category, '')}\n"
                 + untrusted_block("scanner.message", finding.title)
-                + _also_block(also),
+                + _also_block(also)
+                + _feedback_block(feedback, previous_diff)
+                + "\n"
+                + untrusted_block("repo:files", repo_tools.summary(ws)),
             )
         ]
         finish_args: dict[str, Any] = {}
@@ -195,6 +218,13 @@ def remediate(
                     continue
                 text = path.read_bytes()[:MAX_READ_BYTES].decode(errors="replace")
                 messages.append(Message("tool", untrusted_block(f"repo:{rel}", text)))
+            elif call.name in repo_tools.TOOLS:
+                source_name, found = repo_tools.call(ws, call.name, call.args)
+                if found is None:
+                    run.rejected_tool_calls.append(f"{call.name}: {repo_tools.REJECTED}")
+                    messages.append(Message("tool", f"rejected: {repo_tools.REJECTED}"))
+                    continue
+                messages.append(Message("tool", untrusted_block(source_name, found)))
             elif call.name == "write_file":
                 rel = str(call.args.get("path", "")).replace("\\", "/")
                 content = str(call.args.get("content", ""))

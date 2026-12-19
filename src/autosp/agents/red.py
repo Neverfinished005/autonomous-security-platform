@@ -23,7 +23,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from autosp.agents import red_trace
+from autosp.agents import red_trace, repo_tools
 from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.models import Finding, FindingStatus
@@ -35,7 +35,7 @@ from autosp.unittest_output import UnitTestRun
 from autosp.usage import LlmUsage, SandboxUsage, UsageLog
 
 STAGE = "red"
-RED_TOOLS = ("read_file", "write_test", "run_tests", "finish")
+RED_TOOLS = ("read_file", "list_files", "search", "write_test", "run_tests", "finish")
 SCRATCH = "autosp_red"  # importable package name; unittest discovery needs one
 MAX_READ_BYTES = 20_000
 _TEST_NAME = re.compile(r"^test_[a-z0-9_]{1,40}\.py$")
@@ -47,8 +47,10 @@ SYSTEM_PROMPT = (
     "the app's routes or entry points is fine. Put the "
     "attack input in a module-level string constant named PAYLOAD. You cannot "
     "run code except through run_tests, which runs in an isolated sandbox with no "
-    "network. Tools: read_file(path), write_test(filename, content), run_tests(), "
-    "finish(hypothesis, prerequisites, expected_result, confidence). " + UNTRUSTED_NOTICE
+    "network. Tools: read_file(path), list_files(path), search(query, path), "
+    "write_test(filename, content), run_tests(), "
+    "finish(hypothesis, prerequisites, expected_result, confidence). Use list_files and "
+    "search to find the code you need instead of guessing paths. " + UNTRUSTED_NOTICE
 )
 # Task 053: still unittest.TestCase classes under pytest; the Gate 2 rules drive those (D-047).
 PYTEST_NOTE = (
@@ -246,7 +248,9 @@ def reproduce(
                 "user",
                 f"Finding {finding.finding_id}: class {finding.category}, location {target}, "
                 f"source {finding.source_tool}.\n"
-                + untrusted_block("scanner.message", finding.title),
+                + untrusted_block("scanner.message", finding.title)
+                + "\n"
+                + untrusted_block("repo:files", repo_tools.summary(ws)),
             )
         ]
         test_name: str | None = None
@@ -322,6 +326,15 @@ def reproduce(
                 text = path.read_bytes()[:MAX_READ_BYTES].decode(errors="replace")
                 run.tool_log.append("read_file: ok")
                 messages.append(Message("tool", untrusted_block(f"repo:{rel}", text)))
+            elif call.name in repo_tools.TOOLS:
+                source_name, found = repo_tools.call(ws, call.name, call.args)
+                if found is None:
+                    run.rejected_tool_calls.append(f"{call.name}: {repo_tools.REJECTED}")
+                    run.tool_log.append(f"{call.name}: rejected ({repo_tools.REJECTED})")
+                    messages.append(Message("tool", f"rejected: {repo_tools.REJECTED}"))
+                    continue
+                run.tool_log.append(f"{call.name}: ok")
+                messages.append(Message("tool", untrusted_block(source_name, found)))
             elif call.name == "write_test":
                 name = str(call.args.get("filename", ""))
                 if not _TEST_NAME.match(name):
