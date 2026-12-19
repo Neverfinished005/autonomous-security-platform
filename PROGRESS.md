@@ -11,6 +11,11 @@ Resume from: AGENTS.md, then this file.
   dependencies on, the regression run installs the patched lock's wheels. Changes are listed in
   the PR body and the evidence pack. tests/test_relock.py, testapps/uv_upgrade_app.
   Next: poetry, then pip-tools (one push each).
+- Task 062 (2026-12-19), branch `class-method-audit`, not pushed: Gate 3's diff audit now covers class
+  methods, nested functions and functions under if/try, not only module-level ones
+  (tests/test_audit_methods.py). Branch `local-language-packs` (also local) keeps an older,
+  overlapping build of tasks 053/054: language packs, RED/BLUE file search and BLUE retry feedback.
+  Port what is wanted from it; don't merge it (its D-047/D-048 clash with main's).
 - 2026-12-13: **P5 ON HOLD until a paid model key** (founder). Task 058 free tier: 5 valid runs
   (a1, a2n, b1n, b2n, e1n), all E0. RED on Gemma ends at its step limit without `finish`, and 38-76%
   of calls hit 503 overload first; free runs can't give a P5 signal. Interrupted runs (b1, e1, a2,
