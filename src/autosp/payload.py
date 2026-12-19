@@ -27,3 +27,20 @@ def payload_unused(source: str) -> bool:
         for n in ast.walk(tree)
     )
     return assigned and not read
+
+
+def payload_value(source: str) -> str | None:
+    """The test's attack input, so it can be kept out of what BLUE is told (Task 063)."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "PAYLOAD" for t in node.targets)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            return node.value.value
+    return None

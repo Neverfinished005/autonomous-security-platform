@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from autosp import grouping
+from autosp import grouping, retry_feedback
 from autosp.agents.advisor import advise
 from autosp.agents.blue import BluePatch, remediate
 from autosp.agents.model_client import (
@@ -88,7 +88,7 @@ from autosp.verifier import VerificationResult, verify
 from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
 
-PROMPT_VERSIONS = {"red": "red-v2", "blue": "blue-v1", "advisor": "advisor-v1"}
+PROMPT_VERSIONS = {"red": "red-v3", "blue": "blue-v2", "advisor": "advisor-v1"}
 BREAKER_LIMIT = 3  # Task 048: findings failing on the provider in a row before calls stop
 CLOSED_EVENTS = {State.ESCALATED: Event.ESCALATED, State.CLOSED_INCONCLUSIVE: Event.INCONCLUSIVE}
 
@@ -988,6 +988,24 @@ class _GroupAttempt:
     escalate: bool = False  # a policy violation goes to a human, never to a re-run
 
 
+def _read_artifact(artifact_dir: Path, ref: str) -> str:
+    """RED's stored test, by its `artifact:sha256:<digest>` ref; empty if it cannot be read."""
+    try:
+        return (artifact_dir / ref.rsplit(":", 1)[-1]).read_text("utf-8")
+    except OSError:
+        return ""
+
+
+def _group_secrets(alive: list[FindingRun], cfg: PipelineConfig) -> tuple[str, ...]:
+    """Every member's attack input: the group shares one BLUE, which must see none of them."""
+    found: list[str] = []
+    for run in alive:
+        refs = run.red.report.evidence_refs if run.red else []
+        source = _read_artifact(cfg.artifact_dir, refs[0]) if refs else ""
+        found += retry_feedback.secrets_for(run.finding.category, source)
+    return tuple(dict.fromkeys(found))
+
+
 def _group_attempt(
     alive: list[FindingRun],
     group_id: str,
@@ -1003,6 +1021,9 @@ def _group_attempt(
     pseudo = FindingRun(finding=leader.finding, job=job, usage=shared)
     baseline: Baseline | None = None
     reason = "BLUE produced no patch for the group"
+    secrets = _group_secrets(alive, cfg)
+    feedback: tuple[str, ...] = ()
+    previous_diff = ""
     while job.state is State.REMEDIATION:
         if over := _over_budget(cfg, pseudo, started):
             return _GroupAttempt(reason=over)
@@ -1016,6 +1037,8 @@ def _group_attempt(
                 runner=deps.runner,
                 plan=cfg.tests,
                 also=tuple(r.finding for r in alive[1:]),
+                feedback=feedback,
+                previous_diff=previous_diff,
             )
         except BudgetStop as exc:
             return _GroupAttempt(reason=str(exc))
@@ -1041,6 +1064,8 @@ def _group_attempt(
         if current_state(job) is State.RETEST:
             return _GroupAttempt(blue.patch, regression)
         reason = "group patch failed regression: " + "; ".join(regression.reasons)
+        feedback = retry_feedback.from_regression(regression, secrets)
+        previous_diff = blue.patch.diff
     return _GroupAttempt(reason=reason)
 
 
@@ -1197,6 +1222,12 @@ def _fix(
     """BLUE -> regression -> Tri-Gate, with retries, for one finding."""
     finding, job = run.finding, run.job
     baseline: Baseline | None = None
+    # Task 063: a retry is told why the last attempt failed (reasons only, never RED's input).
+    secrets = retry_feedback.secrets_for(
+        finding.category, _read_artifact(cfg.artifact_dir, red_test_ref)
+    )
+    feedback: tuple[str, ...] = ()
+    previous_diff = ""
     while job.state is State.REMEDIATION:
         if reason := _over_budget(cfg, run, started):
             transition(job, State.ESCALATED)
@@ -1211,12 +1242,20 @@ def _fix(
                 usage=run.usage,
                 runner=deps.runner,
                 plan=cfg.tests,
+                feedback=feedback,
+                previous_diff=previous_diff,
             )
         except BudgetStop as exc:
             transition(job, State.ESCALATED)
             run.notes.append(str(exc))
             break
-        _persist(cfg, deps, run, "blue.completed", {"escalation": blue.escalation_reason})
+        told = {"attempt": job.remediation_attempts, "with_feedback": bool(feedback)}
+        detail = {"escalation": blue.escalation_reason, **told}
+        _persist(cfg, deps, run, "blue.completed", detail)
+        if feedback:
+            run.notes.append(
+                f"BLUE attempt {job.remediation_attempts} was told why the last one failed"
+            )
         if blue.patch is None:
             if job.state is State.REMEDIATION:
                 transition(job, State.ESCALATED)
@@ -1241,6 +1280,8 @@ def _fix(
         _persist(cfg, deps, run, "regression.completed", {"outcome": regression.outcome.value})
         if current_state(job) is not State.RETEST:
             run.notes.append("Regression: " + "; ".join(regression.reasons))
+            feedback = retry_feedback.from_regression(regression, secrets)
+            previous_diff = blue.patch.diff
             continue
         run.verification = verify(
             finding,
@@ -1257,6 +1298,9 @@ def _fix(
         _persist(
             cfg, deps, run, "verification.completed", {"outcome": run.verification.outcome.value}
         )
+        if current_state(job) is State.REMEDIATION:  # not fixed: try again, with the reasons
+            feedback = retry_feedback.from_verification(run.verification, secrets)
+            previous_diff = blue.patch.diff
 
     return _finish(cfg, deps, run)
 

@@ -402,3 +402,43 @@ def test_cost_budget_stops_blue_mid_run(
     assert any("cost budget exceeded: the next blue call" in n for n in run.notes)
     spent = pipeline._ledger(cfg, run).summary(run.finding.finding_id).total_usd
     assert spent <= cap
+
+
+@pytest.mark.usefixtures("docker")
+def test_second_blue_attempt_is_told_why_the_first_failed(
+    postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    """Task 063: a failed fix goes back to BLUE with the reasons, never RED's attack input."""
+    blue_clients: list[FakeModelClient] = []
+
+    def make(stage: str) -> ModelClient:
+        if stage == "red":
+            return FakeModelClient(script_for(REPRO_TEST, "string-built SQL in find_user"))
+        if not blue_clients:  # attempt 1: a comment only, the injection is still there
+            script = patch_script(content=(APP / "app" / "db.py").read_text() + "\n# reviewed\n")
+        else:
+            script = patch_script()  # attempt 2: the parameterized fix
+        blue_clients.append(FakeModelClient(script))
+        return blue_clients[-1]
+
+    with fake_github() as gh:
+        deps = PipelineDeps(
+            dsn=postgres_dsn,
+            model_factory=make,
+            github=GitHubClient(gh.base_url, gh.installation_token),
+        )
+        (run,) = run_pipeline(FIXTURE.read_bytes(), config(tenant, tmp_path), deps).runs
+
+    assert run.job.state is State.MERGE_REVIEW
+    assert run.verification is not None
+    assert run.verification.outcome is VerificationOutcome.VERIFIED_FIXED
+    assert len(blue_clients) == 2
+    first = blue_clients[0].requests[0].messages[0].content
+    second = blue_clients[1].requests[0].messages[0].content
+    assert "FAILED independent verification" not in first
+    assert "FAILED independent verification" in second
+    assert "Gate 1: the reproduction test still fails" in second
+    assert "patched: ran=1 failures=1 errors=0" in second  # Gate 1: the exploit test still fails
+    assert "previous.diff" in second  # and BLUE sees what it tried
+    assert "OR '1'='1" not in second  # RED's attack input never reaches BLUE
+    assert any("was told why the last one failed" in n for n in run.notes)
