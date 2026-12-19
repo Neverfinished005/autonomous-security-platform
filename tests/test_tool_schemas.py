@@ -43,7 +43,7 @@ def test_required_arguments_match_the_proposal() -> None:
 
 
 def test_filename_pattern_matches_red_code_side_check() -> None:
-    from autosp.agents.red import _TEST_NAME  # the real defense
+    from autosp.lang.python import PYTHON  # the real defense
 
     pattern = re.compile(TOOL_SCHEMAS["red"]["write_test"]["properties"]["filename"]["pattern"])
     for name in (
@@ -53,7 +53,7 @@ def test_filename_pattern_matches_red_code_side_check() -> None:
         "conftest.py",
         "test_" + "a" * 60 + ".py",
     ):
-        assert bool(pattern.match(name)) == bool(_TEST_NAME.match(name))
+        assert bool(pattern.match(name)) == bool(PYTHON.test_name.match(name))
 
 
 def test_unknown_tool_gets_closed_empty_schema() -> None:

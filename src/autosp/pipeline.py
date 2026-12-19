@@ -1002,7 +1002,7 @@ def _group_secrets(alive: list[FindingRun], cfg: PipelineConfig) -> tuple[str, .
     for run in alive:
         refs = run.red.report.evidence_refs if run.red else []
         source = _read_artifact(cfg.artifact_dir, refs[0]) if refs else ""
-        found += retry_feedback.secrets_for(run.finding.category, source)
+        found += retry_feedback.secrets_for(cfg.tests.pack, run.finding.category, source)
     return tuple(dict.fromkeys(found))
 
 
@@ -1224,7 +1224,7 @@ def _fix(
     baseline: Baseline | None = None
     # Task 063: a retry is told why the last attempt failed (reasons only, never RED's input).
     secrets = retry_feedback.secrets_for(
-        finding.category, _read_artifact(cfg.artifact_dir, red_test_ref)
+        cfg.tests.pack, finding.category, _read_artifact(cfg.artifact_dir, red_test_ref)
     )
     feedback: tuple[str, ...] = ()
     previous_diff = ""

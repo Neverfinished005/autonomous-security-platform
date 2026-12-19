@@ -17,7 +17,8 @@ from autosp.verifier.cmdi_oracle import (
     launch,
     problems,
 )
-from autosp.verifier.trigate import load_corpus, mutate_test
+from autosp.verifier.python_checks import mutate_test
+from autosp.verifier.trigate import load_corpus
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "testapps" / "cmdi_app"
