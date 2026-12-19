@@ -126,6 +126,8 @@ A verified result only lets the merge gate present the patch to a human.
   string literals; every variant must pass. No corpus or no literal -> N/A -> NEEDS_HUMAN_REVIEW.
 - Gate 3: Task 009 regression must PASS, and an `ast` diff audit rejects removed public functions,
   stubbed functions (unconditional/constant-only returns) and string-built SQL reaching execute().
+  It covers methods, nested functions and functions under if/try too (Task 062). Code directly in
+  a module or class body is not audited.
 - Precedence NOT_FIXED > REGRESSION > INCONCLUSIVE > NEEDS_HUMAN_REVIEW > VERIFIED_FIXED. Only
   VERIFIED_FIXED moves to MERGE_REVIEW; NOT_FIXED/REGRESSION retry (or escalate when the budget is
   spent); the rest escalate. Result stored as JSON in Finding.verification_record.

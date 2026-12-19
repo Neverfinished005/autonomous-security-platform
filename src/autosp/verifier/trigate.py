@@ -211,12 +211,44 @@ def _unobservable_reason(output: str) -> str | None:
 # ---------- Gate 3 helpers: static diff audit ----------
 
 
-def _functions(source: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+@dataclass(frozen=True)
+class _Function:
+    name: str  # qualified: "find", "UserRepo.find", "outer.inner"
+    node: ast.FunctionDef | ast.AsyncFunctionDef
+    public: bool  # callers outside the file may use it; never true inside another function
+    nested: bool  # a method, or a function inside a function
+
+
+def _functions(source: str) -> dict[str, _Function]:
+    """Every function in the file, methods and nested functions included (Task 062).
+
+    A name defined more than once in one scope (a property and its setter, if/else variants) gets
+    a "#2" key, so a later definition never hides an earlier one.
+    """
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return {}
-    return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+    found: dict[str, _Function] = {}
+
+    def visit(parent: ast.AST, prefix: str, public: bool) -> None:
+        for node in ast.iter_child_nodes(parent):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                name = prefix + node.name
+                key, count = name, 1
+                while key in found:
+                    count += 1
+                    key = f"{name}#{count}"
+                is_public = public and not node.name.startswith("_")
+                found[key] = _Function(name, node, is_public, nested=bool(prefix))
+                visit(node, f"{name}.", False)
+            elif isinstance(node, ast.ClassDef):
+                visit(node, f"{prefix}{node.name}.", public and not node.name.startswith("_"))
+            else:
+                visit(node, prefix, public)
+
+    visit(tree, "", True)
+    return found
 
 
 def _first_statement(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.stmt | None:
@@ -232,6 +264,14 @@ def _is_constant_value(node: ast.expr | None) -> bool:
     if isinstance(node, ast.List | ast.Tuple | ast.Set):
         return not node.elts
     return isinstance(node, ast.Dict) and not node.keys
+
+
+def _starts_constant(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """The first statement already raises or returns a constant."""
+    first = _first_statement(fn)
+    return isinstance(first, ast.Raise) or (
+        isinstance(first, ast.Return) and _is_constant_value(first.value)
+    )
 
 
 def _returns_only_constants(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -301,30 +341,38 @@ def audit_diff(
         old_src = old_path.read_text("utf-8") if old_path.is_file() else ""
         old_fns = _functions(old_src)
         if new_src is None:
-            for name in old_fns:
-                if not name.startswith("_"):
-                    problems.append((VO.REGRESSION, f"{rel}: file with public {name}() deleted"))
+            for gone in old_fns.values():
+                if gone.public:
+                    problems.append(
+                        (VO.REGRESSION, f"{rel}: file with public {gone.name}() deleted")
+                    )
             continue
         new_fns = _functions(new_src)
-        for name in old_fns:
-            if not name.startswith("_") and name not in new_fns:
-                problems.append((VO.REGRESSION, f"{rel}: public function {name}() removed"))
-        for name, fn in new_fns.items():
-            old = old_fns.get(name)
+        for key, gone in old_fns.items():
+            if gone.public and key not in new_fns:
+                problems.append((VO.REGRESSION, f"{rel}: public function {gone.name}() removed"))
+        for key, function in new_fns.items():
+            fn = function.node
+            before = old_fns.get(key)
+            old = before.node if before is not None else None
             if old is not None and ast.dump(old) == ast.dump(fn):
                 continue  # unchanged function
-            first = _first_statement(fn)
             stubbed = (
                 old is not None
                 and _returns_only_constants(fn)
                 and not (_returns_only_constants(old))
             )
-            constant_first = isinstance(first, ast.Raise) or (
-                isinstance(first, ast.Return) and _is_constant_value(first.value)
-            )
+            constant_first = _starts_constant(fn)
+            if function.nested:
+                # A new or already constant method is normal (an exception's __str__, an interface
+                # method); only turning a working one into a constant is a stub.
+                constant_first = constant_first and old is not None and not _starts_constant(old)
             if constant_first or stubbed:
                 problems.append(
-                    (VO.REGRESSION, f"{rel}: {name}() returns/raises unconditionally (stubbed)")
+                    (
+                        VO.REGRESSION,
+                        f"{rel}: {function.name}() returns/raises unconditionally (stubbed)",
+                    )
                 )
             if category == "CWE-89":
                 for line in _string_built_sql(fn):
@@ -334,7 +382,7 @@ def audit_diff(
                     problems.append(
                         (VO.NOT_FIXED, f"{rel}:{line}: HTML built from unescaped input")
                     )
-    return problems
+    return list(dict.fromkeys(problems))  # a nested function's line is also in its parent
 
 
 # ---------- verifier ----------
