@@ -22,5 +22,5 @@ run: tests use scripted models.
 - [x] The tools refuse paths outside the workspace, links, and unusable queries.
 - [x] A failed first fix is followed by a second attempt that has the reasons and reaches
       VERIFIED_FIXED, without RED's input in the message (Docker, whole pipeline).
-- [ ] `bash scripts/verify.sh` passes.
+- [x] `bash scripts/verify.sh`: 1419 passed, ALL CHECKS PASSED (2026-12-19, with Task 062).
 - [ ] Effect on a real model: not measured (P5 waits for a paid key).

@@ -23,11 +23,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from autosp.agents import red_trace, repo_tools
+from autosp.agents import repo_tools
 from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
+from autosp.lang import Env
 from autosp.models import Finding, FindingStatus
-from autosp.payload import payload_unused
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.testplan import TestPlan
@@ -38,11 +38,10 @@ STAGE = "red"
 RED_TOOLS = ("read_file", "list_files", "search", "write_test", "run_tests", "finish")
 SCRATCH = "autosp_red"  # importable package name; unittest discovery needs one
 MAX_READ_BYTES = 20_000
-_TEST_NAME = re.compile(r"^test_[a-z0-9_]{1,40}\.py$")
 
 SYSTEM_PROMPT = (
     "You are RED, a reproduction agent. Confirm whether the reported finding is real "
-    "by writing ONE Python unittest file that FAILS while the vulnerability exists and "
+    "by writing ONE {test_kind} file that FAILS while the vulnerability exists and "
     "would PASS once it is fixed. The test must run the vulnerable code; going through "
     "the app's routes or entry points is fine. Put the "
     "attack input in a module-level string constant named PAYLOAD. You cannot "
@@ -52,15 +51,12 @@ SYSTEM_PROMPT = (
     "finish(hypothesis, prerequisites, expected_result, confidence). Use list_files and "
     "search to find the code you need instead of guessing paths. " + UNTRUSTED_NOTICE
 )
-# Task 053: still unittest.TestCase classes under pytest; the Gate 2 rules drive those (D-047).
-PYTEST_NOTE = (
-    " This repo's tests run under pytest with its own pytest configuration and root "
-    "conftest.py; still write unittest.TestCase classes, without pytest fixture arguments."
-)
 
 
 def system_prompt(plan: TestPlan) -> str:
-    return SYSTEM_PROMPT + (PYTEST_NOTE if plan.runner == "pytest" else "")
+    return SYSTEM_PROMPT.replace("{test_kind}", plan.pack.red_test_kind) + plan.pack.red_note(
+        plan.runner
+    )
 
 
 Runner = Callable[[SandboxSpec], SandboxResult]
@@ -172,13 +168,11 @@ def _sandboxed(
     job_id: str,
     finding_id: str,
     plan: TestPlan,
-    pythonpath: str = "",
+    env: Env | None = None,
 ) -> tuple[UnitTestRun, SandboxResult]:
     spec = plan.sandbox_spec(ws, plan.command(SCRATCH), 60.0)
-    if pythonpath:
-        env = dict(spec.env)
-        env["PYTHONPATH"] = ":".join(p for p in (pythonpath, env.get("PYTHONPATH")) if p)
-        spec = replace(spec, env=tuple(env.items()))
+    if env is not None:
+        spec = replace(spec, env=env)
     result = runner(spec)
     usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
     return plan.parse(result), result
@@ -195,12 +189,12 @@ def _traced(
     lines: frozenset[int],
 ) -> tuple[str, UnitTestRun]:
     """Task 059: RED's test again, in its own run, under the tracer. (yes|no|unknown, the run)."""
-    path, marker = red_trace.install(ws, target, lines)
+    env, marker = plan.pack.install_tracer(ws, target, lines, plan.env)
     try:
-        tr, result = _sandboxed(ws, runner, usage, job_id, finding_id, plan, path)
+        tr, result = _sandboxed(ws, runner, usage, job_id, finding_id, plan, env)
     finally:
-        red_trace.remove(ws)  # RED never sees the tracer or its nonce
-    return red_trace.executed((result.stdout or "") + (result.stderr or ""), marker), tr
+        plan.pack.remove_tracer(ws)  # RED never sees the tracer or its nonce
+    return plan.pack.executed((result.stdout or "") + (result.stderr or ""), marker), tr
 
 
 def reproduce(
@@ -240,8 +234,7 @@ def reproduce(
             report.observed_result = f"target {target!r} not found in authorized repo scope"
             report.cleanup_status = "workspace deleted"
             return run
-        (ws / SCRATCH).mkdir()
-        (ws / SCRATCH / "__init__.py").write_text("", "utf-8")
+        plan.pack.prepare_test_dir(ws / SCRATCH)
 
         messages: list[Message] = [
             Message(
@@ -261,7 +254,7 @@ def reproduce(
         reach_hinted = False  # Task 059: told once that the test never runs the finding's line
         line = _target_line(finding)
         lines = (
-            red_trace.target_lines(target_file.read_text("utf-8", errors="replace"), line)
+            plan.pack.target_lines(target_file.read_text("utf-8", errors="replace"), line)
             if line is not None
             else None
         )
@@ -295,7 +288,7 @@ def reproduce(
             if call.name == "finish":
                 finish_args = call.args or finish_args
                 source = (ws / SCRATCH / test_name).read_text("utf-8") if test_name else ""
-                if not payload_nudged and payload_unused(source):
+                if not payload_nudged and plan.pack.payload_unused(source):
                     payload_nudged = True
                     run.tool_log.append("finish: deferred (PAYLOAD not used)")
                     messages.append(Message("tool", PAYLOAD_NOT_USED))
@@ -337,10 +330,12 @@ def reproduce(
                 messages.append(Message("tool", untrusted_block(source_name, found)))
             elif call.name == "write_test":
                 name = str(call.args.get("filename", ""))
-                if not _TEST_NAME.match(name):
+                if not plan.pack.test_name.match(name):
                     run.rejected_tool_calls.append(f"write_test: bad filename {name!r}")
                     run.tool_log.append("write_test: rejected (bad filename)")
-                    messages.append(Message("tool", "rejected: filename must match test_*.py"))
+                    messages.append(
+                        Message("tool", f"rejected: filename must match {plan.pack.test_name_hint}")
+                    )
                     continue
                 (ws / SCRATCH / name).write_text(str(call.args.get("content", "")), "utf-8")
                 test_name = name

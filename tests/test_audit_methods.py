@@ -8,7 +8,7 @@ import pytest
 from autosp.models import VerificationOutcome
 from autosp.usage import UsageLog
 from autosp.verifier import verify
-from autosp.verifier.trigate import audit_diff
+from autosp.verifier.python_checks import audit_diff
 from tests.test_red import sqli_finding
 from tests.test_testing import patch_with
 from tests.test_verifier import passing_regression, retest_job, store

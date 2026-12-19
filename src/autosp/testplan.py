@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from autosp.lang import LanguagePack, get_pack
 from autosp.sandbox import SandboxResult, SandboxSpec, readable_by_sandbox
 from autosp.sandbox.docker_runner import DEPS_TARGET, SERVICES, WORKSPACE_MIB, Mount
 from autosp.tenant_policy import DEFAULT_PATH as POLICY_PATH
@@ -133,6 +134,11 @@ class TestPlan:
     test_env: tuple[tuple[str, str], ...] = ()  # test-only values for the suite's environment
     services: tuple[str, ...] = ()  # D-051: ("postgres",) gives every test run its own database
     postgres_url_env: str = "DATABASE_URL"  # the variable that gets that database's URL
+    language: str = "python"  # Task 064: which language pack and verifier checks apply
+
+    @property
+    def pack(self) -> LanguagePack:
+        return get_pack(self.language)
 
     @property
     def env(self) -> tuple[tuple[str, str], ...]:
@@ -162,6 +168,7 @@ class TestPlan:
         return (Mount(Path(self.deps_dir), DEPS_TARGET),) if self.deps_dir else ()
 
     def __post_init__(self) -> None:
+        _ = self.pack  # an unknown language is refused here, never run as Python
         deps = self.dependencies
         mixed = len(deps) > 1 and ("auto" in deps or "off" in deps)
         if any(not d or "\0" in d for d in deps) or mixed or deps == ("off",):

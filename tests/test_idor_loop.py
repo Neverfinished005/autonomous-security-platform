@@ -13,7 +13,8 @@ from autosp.state_machine import Job, State
 from autosp.testing import RegressionOutcome, run_regression
 from autosp.usage import UsageLog
 from autosp.verifier import verify
-from autosp.verifier.trigate import load_corpus, mutate_test
+from autosp.verifier.python_checks import mutate_test
+from autosp.verifier.trigate import load_corpus
 from tests.test_testing import patch_with
 
 IDOR_APP = Path(__file__).resolve().parents[1] / "testapps" / "idor_app"

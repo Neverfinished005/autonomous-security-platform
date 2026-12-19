@@ -6,14 +6,14 @@ import pytest
 from autosp.agents import red_trace
 from autosp.agents.model_client import FakeModelClient, ToolCall
 from autosp.agents.red import (
-    PYTEST_NOTE,
     SCRATCH,
-    SYSTEM_PROMPT,
     EvidenceTier,
     Runner,
     reproduce,
+    system_prompt,
 )
 from autosp.ingest import parse_sarif
+from autosp.lang.python import PYTHON
 from autosp.models import Finding, FindingStatus
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.testplan import TestPlan
@@ -186,7 +186,7 @@ def test_pytest_assertion_failure_reaches_e2_and_prompt_names_pytest(tmp_path: P
     )  # fmt: skip
     assert run.report.evidence_tier is EvidenceTier.E2
     assert "pytest on Python 3.11" in (f.reproduction or "")
-    assert client.requests[0].system == SYSTEM_PROMPT + PYTEST_NOTE
+    assert client.requests[0].system == system_prompt(TestPlan()) + PYTHON.red_note("pytest")
 
 
 def test_scanner_text_only_inside_untrusted_block(tmp_path: Path) -> None:
@@ -196,7 +196,7 @@ def test_scanner_text_only_inside_untrusted_block(tmp_path: Path) -> None:
     _, _, client, _ = go(tmp_path, script_for(REPRO_TEST), runner, finding=f)
     first = client.requests[0]
     assert f.title not in first.system
-    assert SYSTEM_PROMPT == first.system
+    assert system_prompt(TestPlan()) == first.system
     user = first.messages[0].content
     before, _, after = user.partition("<untrusted_data")
     assert f.title not in before

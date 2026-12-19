@@ -14,8 +14,9 @@ from autosp.report import render_markdown
 from autosp.state_machine import Job, State
 from autosp.usage import UsageLog
 from autosp.verifier import verify
+from autosp.verifier.python_checks import mutate_test
 from autosp.verifier.sqli_oracle import MARK, ORACLE_VERSION, UNOBSERVABLE, build_oracle_test
-from autosp.verifier.trigate import GateResult, VerificationResult, load_corpus, mutate_test
+from autosp.verifier.trigate import GateResult, VerificationResult, load_corpus
 from tests.test_blue import PATCHED_DB
 from tests.test_red import APP, REPRO_TEST, sqli_finding
 from tests.test_testing import BROKEN_DB, patch_with

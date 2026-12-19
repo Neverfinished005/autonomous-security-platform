@@ -14,7 +14,8 @@ from autosp.testing import run_regression
 from autosp.triage import TriagePolicy, triage
 from autosp.usage import UsageLog
 from autosp.verifier import verify
-from autosp.verifier.trigate import audit_diff, load_corpus, mutate_test
+from autosp.verifier.python_checks import audit_diff, mutate_test
+from autosp.verifier.trigate import load_corpus
 from tests.test_testing import patch_with
 from tests.test_verifier import passing_regression
 

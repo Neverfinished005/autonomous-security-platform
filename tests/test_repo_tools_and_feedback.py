@@ -10,11 +10,13 @@ from autosp import pipeline, retry_feedback
 from autosp.agents import blue, red, repo_tools
 from autosp.agents.model_client import FakeModelClient, ToolCall
 from autosp.ingest import parse_sarif
+from autosp.lang.python import PYTHON
 from autosp.models import Finding, FindingStatus, VerificationOutcome
 from autosp.payload import payload_value
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.state_machine import Job, State
 from autosp.testing import Baseline, RegressionOutcome, RegressionReport
+from autosp.testplan import TestPlan
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import UsageLog
 from autosp.verifier import trigate
@@ -240,11 +242,11 @@ def test_regression_feedback() -> None:
 
 def test_secrets_are_the_red_payload_and_the_corpus() -> None:
     red_source = f'PAYLOAD = "{PAYLOAD}"\nrun(PAYLOAD)\n'
-    secrets = retry_feedback.secrets_for("CWE-89", red_source)
+    secrets = retry_feedback.secrets_for(PYTHON, "CWE-89", red_source)
     assert PAYLOAD in secrets
     corpus, _ = trigate.load_corpus("CWE-89")
     assert corpus and all(p in secrets for p in corpus if len(p) >= retry_feedback.MIN_SECRET)
-    assert retry_feedback.secrets_for("CWE-89", "") != ()  # corpus alone still filters
+    assert retry_feedback.secrets_for(PYTHON, "CWE-89", "") != ()  # corpus alone still filters
 
 
 def test_blue_is_told_why_the_last_attempt_failed() -> None:
@@ -287,6 +289,6 @@ def test_group_feedback_hides_every_members_payload(tmp_path: Path) -> None:
                 red=SimpleNamespace(report=report), finding=SimpleNamespace(category="CWE-89")
             )
         )
-    cfg = SimpleNamespace(artifact_dir=tmp_path)
+    cfg = SimpleNamespace(artifact_dir=tmp_path, tests=TestPlan())
     secrets = pipeline._group_secrets(runs, cfg)  # type: ignore[arg-type]
     assert {"first-attack", "second-attack"} <= set(secrets)

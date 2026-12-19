@@ -11,7 +11,8 @@ from autosp.testing import Baseline, RegressionOutcome, RegressionReport, run_re
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import UsageLog
 from autosp.verifier import verify
-from autosp.verifier.trigate import audit_diff, load_corpus, mutate_test
+from autosp.verifier.python_checks import audit_diff, mutate_test
+from autosp.verifier.trigate import load_corpus
 from tests.test_blue import PATCHED_DB
 from tests.test_red import APP, REPRO_TEST, sqli_finding
 from tests.test_testing import BROKEN_DB, patch_with

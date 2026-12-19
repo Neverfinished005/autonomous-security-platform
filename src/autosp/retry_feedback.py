@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from autosp.lang import LanguagePack
 from autosp.models import VerificationOutcome
-from autosp.payload import payload_value
 from autosp.testing import RegressionOutcome, RegressionReport
 from autosp.verifier.trigate import VerificationResult, load_corpus
 
@@ -58,9 +58,9 @@ _GATE_HINTS = {
 }
 
 
-def secrets_for(category: str, red_source: str) -> tuple[str, ...]:
+def secrets_for(pack: LanguagePack, category: str, red_source: str) -> tuple[str, ...]:
     """Strings that must never reach BLUE: RED's attack input and the class's corpus payloads."""
-    found = [payload_value(red_source) or "", *load_corpus(category)[0]]
+    found = [pack.payload_value(red_source) or "", *load_corpus(category)[0]]
     return tuple(dict.fromkeys(s for s in found if len(s) >= MIN_SECRET))
 
 
