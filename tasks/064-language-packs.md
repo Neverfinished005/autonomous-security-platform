@@ -1,6 +1,6 @@
 # Task 064: language packs, with Python as the only one
 
-Status: BUILT 2026-12-19 on branch `language-packs`, local only, not pushed. Item 7 of the ordered
+Status: BUILT 2026-12-19 on branch `language-packs`, not merged. Item 7 of the ordered
 sequence. The plan had it waiting for P5 and for a partner (PROGRESS.md, docs/ROADMAP.md); it was built
 now at the user's request, to make a second language possible. No migration, no new dependency.
 
@@ -24,4 +24,4 @@ now at the user's request, to make a second language possible. No migration, no 
 ## Acceptance criteria
 - [x] Every existing test passes; only moved names changed in the tests.
 - [x] No Python-specific text left in red.py, trigate.py or retry_feedback.py (tested).
-- [ ] `bash scripts/verify.sh` passes.
+- [x] `bash scripts/verify.sh`: 1429 passed, ALL CHECKS PASSED (2026-12-19).

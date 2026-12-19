@@ -11,12 +11,12 @@ Resume from: AGENTS.md, then this file.
   dependencies on, the regression run installs the patched lock's wheels. Changes are listed in
   the PR body and the evidence pack. tests/test_relock.py, testapps/uv_upgrade_app.
   Next: poetry, then pip-tools (one push each).
-- Task 064 (2026-12-19), branch `language-packs` (holds 062 and 063 too), not pushed: language packs;
+- Task 064 (2026-12-19), branch `language-packs` (holds 062 and 063 too), not merged: language packs;
   Python is the only one. tasks/064 lists what is still Python-only.
-- Task 063 (2026-12-19), branch `red-blue-search-and-feedback`, not pushed: RED and BLUE can list and
+- Task 063 (2026-12-19), branch `language-packs`: RED and BLUE can list and
   search files, and a BLUE retry is told why the last attempt failed. Not yet measured on a real model.
   verify.sh with 062: 1419 passed.
-- Task 062 (2026-12-19), branch `class-method-audit`, not pushed: Gate 3's diff audit now covers class
+- Task 062 (2026-12-19), branch `language-packs`: Gate 3's diff audit now covers class
   methods, nested functions and functions under if/try, not only module-level ones
   (tests/test_audit_methods.py). Branch `local-language-packs` (also local) is an older, overlapping
   build; what was wanted is ported in 063 and 064. Don't merge it (its D-047/D-048 clash with main's).
