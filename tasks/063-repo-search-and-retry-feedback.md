@@ -1,6 +1,6 @@
 # Task 063: RED and BLUE can search the repo; a BLUE retry is told why it failed
 
-Status: BUILT 2026-12-19 on branch `red-blue-search-and-feedback`, local only, not pushed. Ported from
+Status: BUILT 2026-12-19 on branch `language-packs`, not merged. Ported from
 the branch `local-language-packs` onto the current code. No migration, no new dependency. No live model
 run: tests use scripted models.
 

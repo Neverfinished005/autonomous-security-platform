@@ -1,6 +1,6 @@
 # Task 062: Gate 3 audits class methods and nested functions
 
-Status: BUILT 2026-12-19 on branch `class-method-audit`, local only, not pushed. No migration, no new
+Status: BUILT 2026-12-19 on branch `language-packs`, not merged. No migration, no new
 dependency, no model call.
 
 ## Goal
@@ -25,7 +25,7 @@ public one got no audit problem. Django and FastAPI code is often written as met
 - [x] Existing audit tests pass unchanged.
 - [x] `bash scripts/verify.sh` with Docker running (2026-12-19): 1402 passed, 1 failed. The failure was a
       PyPI read timeout in test_real_postgres_suite_ready_with_the_service on a slow connection; that
-      test passed when run again on its own. No single all-green run yet on this commit.
+      test passed when run again on its own. All green later, with Task 063: 1419 passed.
 
 ## Known limits
 - Code directly in a module or class body is still not audited.
