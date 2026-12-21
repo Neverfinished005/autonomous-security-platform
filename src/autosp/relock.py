@@ -19,39 +19,52 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from autosp.deps import PYPI, _inside
-from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused, norm_name
+from autosp.deps import POETRY, POETRY_ENV, PYPI, _inside
+from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused, norm_name, version_key
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import run_relock
-from autosp.testplan import DEFAULT_PYTHON, UV_BUILD_DIR, image_present, uv_image
+from autosp.testplan import DEFAULT_PYTHON, ROOT, image_present, tool_image
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 Packages = dict[str, list[dict[str, Any]]]
 
-LOCKS = frozenset({"uv.lock"})
 FILE_HOST = "https://files.pythonhosted.org/"  # where PyPI serves every file it lists
 RELOCK_TIMEOUT_S = 300.0
 # D-052: fixed in code. --no-build: uv refuses any package it would have to build from source.
 UV_LOCK = ("uv", "lock", "--no-config", "--no-build", "--default-index", PYPI)
 UV_ENV = (("UV_CACHE_DIR", "/tmp/uv"), ("HOME", "/tmp"), ("UV_PYTHON_DOWNLOADS", "never"))
-# pip's own packaging, run in the tool's image with no network: the tools' own range semantics.
+# poetry has no no-build option: POETRY is autosp's entry point that switches builds off
+# (docker/poetry/autosp_poetry.py), and every package must publish a wheel (_poetry_lock).
+POETRY_UPDATE = (*POETRY, "update", "--lock", "--no-interaction", "--no-ansi", "--no-plugins")
+# The tools' own range semantics, run in the tool's image with no network. Ranges are passed as
+# "pep440:", "poetry:" or "pep508:" plus the text (all prefixes 7 characters).
 _IN_RANGE = (
     "import json, sys\n"
-    "from pip._vendor.packaging.specifiers import SpecifierSet\n"
-    "print(json.dumps([SpecifierSet(s).contains(sys.argv[1]) for s in sys.argv[2:]]))"
+    "def allows(kind, text, v):\n"
+    "    if kind == 'pep440:':\n"
+    "        from pip._vendor.packaging.specifiers import SpecifierSet\n"
+    "        return SpecifierSet(text).contains(v)\n"
+    "    from poetry.core.constraints.version import Version, parse_constraint\n"
+    "    from poetry.core.packages.dependency import Dependency\n"
+    "    c = Dependency.create_from_pep_508(text).constraint if kind == 'pep508:' else "
+    "parse_constraint(text)\n"
+    "    return c.allows(Version.parse(v))\n"
+    "print(json.dumps([allows(s[:7], s[7:], sys.argv[1]) for s in sys.argv[2:]]))"
 )
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
+_REQ_NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
 @dataclass(frozen=True)
 class Relock:
     text: str  # the new lock, checked
     record: dict[str, Any]  # tool, image, command, both locks' sha256 and every change (D-052)
+    version: str  # what the new lock pins for the package (poetry: at least the target)
 
 
 def is_lock(manifest: str) -> bool:
-    return PurePosixPath(manifest).name in LOCKS
+    return PurePosixPath(manifest).name in ("uv.lock", "poetry.lock")
 
 
 def locked_version(text: str, package: str) -> str | None:
@@ -70,15 +83,17 @@ def locked_version(text: str, package: str) -> str | None:
 
 
 def relock(repo: Path, manifest: str, package: str, current: str, target: str, **kw: Any) -> Relock:
-    return relock_uv(repo, manifest, package, current, target, **kw)
+    poetry = PurePosixPath(manifest).name == "poetry.lock"
+    return (relock_poetry if poetry else relock_uv)(repo, manifest, package, current, target, **kw)
 
 
-def require_tool_image(python: str) -> None:
+def require_tool_image(python: str, manifest: str = "uv.lock") -> None:
     """Refuse, in words, before any run: the lock tool's image for `python` is not built."""
-    image = uv_image(python)
+    tool = "poetry" if PurePosixPath(manifest).name == "poetry.lock" else "uv"
+    image = tool_image(tool, python)
     if not image_present(image):
         raise UpgradeRefused(
-            f"the uv image for Python {python} ({image}) is not built; run: "
+            f"the {tool} image for Python {python} ({image}) is not built; run: "
             f"bash scripts/setup-test-images.sh {python}"
         )
 
@@ -102,32 +117,27 @@ def relock_uv(
     old_text = _inside(repo, manifest).read_bytes().decode("utf-8")  # sha256 of the file as is
     old_top, old = _uv_lock(old_text, manifest)
     name = norm_name(package)
-    # shortcut: a package locked at two versions (a forked resolution) is refused; support it if
-    # real locks need it.
-    if [e.get("version") for e in old.get(name, [])] != [current]:
-        raise UpgradeRefused(
-            f"{manifest} locks {name} at {_versions(old.get(name)) or 'no version'} (one entry "
-            f"needed), the finding says {current}"
-        )
+    _locked_at(old, name, current, manifest)
     ranges: list[str] = []  # the project's own ranges for name, as uv recorded pyproject.toml
     for root in (e for entries in old.values() for e in entries if not _uv_from_pypi([e])):
         meta = root.get("metadata", {})
         for reqs in [meta.get("requires-dist", []), *meta.get("requires-dev", {}).values()]:
             ranges += [
-                r["specifier"] for r in reqs if norm_name(r["name"]) == name and "specifier" in r
+                f"pep440:{r['specifier']}"
+                for r in reqs
+                if norm_name(r["name"]) == name and "specifier" in r
             ]
-    image = uv_image(python)
-    check_range(ranges, name, target, image, runner, "pyproject.toml")
-    pyproject = str(PurePosixPath(manifest).parent / "pyproject.toml")
+    image = tool_image("uv", python)
+    check_range(ranges, name, target, image, runner)
     command = (*UV_LOCK, "--upgrade-package", f"{name}=={target}")
-    files = {"pyproject.toml": _inside(repo, pyproject).read_bytes(), "uv.lock": old_text.encode()}
+    files = {"pyproject.toml": _pyproject(repo, manifest), "uv.lock": old_text.encode()}
     new_text = resolve(image, command, files, "uv.lock", UV_ENV, relocker)
     new_top, new = _uv_lock(new_text, f"the new {manifest}")
     if new_top != old_top:
         raise UpgradeRefused(f"the new {manifest} changes lock settings; refused (D-052)")
     changes = compare(old, new, name, target, _uv_needs(new, name), _uv_from_pypi)
     return Relock(
-        new_text, record("uv", UV_BUILD_DIR, image, manifest, old_text, new_text, command, changes)
+        new_text, record("uv", image, manifest, old_text, new_text, command, changes), target
     )
 
 
@@ -179,13 +189,145 @@ def _uv_needs(packages: Packages, start: str) -> set[str]:
     return seen
 
 
+# ---------- poetry ----------
+
+
+def relock_poetry(
+    repo: Path,
+    manifest: str,
+    package: str,
+    current: str,
+    target: str,
+    *,
+    python: str = DEFAULT_PYTHON,
+    runner: Runner = sandbox_run,
+    relocker: Runner = run_relock,
+) -> Relock:
+    """poetry takes the newest version the project's ranges allow; accepted when it is at least
+    target (the caller checks it against every advisory). `python`: as for relock_uv; poetry
+    resolves with the image's own interpreter (no virtualenv), so it too needs the tests' one."""
+    old_text = _inside(repo, manifest).read_bytes().decode("utf-8")
+    old_meta, old = _poetry_lock(old_text, manifest)
+    name = norm_name(package)
+    _locked_at(old, name, current, manifest)
+    pyproject = _pyproject(repo, manifest)
+    image = tool_image("poetry", python)
+    check_range(_poetry_ranges(pyproject, name), name, target, image, runner)
+    command = (*POETRY_UPDATE, name)
+    files = {"pyproject.toml": pyproject, "poetry.lock": old_text.encode()}
+    new_text = resolve(image, command, files, "poetry.lock", POETRY_ENV, relocker)
+    new_meta, new = _poetry_lock(new_text, f"the new {manifest}")
+    if new_meta != old_meta:
+        raise UpgradeRefused(f"the new {manifest} changes lock settings; refused (D-052)")
+    got = _versions(new.get(name)) or "nothing"
+    if "," in got or got == "nothing" or version_key(got) < version_key(target):
+        raise NeedsHumanChoice(
+            f"poetry locked {name} at {got}, not at least {target}: the project's ranges or "
+            "another package hold it back, so a human chooses (D-052)"
+        )
+    changes = compare(old, new, name, got, _poetry_needs(new, name), lambda e: True)
+    return Relock(
+        new_text, record("poetry", image, manifest, old_text, new_text, command, changes), got
+    )
+
+
+def _poetry_lock(text: str, label: str) -> tuple[dict[str, Any], Packages]:
+    """(settings, packages by name). Refuses a package not from PyPI (poetry writes a `source`
+    only for other sources), an unhashed file, or a package without a wheel."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise UpgradeRefused(f"{label} can't be read: {exc}") from exc
+    packages: Packages = {}
+    bad = []
+    for pkg in data.get("package", []):
+        packages.setdefault(norm_name(pkg["name"]), []).append(pkg)
+        files = pkg.get("files", [])
+        if "source" in pkg:
+            bad.append(f"{pkg['name']} (not from PyPI: {json.dumps(pkg['source'])[:80]})")
+        elif not files or not all(_SHA256.fullmatch(str(f.get("hash"))) for f in files):
+            bad.append(f"{pkg['name']} (a file without a sha256 hash)")
+        elif not any(str(f.get("file")).endswith(".whl") for f in files):
+            bad.append(f"{pkg['name']} (no wheel: autosp's poetry path needs wheels, D-052)")
+    if bad:
+        raise UpgradeRefused(f"{label}: {', '.join(bad[:10])}; refused (D-052)")
+    return {k: v for k, v in data.items() if k != "package"}, packages
+
+
+def _poetry_needs(packages: Packages, start: str) -> set[str]:
+    """start and everything it lists as a dependency in this lock, followed transitively."""
+    # shortcut: optional dependencies count as needed (poetry.lock doesn't say which extras are
+    # requested); follow the referrers' extras if that lets an unrelated change through.
+    seen: set[str] = set()
+    todo = [start]
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            for pkg in packages.get(name, []):
+                todo += [norm_name(d) for d in pkg.get("dependencies", {})]
+    return seen
+
+
+def _poetry_ranges(pyproject: bytes, name: str) -> list[str]:
+    """The project's own ranges for name. Refuses other sources, git/path/url dependencies and
+    plugins before any network run: the resolver run may reach PyPI only."""
+    try:
+        data = tomllib.loads(pyproject.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise UpgradeRefused(f"pyproject.toml can't be read: {exc}") from exc
+    poetry = data.get("tool", {}).get("poetry", {})
+    if poetry.get("source") or poetry.get("requires-plugins"):
+        raise UpgradeRefused("pyproject.toml names package sources or plugins; refused (D-052)")
+    tables = [poetry.get("dependencies", {}), poetry.get("dev-dependencies", {})]
+    tables += [g.get("dependencies", {}) for g in poetry.get("group", {}).values()]
+    project = data.get("project", {})
+    pep508 = [*project.get("dependencies", [])]
+    pep508 += [r for reqs in project.get("optional-dependencies", {}).values() for r in reqs]
+    ranges = []
+    for key, value in ((k, v) for t in tables for k, v in t.items()):
+        for spec in value if isinstance(value, list) else [value]:
+            if isinstance(spec, dict) and {"git", "path", "url", "file", "source"} & spec.keys():
+                raise UpgradeRefused(f"pyproject.toml: {key} is not from PyPI; refused (D-052)")
+            version = spec if isinstance(spec, str) else spec.get("version")
+            if norm_name(key) == name and version:
+                ranges.append(f"poetry:{version}")
+    for req in pep508:
+        if "@" in req:
+            raise UpgradeRefused(f"pyproject.toml: {req[:60]!r} is not from PyPI; refused (D-052)")
+        m = _REQ_NAME.match(req)
+        if m and norm_name(m.group(1)) == name:
+            ranges.append(f"pep508:{req}")
+    return ranges
+
+
 # ---------- shared ----------
 
 
+def _locked_at(packages: Packages, name: str, current: str, manifest: str) -> None:
+    # shortcut: a package locked at two versions (a forked resolution) is refused; support it if
+    # real locks need it.
+    if [e.get("version") for e in packages.get(name, [])] != [current]:
+        raise UpgradeRefused(
+            f"{manifest} locks {name} at {_versions(packages.get(name)) or 'no version'} (one "
+            f"entry needed), the finding says {current}"
+        )
+
+
+def _pyproject(repo: Path, manifest: str) -> bytes:
+    return _inside(repo, str(PurePosixPath(manifest).parent / "pyproject.toml")).read_bytes()
+
+
 def check_range(
-    specs: list[str], name: str, target: str, image: str, runner: Runner, where: str
+    specs: list[str],
+    name: str,
+    target: str,
+    image: str,
+    runner: Runner,
+    where: str = "pyproject.toml",
 ) -> None:
-    """NEEDS_HUMAN_REVIEW when the project's own range for name excludes target (never widened)."""
+    """NEEDS_HUMAN_REVIEW when the project's own range for name excludes target (never widened).
+    specs are "pep440:", "poetry:" or "pep508:" plus the range (see _IN_RANGE)."""
     if not specs:
         return
     with job_workspace(prefix="autosp-range-") as ws:
@@ -203,7 +345,7 @@ def check_range(
         raise UpgradeRefused(
             f"can't read the range for {name} in {where}: {result.stderr[-200:]!r}"
         )
-    outside = [s for s, ok in zip(specs, inside, strict=True) if ok is not True]
+    outside = [s[7:] for s, ok in zip(specs, inside, strict=True) if ok is not True]
     if outside:
         raise NeedsHumanChoice(
             f"{name} {target} is outside the range {' and '.join(outside)} in {where}; autosp "
@@ -274,7 +416,6 @@ def compare(
 
 def record(
     tool: str,
-    build_dir: Path,
     image: str,
     manifest: str,
     old_text: str,
@@ -282,7 +423,7 @@ def record(
     command: tuple[str, ...],
     changes: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    pins = (build_dir / "requirements.txt").read_text("utf-8")
+    pins = (ROOT / "docker" / tool / "requirements.txt").read_text("utf-8")
     version = re.search(rf"(?m)^{tool}==(\S+)", pins)
     return {
         "tool": f"{tool} {version.group(1) if version else '?'}",

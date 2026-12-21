@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 import sys
 import uuid
 from dataclasses import replace
@@ -28,11 +29,12 @@ from autosp.policy import is_dependency_file
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import run_fetch
-from autosp.testplan import TestPlan, TestSetupError, build_uv_image, plan_for
+from autosp.testplan import TestPlan, TestSetupError, build_tool_image, plan_for
 
 TESTAPPS = Path(__file__).resolve().parents[1] / "testapps"
 DEPS_APP = TESTAPPS / "deps_sqli_app"
 UV_APP = TESTAPPS / "deps_uv_app"
+POETRY_APP = TESTAPPS / "poetry_upgrade_app"
 H1, H2 = "a" * 64, "b" * 64
 
 # ---------- the parser ----------
@@ -93,7 +95,7 @@ def test_unhashed_pins_are_refused_by_line_with_the_fix() -> None:
 
 
 def test_auto_without_a_lock_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(DepsError, match="no uv.lock or requirements.txt"):
+    with pytest.raises(DepsError, match="none of uv.lock, requirements.txt, poetry.lock"):
         read_requirements(tmp_path, TestPlan(dependencies=("auto",)), sandbox_run)
 
 
@@ -126,10 +128,10 @@ def test_uv_export_takes_extras_and_groups_from_the_operator_only() -> None:
     assert cmd[-6:] == ("--extra", "test", "--group", "dev", "--group", "lint")
 
 
-def test_extras_and_groups_need_a_uv_lock(tmp_path: Path) -> None:
+def test_extras_and_groups_need_a_uv_or_poetry_lock(tmp_path: Path) -> None:
     (tmp_path / "requirements.txt").write_text(f"six==1.17.0 --hash=sha256:{H1}\n")
     plan = TestPlan(dependencies=("auto",), extras=("test",))
-    with pytest.raises(DepsError, match="uv.lock only"):
+    with pytest.raises(DepsError, match="apply to uv.lock and poetry.lock"):
         read_requirements(tmp_path, plan, sandbox_run)
 
 
@@ -379,7 +381,7 @@ def test_package_without_a_usable_wheel_is_refused_by_name(
 
 @pytest.mark.usefixtures("docker")
 def test_uv_lock_is_exported_offline_and_installed(tmp_path: Path) -> None:
-    build_uv_image()
+    build_tool_image("uv")
     reqs, sources = read_requirements(UV_APP, TestPlan(dependencies=("auto",)), sandbox_run)
     assert [r.name for r in reqs] == ["six"]  # Task 057: no group unless the operator names it
     dev = TestPlan(dependencies=("auto",), groups=("dev",))
@@ -391,6 +393,21 @@ def test_uv_lock_is_exported_offline_and_installed(tmp_path: Path) -> None:
     with prepared(UV_APP, plan, cache=WheelCache(tmp_path)) as (ready, record):
         assert ready.deps_dir is not None and record is not None
         assert (Path(ready.deps_dir) / "six.py").is_file()
+
+
+@pytest.mark.usefixtures("docker")
+def test_poetry_lock_is_exported_offline(tmp_path: Path) -> None:
+    """Task 061: poetry.lock is read through `poetry export` in the poetry image, network none."""
+    build_tool_image("poetry")
+    reqs, sources = read_requirements(POETRY_APP, TestPlan(dependencies=("auto",)), sandbox_run)
+    assert [(r.name, r.version) for r in reqs] == [("setuptools", "65.5.0")]
+    assert reqs[0].hashes and sources[0]["path"] == "poetry.lock"
+    shutil.copytree(POETRY_APP, tmp_path / "app")
+    lock = tmp_path / "app" / "poetry.lock"
+    source = 'source = { type = "legacy", url = "https://example.org/simple" }\n'
+    lock.write_text(lock.read_text("utf-8").replace("[[package]]\n", "[[package]]\n" + source))
+    with pytest.raises(DepsError, match="packages not from PyPI are not supported"):
+        read_requirements(tmp_path / "app", TestPlan(dependencies=("auto",)), sandbox_run)
 
 
 def test_cache_put_tolerates_a_concurrent_writer(

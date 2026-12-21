@@ -139,6 +139,44 @@ no new autosp dependency. Item 7 (language-pack refactor) is untouched; it waits
   doesn't need, so it refuses the upgrade (the founder's "only those" read strictly); (b) a
   NAME locked at two versions (a forked resolution) is refused.
 
+**poetry (2026-12-21).** `relock_poetry` in `src/autosp/relock.py`, image `docker/poetry/`
+(poetry 2.5.3 and poetry-plugin-export 1.10.2, hash-pinned), wired for any manifest named
+`poetry.lock`.
+- Source builds: poetry has no switch for them. Its resolver builds an sdist to read its metadata
+  when PyPI gives none and the package has no wheel (`PackageInfo.get_pep517_metadata`; the
+  `installer.only-binary` setting covers installs only). autosp runs poetry only as
+  `python /opt/autosp/autosp_poetry.py`, which replaces poetry's isolated builder with one that
+  raises before anything is built, plus `--no-plugins`. And both locks must list a wheel for every
+  package, so poetry works only with packages that have wheels (the founder's fallback). A real
+  test proves the guard stops an sdist-only dependency (docopt) with nothing built.
+- Command, fixed in code: `poetry update NAME --lock --no-interaction --no-ansi --no-plugins`,
+  env `POETRY_VIRTUALENVS_CREATE=false`, keyring off, cache in /tmp. The workspace holds only
+  `pyproject.toml` and `poetry.lock`.
+- Before any network run: pyproject.toml may not name a `tool.poetry.source`, required plugins, or
+  a git/path/url/file/source dependency; the old lock must pass the new lock's checks and lock
+  NAME at the finding's version; Y must be inside every range pyproject.toml gives NAME
+  (`[tool.poetry.*dependencies]` read with poetry-core, `[project]` lists as PEP 508), else
+  NEEDS_HUMAN_REVIEW.
+- The new lock: no package with a `source` (poetry writes one for anything not from PyPI), every
+  file hashed `sha256:` and at least one wheel per package, `[metadata]` unchanged apart from the
+  content hash it must keep, NAME one entry at Y or later; changes only to NAME and what NAME
+  needs (its `dependencies`, optional ones included).
+- poetry.lock is now also readable for `dependencies = auto` (after uv.lock and
+  requirements.txt, so repos that had both keep their old behaviour) through `poetry export
+  --format requirements.txt` (hashes on by default) in the same image with network none. Extras
+  and groups from the plan pass through as `--extras` / `--with`.
+- Tests: tests/test_relock.py (fake resolver: fixed command and two files only, a `source`
+  package, an md5 hash, a package with no wheel, a changed content hash, NAME below the target,
+  pyproject sources/plugins/git refused before any run; real poetry: upgrade 65.5.0 to 70.0.0
+  installed and imported, `<66` sent to a human, the docopt guard), tests/test_deps.py (offline
+  export; a `source` package refused), tests/test_pipeline_sca.py (the end-to-end lock test now
+  runs for uv and poetry). testapps/poetry_upgrade_app.
+- Differs from the brief: (a) poetry can't pin `==Y`; it takes the newest version the range
+  allows, and that version is re-checked (advisories, major-jump policy) instead of Y; (b)
+  poetry resolves with its image's own interpreter, so like uv (section 9) it runs in the poetry
+  image for the tests' Python, and setup-test-images.sh builds one per version; (c) optional dependencies of NAME count as "needed"
+  (over-approximation, noted in code); (d) the guard patches poetry internals, so a poetry upgrade
+  must re-run the docopt test (the entry point refuses to start if a patched name is gone).
 ## 9. Fixed after testing on real repos (2026-12-21, branch fix/relock-python-and-baseline)
 Found by running uv.lock upgrades on two public MIT repositories, eiger and vibe-playground
 (D:\autosp-validation\pr-061\RESULTS.md). The testapp passed only because it allows Python

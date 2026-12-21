@@ -116,11 +116,20 @@ def plan_upgrade(
 
     if relock.is_lock(sca.manifest):
         tool_python = python or DEFAULT_PYTHON
-        relock.require_tool_image(tool_python)
+        relock.require_tool_image(tool_python, sca.manifest)
         new = relock.relock(
             repo, sca.manifest, sca.package, sca.current_version, target, python=tool_python
         )
-        return _plan(sca, target, jump, new.text, new.record)
+        if new.version != target:  # poetry takes the newest version its ranges allow
+            if still := [a.label for a in sca.advisories if is_affected(new.version, a)]:
+                raise NeedsHumanChoice(f"poetry chose {new.version}, affected by {still}")
+            jump = major_jump(sca.current_version, new.version)
+            if jump and major_jumps == "review":
+                raise NeedsHumanChoice(
+                    f"poetry chose {new.version}, a major version jump that needs review under "
+                    "this tenant's policy"
+                )
+        return _plan(sca, new.version, jump, new.text, new.record)
 
     hits = 0
     new_lines: list[str] = []
@@ -156,7 +165,11 @@ def _plan(
         diff="",
         root_cause_analysis=f"{sca.package}=={sca.current_version} is affected by "
         f"{', '.join(a.label for a in sca.advisories) or ', '.join(sca.advisory_ids)}; {target} "
-        "is the smallest listed fixed version that clears every one of them.",
+        + (
+            f"clears every one of them (lock rewritten by {lock['tool']})."
+            if lock
+            else "is the smallest listed fixed version that clears every one of them."
+        ),
         affected_files=[sca.manifest],
         test_additions=[],
         patched_files={sca.manifest: new_text},

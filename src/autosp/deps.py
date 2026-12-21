@@ -26,7 +26,7 @@ from typing import Any
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import DEPS_PREFIX, run_fetch
-from autosp.testplan import TestPlan, TestSetupError, uv_image
+from autosp.testplan import TestPlan, TestSetupError, tool_image
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 
@@ -56,6 +56,15 @@ UV_EXPORT = (
     "--no-emit-workspace", "--no-default-groups", "--format", "requirements-txt", "--no-header",
     "--no-annotate",
 )  # fmt: skip
+# Task 061 (D-052): poetry always runs through autosp's entry point, which switches source builds
+# off (docker/poetry/autosp_poetry.py). The export needs no network and runs with none.
+POETRY = ("python", "/opt/autosp/autosp_poetry.py")
+POETRY_ENV = (
+    ("HOME", "/tmp"), ("POETRY_CACHE_DIR", "/tmp/poetry"), ("POETRY_VIRTUALENVS_CREATE", "false"),
+    ("POETRY_KEYRING_ENABLED", "false"), ("POETRY_NO_INTERACTION", "1"),
+)  # fmt: skip
+POETRY_EXPORT = (*POETRY, "export", "--format", "requirements.txt", "--no-interaction", "--no-ansi")
+AUTO_LOCKS = ("uv.lock", "requirements.txt", "poetry.lock")  # `dependencies = auto`, in order
 MAX_REQUIREMENTS = 400
 MAX_WHEELS = 400
 MAX_BYTES = 1 << 30
@@ -223,21 +232,43 @@ def uv_export(repo: Path, runner: Runner, plan: TestPlan) -> str:
     """uv.lock to hashed requirements, in the uv image with no network; sees only the two files."""
     lock = _inside(repo, "uv.lock").read_text("utf-8")
     _uv_lock_registries(lock)
-    with job_workspace(prefix="autosp-uvx-") as ws:
+    env = (("UV_CACHE_DIR", "/tmp/uv"), ("HOME", "/tmp"))
+    return _export(repo, runner, "uv.lock", lock, tool_image("uv"), uv_export_command(plan), env)
+
+
+def poetry_export(repo: Path, runner: Runner, plan: TestPlan) -> str:
+    """poetry.lock to hashed requirements (Task 061), in the poetry image with no network; sees
+    only the two files. Groups and extras only as the operator names them (Task 057)."""
+    lock = _inside(repo, "poetry.lock").read_text("utf-8")
+    try:
+        other = [p.get("name") for p in tomllib.loads(lock).get("package", []) if "source" in p]
+    except tomllib.TOMLDecodeError as exc:
+        raise DepsError(f"poetry.lock can't be read: {exc}") from exc
+    if other:
+        raise DepsError(f"poetry.lock: packages not from PyPI are not supported: {other[:10]}")
+    picks = [("--extras", e) for e in plan.extras] + [("--with", g) for g in plan.groups]
+    command = POETRY_EXPORT + tuple(part for pick in picks for part in pick)
+    return _export(repo, runner, "poetry.lock", lock, tool_image("poetry"), command, POETRY_ENV)
+
+
+def _export(
+    repo: Path,
+    runner: Runner,
+    name: str,
+    lock: str,
+    image: str,
+    command: tuple[str, ...],
+    env: tuple[tuple[str, str], ...],
+) -> str:
+    with job_workspace(prefix="autosp-export-") as ws:
         shutil.copyfile(_inside(repo, "pyproject.toml"), ws / "pyproject.toml")
-        (ws / "uv.lock").write_text(lock, "utf-8")
+        (ws / name).write_text(lock, "utf-8")
         readable_by_sandbox(ws)
         result = runner(
-            SandboxSpec(
-                image=uv_image(),
-                command=uv_export_command(plan),
-                workspace=ws,
-                env=(("UV_CACHE_DIR", "/tmp/uv"), ("HOME", "/tmp")),
-                timeout_s=120.0,
-            )
+            SandboxSpec(image=image, command=command, workspace=ws, env=env, timeout_s=120.0)
         )
     if result.exit_code != 0:
-        raise DepsError(f"uv.lock: `uv export --frozen` failed: {(result.stderr or '')[-300:]}")
+        raise DepsError(f"{name}: `{' '.join(command[:3])}` failed: {result.stderr[-300:]}")
     return result.stdout
 
 
@@ -247,21 +278,21 @@ def read_requirements(repo: Path, plan: TestPlan, runner: Runner) -> tuple[
     """(requirements, sources with sha256) for the repo's `dependencies` setting."""
     files = list(plan.dependencies)
     if files == ["auto"]:
-        if (repo / "uv.lock").is_file():
-            files = ["uv.lock"]
-        elif (repo / "requirements.txt").is_file():
-            files = ["requirements.txt"]
-        else:
-            raise DepsError("dependencies = auto: the repo has no uv.lock or requirements.txt")
-    if (plan.extras or plan.groups) and not any(Path(f).name == "uv.lock" for f in files):
-        raise DepsError("dependency_extras and dependency_groups apply to uv.lock only")
+        found = [f for f in AUTO_LOCKS if (repo / f).is_file()]
+        if not found:
+            raise DepsError(f"dependencies = auto: the repo has none of {', '.join(AUTO_LOCKS)}")
+        files = found[:1]
+    exports = {"uv.lock": uv_export, "poetry.lock": poetry_export}
+    if (plan.extras or plan.groups) and not any(Path(f).name in exports for f in files):
+        raise DepsError("dependency_extras and dependency_groups apply to uv.lock and poetry.lock")
     reqs: list[Requirement] = []
     sources = []
     for rel in files:
         raw = _inside(repo, rel).read_bytes()
         sources.append({"path": rel, "sha256": hashlib.sha256(raw).hexdigest()})
-        if Path(rel).name == "uv.lock":
-            reqs += parse_requirements(uv_export(repo, runner, plan), f"{rel} (via uv export)")
+        if export := exports.get(Path(rel).name):
+            label = f"{rel} (via {Path(rel).stem} export)"
+            reqs += parse_requirements(export(repo, runner, plan), label)
         else:
             reqs += parse_requirements(raw.decode("utf-8", "replace"), rel)
     return reqs, sources

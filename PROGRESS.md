@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 061 poetry (2026-12-21, D-052): a poetry.lock finding is upgraded with `poetry update NAME
+  --lock --no-plugins` in the run_relock sandbox, run only through docker/poetry/autosp_poetry.py,
+  which replaces poetry's sdist builder with one that refuses (poetry has no no-build switch), and
+  every package in both locks must have a wheel. Same checks as uv (PyPI only, sha256, only NAME
+  and what it needs, metadata unchanged); poetry picks the newest version the range allows, which
+  is re-checked. poetry.lock is also a `dependencies = auto` lock (read via `poetry export`,
+  network none). testapps/poetry_upgrade_app.
 - Task 061 uv (2026-12-21, D-052 DECIDED with the founder's answers): an osv finding in a uv.lock
   is upgraded with `uv lock --no-build --upgrade-package NAME==Y` in a second networked sandbox run
   (`docker_runner.run_relock`) that holds only pyproject.toml and uv.lock. The new lock is checked

@@ -31,8 +31,11 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGES_PATH = ROOT / "config" / "python_images.toml"
 BUILD_DIR = ROOT / "docker" / "python-test"
 IMAGE_REPO = "autosp-python"  # local only: the sandbox runs autosp-* images with --pull never
-UV_BUILD_DIR = ROOT / "docker" / "uv"
-UV_IMAGE_REPO = "autosp-uv"
+# autosp's tool images (docker/<name>/, tagged autosp-<name>), each with the command that checks it.
+TOOLS = {
+    "uv": ("uv", "--version"),  # Task 054
+    "poetry": ("python", "/opt/autosp/autosp_poetry.py", "--version"),  # Task 061, D-052
+}
 RUNNERS = frozenset({"unittest", "pytest"})
 SETTING_RUNNERS = RUNNERS | {"auto"}
 DEFAULT_RUNNER = "unittest"
@@ -110,18 +113,22 @@ def load_images(path: Path = IMAGES_PATH) -> dict[str, PythonImage]:
 def image_tag(img: PythonImage, build_dir: Path = BUILD_DIR, repo: str = IMAGE_REPO) -> str:
     """Local tag of a built image; it changes whenever the base or the pinned packages change."""
     h = hashlib.sha256(img.base.encode())
-    for name in ("Dockerfile", "requirements.txt"):
-        h.update((build_dir / name).read_bytes().replace(b"\r\n", b"\n"))
+    for path in sorted(p for p in build_dir.iterdir() if p.is_file()):  # Dockerfile first
+        h.update(path.read_bytes().replace(b"\r\n", b"\n"))
     return f"{repo}:{img.minor}-{h.hexdigest()[:12]}"
 
 
-def uv_image(python: str = DEFAULT_PYTHON) -> str:
-    """Task 054: uv only, never runs tests. `uv export --frozen` needs no interpreter, so it uses
-    the default; `uv lock` (Task 061) needs one inside the project's requires-python, so the
-    re-lock uses the image for the Python the test plan chose."""
+def tool_image(name: str, python: str = DEFAULT_PYTHON) -> str:
+    """One of autosp's tool images (TOOLS); never runs tests. Exports need no interpreter and use
+    the default; a re-lock (Task 061) needs one inside the project's Python range, so it uses the
+    image for the Python the test plan chose."""
     if python not in load_images():
-        raise TestSetupError(f"no uv image for Python {python}: not in {IMAGES_PATH.name}")
-    return image_tag(load_images()[python], UV_BUILD_DIR, UV_IMAGE_REPO)
+        raise TestSetupError(f"no {name} image for Python {python}: not in {IMAGES_PATH.name}")
+    return image_tag(load_images()[python], ROOT / "docker" / name, f"autosp-{name}")
+
+
+def uv_image(python: str = DEFAULT_PYTHON) -> str:
+    return tool_image("uv", python)
 
 
 @dataclass(frozen=True)
@@ -423,21 +430,26 @@ def build_image(minor: str) -> str:
     return tag
 
 
-def build_uv_image(python: str = DEFAULT_PYTHON) -> str:
-    """Build (or reuse) the uv image for `python` (Task 054, 061). Network; no customer code."""
-    tag = uv_image(python)
+def build_tool_image(name: str, python: str = DEFAULT_PYTHON) -> str:
+    """Build (or reuse) a tool image (TOOLS) for `python` and check it runs (Task 054, 061).
+    Needs network; no customer code."""
+    tag = tool_image(name, python)
     img = load_images()[python]
     if not image_present(tag):
         subprocess.run(
             ["docker", "build", "-q", "-t", tag, "--build-arg", f"BASE={img.base}",
-             str(UV_BUILD_DIR)],
+             str(ROOT / "docker" / name)],
             check=True, capture_output=True,
         )  # fmt: skip
     subprocess.run(
-        ["docker", "run", "--rm", "--network", "none", tag, "uv", "--version"],
+        ["docker", "run", "--rm", "--network", "none", tag, *TOOLS[name]],
         capture_output=True, check=True,
     )  # fmt: skip
     return tag
+
+
+def build_uv_image(python: str = DEFAULT_PYTHON) -> str:
+    return build_tool_image("uv", python)
 
 
 def require_image(plan: TestPlan) -> None:

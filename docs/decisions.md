@@ -43,7 +43,18 @@ the new lock checked in code (amends D-048).
   - *Y is installed and tested:* with `dependencies` on, the regression run gets the patched lock's
     wheels (fetched and unpacked again from the patched tree under D-048's rules); the baseline
     keeps the original wheels. With dependencies off the regression run is as before.
-  - *Order:* uv, then poetry, then pip-tools, three pushes. Built: uv (2026-12-21).
+  - *Order:* uv, then poetry, then pip-tools, three pushes. Built: uv (2026-12-21); poetry
+    (2026-12-21).
+  - *Poetry (as built):* poetry has no switch that turns source builds off: when PyPI gives no
+    metadata for a package that has no wheel, its resolver builds the sdist to read it
+    (`PackageInfo.get_pep517_metadata`). autosp runs poetry only through its own entry point
+    (docker/poetry/autosp_poetry.py), which replaces poetry's builder with one that refuses, and
+    `--no-plugins`; the old and new poetry.lock must list a wheel for every package. So poetry
+    works only with packages that have wheels, as the founder allowed. `poetry update NAME --lock`
+    picks the newest version the range allows (it has no `==Y` form): a version below the fix is
+    NEEDS_HUMAN_REVIEW, one above it is re-checked against the advisories and the major-jump
+    policy. poetry.lock is also a D-048 lock format now (read through `poetry export`, network
+    none).
 - **D-051 A test run with a service gets its own internal network and database (DECIDED
   2026-12-15, founder; amends the Task 057 rule "a test run's copy has no network"; built in Task
   060 Part A).** Founder's answers:
