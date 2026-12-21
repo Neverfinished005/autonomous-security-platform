@@ -28,7 +28,7 @@ from autosp.db import (
 )
 from autosp.github.client import GitHubClient
 from autosp.models import Finding, FindingStatus, VerificationOutcome
-from autosp.report import gate2_rule_lines, rescan_lines, upgrade_warning
+from autosp.report import gate2_rule_lines, lock_lines, rescan_lines, upgrade_warning
 from autosp.state_machine import Job, State
 
 CHECK_NAME = "autosp verification"
@@ -59,12 +59,17 @@ def pr_body(
     passed = [g["gate"] for g in gates if g.get("status") == "pass"]
     not_applicable = [g["gate"] for g in gates if g.get("status") == "n/a"]
     if record.get("profile") == "dependency-upgrade":
+        upgrade = record.get("upgrade") or {}
         method = [
             "Dependency-upgrade verification (D-012a): the vulnerable version is no longer pinned "
             "(gate1) and the regression suite, which imports the package, passed (gate3).",
             "**The mutation check (gate2) does not apply to dependency upgrades and was not run.**",
-            "Regression ran offline against the installed environment; your CI on this pull "
+            f"Regression installed and ran {upgrade.get('package')} {upgrade.get('to')} from the "
+            "patched lock; your CI on this pull request still checks it on your own platforms."
+            if upgrade.get("installed")
+            else "Regression ran offline against the installed environment; your CI on this pull "
             "request is what tests the upgraded version itself.",
+            *lock_lines(upgrade),
         ]
     else:
         method = [

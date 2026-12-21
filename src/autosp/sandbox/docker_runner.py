@@ -33,7 +33,7 @@ INTERNAL_PREFIX = "autosp-int-"
 LOCAL_IMAGE_PREFIX = "autosp-"  # Task 053: test images built by scripts/setup-test-images.sh
 DEPS_PREFIX = "autosp-deps-"  # Task 054: per-run directories of unpacked wheels
 DEPS_TARGET = "/deps"
-FETCH_NETWORK = "bridge"  # D-048: only run_fetch uses it; a SandboxSpec can never ask for it
+FETCH_NETWORK = "bridge"  # D-048, D-052: only run_fetch / run_relock use it; never a SandboxSpec
 # D-051: services a test run may have, each on its own --internal network. Image pinned by digest.
 SERVICE_IMAGES = Path(__file__).resolve().parents[3] / "config" / "service_images.toml"
 SERVICES = frozenset({"postgres"})
@@ -261,9 +261,22 @@ def run_fetch(spec: SandboxSpec) -> SandboxResult:
 
     Every other control stays; only the network changes, and only here. Callers pass a spec with
     network `none`; the command and its pip flags are fixed by autosp.deps.fetch_command."""
+    return _run_networked(spec, "fetch")
+
+
+def run_relock(spec: SandboxSpec) -> SandboxResult:
+    """D-052: the lock tool's resolver run (autosp.relock), the second and last run with internet.
+
+    Same rule as run_fetch: every other control stays. The workspace holds only the lock inputs
+    autosp copied (pyproject.toml and the lock, or requirements.in and .txt), and the tool runs
+    with source builds off, so no package code runs here."""
+    return _run_networked(spec, "relock")
+
+
+def _run_networked(spec: SandboxSpec, kind: str) -> SandboxResult:
     if spec.network != NETWORK_NONE:
-        raise SandboxPolicyError("a fetch spec must not name a network")
-    name = f"autosp-fetch-{uuid.uuid4().hex[:12]}"
+        raise SandboxPolicyError(f"a {kind} spec must not name a network")
+    name = f"autosp-{kind}-{uuid.uuid4().hex[:12]}"
     args = build_run_args(spec, name)
     args[args.index("--network") + 1] = FETCH_NETWORK
     return _execute(args, spec, name)

@@ -38,6 +38,26 @@ def upgrade_warning(upgrade: dict[str, Any] | None) -> str | None:
     )
 
 
+def lock_lines(upgrade: dict[str, Any] | None) -> list[str]:
+    """D-052: how autosp rewrote the lock, every package it changed, what the tests installed."""
+    lock = (upgrade or {}).get("lock")
+    installed = (upgrade or {}).get("installed")
+    lines = []
+    if lock:
+        lines += [
+            f"- Lock `{lock['lock']}` rewritten by {lock['tool']}: `{' '.join(lock['command'])}` "
+            f"(sha256 {lock['old_sha256'][:16]}... -> {lock['new_sha256'][:16]}...); "
+            f"{len(lock['changes'])} package(s) changed:",
+            *(f"  - {c['package']}: {c['from'] or 'added'} -> {c['to']}" for c in lock["changes"]),
+        ]
+    if installed:
+        lines.append(
+            f"- The regression run installed {len(installed['wheels'])} hash-checked wheel(s) "
+            f"from the patched lock (Python {installed['python']} on {installed['platform']})."
+        )
+    return lines
+
+
 def gate2_rule_lines(rule: str | None) -> list[str]:
     """Which rule judged the mutation check, and a prominent note when it fell back (D-042)."""
     if not rule:

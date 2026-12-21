@@ -23,6 +23,7 @@ from autosp.db import (
     save_pull_request,
     tenant_session,
 )
+from autosp.evidence_html import render_html
 from autosp.evidence_pack import (
     BUDGET,
     HUMAN_REVIEW,
@@ -43,10 +44,22 @@ VO = VerificationOutcome
 PAYLOAD = "x' OR '1'='1"
 
 
-def verified_record(gate2_rule: str = "sqli-queryshape-v1") -> str:
+# Task 061 (D-052): a lock upgrade's record, as verify_dependency_upgrade writes it.
+UPGRADE = {
+    "package": "setuptools", "from": "65.5.0", "to": "70.0.0",
+    "lock": {"tool": "uv 0.11.8", "image": "autosp-uv:x", "lock": "uv.lock",
+             "command": ["uv", "lock", "--no-build"], "old_sha256": "a" * 64,
+             "new_sha256": "b" * 64,
+             "changes": [{"package": "setuptools", "from": "65.5.0", "to": "70.0.0"}]},
+    "installed": {"wheels": [{"file": "setuptools-70.0.0-py3-none-any.whl", "sha256": "c" * 64}],
+                  "python": "3.11", "platform": "manylinux_2_36_x86_64", "sources": []},
+}  # fmt: skip
+
+
+def verified_record(gate2_rule: str = "sqli-queryshape-v1", upgrade: Any = None) -> str:
     gates = [{"gate": g, "status": "pass"} for g in ("gate1", "gate2", "gate3")]
     return json.dumps({"outcome": "VERIFIED_FIXED", "gates": gates, "gate2_rule": gate2_rule,
-                       "rescan": {"status": "pass"}})  # fmt: skip
+                       "rescan": {"status": "pass"}, "upgrade": upgrade})  # fmt: skip
 
 
 # (finding suffix, class, final state, verification, audit entries, notes)
@@ -105,7 +118,9 @@ def seed(dsn: str, tenant: uuid.UUID, name: str = "pack") -> dict[str, str]:
                     if suffix == "fallback"
                     else "sqli-queryshape-v1"
                 )
-                f.verification_record = verified_record(rule)
+                f.verification_record = verified_record(
+                    rule, UPGRADE if suffix == "review" else None
+                )
             save_finding(conn, tenant, f)
             link_findings(conn, tenant, a, [f.finding_id])
             job_id = f"job-{a}-{f.finding_id}"
@@ -179,6 +194,18 @@ def test_every_job_appears_once_in_the_right_section(pack) -> None:  # type: ign
         ids["regress"]: REGRESSION, ids["review2"]: HUMAN_REVIEW, ids["budget"]: BUDGET,
         ids["rejected"]: REJECTED,
     }  # fmt: skip
+
+
+def test_lock_upgrades_list_every_change(pack) -> None:  # type: ignore[no-untyped-def]
+    _, ids, data, md = pack
+    assert "### Lock upgrades (D-052: every package the new lock changed)" in md
+    assert "`uv.lock` rewritten by uv 0.11.8: `uv lock --no-build`" in md
+    assert "  - setuptools: 65.5.0 -> 70.0.0" in md
+    assert "installed 1 hash-checked wheel(s) from the patched lock" in md
+    review = data["verified_awaiting_review"][0]
+    assert review["job_id"] == ids["review"] and review["upgrade"]["lock"]["changes"]
+    page = render_html(data)  # the HTML pack lists the same changes
+    assert "<h2>Lock upgrades</h2>" in page and "setuptools: 65.5.0 -&gt; 70.0.0" in page
 
 
 def test_counts_add_up_to_findings_ingested(pack) -> None:  # type: ignore[no-untyped-def]

@@ -19,11 +19,13 @@ from autosp.github.service import ServiceConfig, WebhookService
 from autosp.models import FindingStatus, VerificationOutcome
 from autosp.pipeline import PipelineConfig, PipelineDeps, run_pipeline_osv
 from autosp.state_machine import State
+from autosp.testplan import TestPlan, build_uv_image
 from tests.fake_github import fake_github
 from tests.osv_support import TEST_OSV
 
 ROOT = Path(__file__).resolve().parents[1]
 SCA_APP = ROOT / "testapps" / "sca_app"
+UV_APP = ROOT / "testapps" / "uv_upgrade_app"
 OSV = ROOT / "tests" / "fixtures" / "osv" / "osv_sca.json"
 SECRET = "whsec-sca"
 PRICES = PriceTable("t", {("fake", "fake-model"): ModelPrice(2.0, 10.0, 0.1)}, 0.04, 60.0)
@@ -222,3 +224,35 @@ def test_range_pinned_manifest_closes_inconclusive(
     assert any("not an exact" in n for n in run.notes)
     assert run.report_paths is not None
     assert "Upgrade refused" in run.report_paths[0].read_text("utf-8")
+
+
+def test_uv_lock_upgrade_installs_and_tests_the_new_version(
+    postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    """Task 061 (D-052): uv re-locks, the new lock is checked, and the regression run imports Y."""
+    build_uv_image()
+    osv = json.loads(OSV.read_text("utf-8"))
+    osv["results"][0]["source"]["path"] = "uv.lock"
+    with fake_github() as gh:
+        cfg = config(
+            tenant,
+            tmp_path,
+            repo=UV_APP,
+            authorized_paths=("uv.lock", "app/*"),
+            test_plan=TestPlan(dependencies=("auto",)),
+        )
+        deps = PipelineDeps(postgres_dsn, no_models, github=GitHubClient(gh.base_url, "tok"))
+        (run,) = run_pipeline_osv(json.dumps(osv).encode(), cfg, deps).runs
+        body = gh.body_of("POST", "/pulls")["body"]
+        tree = gh.body_of("POST", "/git/trees")["tree"]
+    assert run.verification is not None, run.notes
+    assert run.verification.outcome is VerificationOutcome.VERIFIED_FIXED, run.verification.gates
+    upgrade = run.verification.upgrade or {}
+    assert upgrade["lock"]["changes"] == [
+        {"package": "setuptools", "from": "65.5.0", "to": "70.0.0"}
+    ]
+    wheels = [w["file"] for w in upgrade["installed"]["wheels"]]
+    assert wheels == ["setuptools-70.0.0-py3-none-any.whl"]  # the regression run had Y
+    assert tree[0]["path"] == "uv.lock" and 'version = "70.0.0"' in tree[0]["content"]
+    assert "Regression installed and ran setuptools 70.0.0 from the patched lock" in body
+    assert "rewritten by uv 0.11.8" in body and "setuptools: 65.5.0 -> 70.0.0" in body

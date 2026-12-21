@@ -1,6 +1,7 @@
 # Task 061: lockfile upgrades for uv, poetry and pip-tools (item 6)
 
-Status: PROPOSED 2026-12-16, waiting for the founder. No code yet. Window: Phase P, item 6 of the
+Status: APPROVED 2026-12-21 with the founder's answers (section 7, D-052). uv BUILT 2026-12-21
+(section 8); poetry and pip-tools follow, one push each. Before: PROPOSED 2026-12-16. Window: Phase P, item 6 of the
 ordered sequence (docs/ROADMAP.md: "lockfile upgrades"). P5 is on hold until a paid key (Task 058),
 so this does not wait for P5. No model call (dependency upgrades never use one), no paid service,
 no new autosp dependency. Item 7 (language-pack refactor) is untouched; it waits for P5.
@@ -92,3 +93,48 @@ no new autosp dependency. Item 7 (language-pack refactor) is untouched; it waits
 - D-040 / D-048 amended with the founder's answers; PROGRESS.md updated.
 - Not in scope: Pipfile.lock, conda, requirements files with `-r`/`-c` includes, upgrades the
   advisory data can't place (no fixed version), and the language-pack refactor (item 7).
+
+## 7. Founder's answers (2026-12-21, recorded as D-052)
+1. **Resolver with network: approved, with conditions.** The run gets only pyproject.toml and the
+   lock (or requirements.in and .txt), never the source, tokens or other repo files. No package
+   code may run: source builds off in each tool (`uv lock --no-build`; pip-tools with
+   `--only-binary=:all:` passed through to pip). A tool that can't guarantee that (check poetry) may
+   only work with packages that have wheels; if it can't do even that, it is left out and reported.
+   The new lock is untrusted and checked in code: every package from PyPI only, every pin hashed,
+   only the expected packages changed; anything else is refused.
+2. **Transitive changes:** packages the new version needs may change (only those), and every change
+   is listed in the evidence pack. Any other package changing refuses the update.
+3. **Outside the pyproject range:** stop, NEEDS_HUMAN_REVIEW. Never widen the range automatically.
+4. **Hashed requirements without requirements.in:** hash every file PyPI lists for the new version
+   (not just the test platform), taken from PyPI's JSON API; the evidence pack says they were taken
+   from PyPI when the update ran.
+5. **Order:** three pushes, uv, then poetry, then pip-tools, each through verify.sh and push.sh.
+
+## 8. Built
+**uv (2026-12-21).** `src/autosp/relock.py` (`relock_uv`), `docker_runner.run_relock`, wired into
+`plan_upgrade` for any manifest named `uv.lock`.
+- Command, fixed in code: `uv lock --no-config --no-build --default-index https://pypi.org/simple
+  --upgrade-package NAME==Y` in the autosp-uv image (uv 0.11.8), env `UV_PYTHON_DOWNLOADS=never`.
+  The workspace holds `pyproject.toml` (next to the lock) and `uv.lock`, nothing else.
+- Before any network run: the old lock must pass the same checks as the new one, lock NAME at the
+  finding's version (one entry), and Y must be inside every range the project gives NAME. The
+  ranges are read from the root project's `requires-dist` / `requires-dev` that uv recorded in the
+  lock, and evaluated by pip's own `packaging` in the uv image with no network.
+- The new lock: every package `registry = https://pypi.org/simple`, every sdist and wheel on
+  `https://files.pythonhosted.org/` with a `sha256:` hash; NAME exactly at Y; changes only to NAME
+  and what NAME needs in the new lock (dependencies and requested extras, followed transitively);
+  lock settings (`requires-python`, `resolution-markers`, `options`, `manifest`) unchanged.
+- With `dependencies` on, `prepared()` runs on the patched tree before TESTING (a lock it can't
+  install closes the job INCONCLUSIVE, like any refused upgrade); the baseline uses the original
+  wheels. The record (`upgrade.lock`, `upgrade.installed`) reaches the PR body, the evidence pack
+  (markdown, JSON and HTML) and the `upgrade.planned` audit event.
+- Tests: tests/test_relock.py (fake resolver: only the two files, fixed command, refusals for
+  another index, an unhashed file, a file off PyPI, a lock-setting change, a package nothing
+  needs, a removal, the tool's own failure; real uv: the upgrade, an sdist-only dependency refused
+  with nothing built, Y outside the range sent to a human with no resolver run), the
+  run_fetch/run_relock policy test, tests/test_pipeline_sca.py (uv.lock upgrade end to end with
+  dependencies on: VERIFIED_FIXED, the regression run installed setuptools 70.0.0), and the
+  evidence pack test. testapps/uv_upgrade_app.
+- Differs from the brief: (a) a package the new lock drops counts as a change the new version
+  doesn't need, so it refuses the upgrade (the founder's "only those" read strictly); (b) a
+  NAME locked at two versions (a forked resolution) is refused.

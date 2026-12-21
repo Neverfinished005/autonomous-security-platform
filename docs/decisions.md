@@ -13,12 +13,37 @@ Since: D-046 (2026-12-02) dashboard access follows GitHub App installation acces
 customer dependencies through a hash-checked wheel cache, no proxy; D-049 (2026-12-11) free tier
 on the P5 clones once 2 repos are ready, "dev-model signal" only; D-050 (2026-12-12) E2 by
 traced execution of the finding's statement instead of an import check; D-051 (2026-12-15) a
-test run with a service gets its own --internal network and Postgres (amends "no network").
+test run with a service gets its own --internal network and Postgres (amends "no network");
+D-052 (2026-12-21) lock upgrades with the project's own tool in a second networked run, builds off,
+the new lock checked in code (amends D-048).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-052 Lock upgrades with the project's own tool (DECIDED 2026-12-21, founder; amends D-048's
+  "one networked step, which never sees the repo"; Task 061).** Founder's answers:
+  - *A second networked sandbox run, for the resolver only:* `docker_runner.run_relock`, built like
+    `run_fetch` (bridge network, every other control kept; a spec can never name a network). It
+    gets only `pyproject.toml` and the lock (or `requirements.in` and `.txt`), copied by autosp:
+    never the source, tokens or any other repo file.
+  - *No package code may run.* Source builds are off in each tool (`uv lock --no-build`;
+    pip-compile with `--pip-args "--only-binary=:all:"`). A tool that can't guarantee it may only
+    work with packages that have wheels; one that can't do even that is left out and reported.
+  - *The new lock is untrusted and checked in code:* every package from PyPI only (index and file
+    host), every file pinned by sha256, and only the upgraded package and the packages its new
+    version needs (directly or not) may change. Any other change refuses the upgrade (a removed
+    package and a changed lock setting count as changes). Every change is listed in the
+    verification record, the PR body and the evidence pack.
+  - *A version outside the project's own range* (pyproject.toml, requirements.in) is
+    NEEDS_HUMAN_REVIEW before any network run. autosp never widens a range.
+  - *Hashed requirements without requirements.in:* the new version's hashes are every file PyPI
+    lists for it, from PyPI's JSON API, and the evidence pack says they were taken from PyPI when
+    the update ran.
+  - *Y is installed and tested:* with `dependencies` on, the regression run gets the patched lock's
+    wheels (fetched and unpacked again from the patched tree under D-048's rules); the baseline
+    keeps the original wheels. With dependencies off the regression run is as before.
+  - *Order:* uv, then poetry, then pip-tools, three pushes. Built: uv (2026-12-21).
 - **D-051 A test run with a service gets its own internal network and database (DECIDED
   2026-12-15, founder; amends the Task 057 rule "a test run's copy has no network"; built in Task
   060 Part A).** Founder's answers:
@@ -341,6 +366,8 @@ test run with a service gets its own --internal network and Postgres (amends "no
     and the evidence pack.
   - **Unchanged:** D-047 images, the human merge gate. Dependency *upgrades* (D-040, D-040a) keep
     their current path until step 33 reuses this fetch.
+  - **Amended by D-052 (2026-12-21):** a lock upgrade's resolver is a second networked run that
+    sees the lock inputs (never the source); the upgraded lock's wheels go through this fetch.
 - **D-049 Free tier on the P5 clones, later (DECIDED 2026-12-11, founder; amends D-036, D-038 and
   Task 056 section 5).** Not before at least 2 P5 repos are READY in check-repo (Task 057). Then
   the free-tier model may run on the local P5 clones only, through `AUTOSP_DEV_REPO_ALLOWLIST`

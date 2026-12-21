@@ -34,7 +34,7 @@ from autosp.db import (
 from autosp.evidence_html import render_html
 from autosp.false_closure import load_policy, pending, summary, verdict_for
 from autosp.github.pr_flow import BRANCH_PREFIX
-from autosp.report import LIMITATIONS, scanner_summary
+from autosp.report import LIMITATIONS, lock_lines, scanner_summary
 from autosp.rollback import ROLLBACK_BRANCH_PREFIX
 
 CLASS_NAMES = {"CWE-89": "SQLi", "CWE-79": "XSS", "CWE-639": "IDOR", "SCA": "Dependency"}
@@ -320,6 +320,7 @@ def collect(
                 or (record.get("rescan") or {}).get("status"),
                 "retention": _retention(audits),
                 "false_closure_verdict": verdict_for(conn, j["job_id"]),
+                "upgrade": record.get("upgrade"),
             }
             (fixes if j["state"] == "COMPLETED" else awaiting).append(row)
         elif j["state"] in TERMINAL_NOT_FIXED:
@@ -619,6 +620,11 @@ def render_markdown(data: dict[str, Any]) -> str:
     if data["verified_awaiting_review"]:
         lines += ["", "## Verified, awaiting human review (not merged)"]
         lines += _fix_table(data["verified_awaiting_review"])
+    relocked = [f for f in fixes if lock_lines(f.get("upgrade"))]
+    if relocked:
+        lines += ["", "### Lock upgrades (D-052: every package the new lock changed)"]
+        for f in relocked:
+            lines += [f"- {f['finding_id']}:", *(f"  {x}" for x in lock_lines(f["upgrade"]))]
     lines += ["", "## Not fixed, and why"]
     if not data["not_fixed"]:
         lines.append("- none")

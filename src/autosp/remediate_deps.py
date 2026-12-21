@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from autosp.agents.blue import BluePatch
 from autosp.ingest.sca import Advisory, ScaFinding
@@ -28,7 +29,7 @@ class NeedsHumanChoice(UpgradeRefused):
     """No automatic upgrade is acceptable; a human must choose (NEEDS_HUMAN_REVIEW, no PR)."""
 
 
-def _norm(name: str) -> str:
+def norm_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
@@ -49,6 +50,7 @@ class UpgradePlan:
     manifest: str
     patch: BluePatch
     major_jump: int = 0  # how many major versions the upgrade crosses (0 = same major)
+    lock: dict[str, Any] | None = None  # D-052: the lock tool's run and every change it made
 
 
 def is_affected(version: str, advisory: Advisory) -> bool:
@@ -105,6 +107,11 @@ def plan_upgrade(sca: ScaFinding, repo: Path, *, major_jumps: str = "allow") -> 
             f"major version jump {sca.current_version} -> {target} ({jump} majors) needs review "
             "under this tenant's policy"
         )
+    from autosp import relock  # here: relock imports this module
+
+    if relock.is_lock(sca.manifest):
+        new = relock.relock(repo, sca.manifest, sca.package, sca.current_version, target)
+        return _plan(sca, target, jump, new.text, new.record)
 
     hits = 0
     new_lines: list[str] = []
@@ -113,7 +120,7 @@ def plan_upgrade(sca: ScaFinding, repo: Path, *, major_jumps: str = "allow") -> 
         newline = line[len(body) :]
         stripped = body.split("#", 1)[0].strip()
         name_match = re.match(r"^([A-Za-z0-9_.\-]+)", stripped)
-        if name_match and _norm(name_match.group(1)) == _norm(sca.package):
+        if name_match and norm_name(name_match.group(1)) == norm_name(sca.package):
             m = _PIN.match(body)
             if not m:
                 raise UpgradeRefused(f"{sca.package} is not an exact '==' pin: {stripped!r}")
@@ -129,7 +136,13 @@ def plan_upgrade(sca: ScaFinding, repo: Path, *, major_jumps: str = "allow") -> 
     if hits != 1:
         raise UpgradeRefused(f"expected exactly one pin for {sca.package}, found {hits}")
 
-    new_text = "".join(new_lines)
+    return _plan(sca, target, jump, "".join(new_lines))
+
+
+def _plan(
+    sca: ScaFinding, target: str, jump: int, new_text: str, lock: dict[str, Any] | None = None
+) -> UpgradePlan:
+    restore = "the previous lock file" if lock else f"{sca.package}=={sca.current_version}"
     patch = BluePatch(
         diff="",
         root_cause_analysis=f"{sca.package}=={sca.current_version} is affected by "
@@ -142,6 +155,6 @@ def plan_upgrade(sca: ScaFinding, repo: Path, *, major_jumps: str = "allow") -> 
         test_results="",
         residual_concerns="Installing the new version is validated by the customer's CI on the "
         "pull request; the autosp sandbox is offline.",
-        rollback_instructions=f"Restore {sca.package}=={sca.current_version} in {sca.manifest}.",
+        rollback_instructions=f"Restore {restore} in {sca.manifest}.",
     )
-    return UpgradePlan(sca.package, sca.current_version, target, sca.manifest, patch, jump)
+    return UpgradePlan(sca.package, sca.current_version, target, sca.manifest, patch, jump, lock)

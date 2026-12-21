@@ -18,11 +18,13 @@ from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from autosp.agents.blue import BluePatch
 from autosp.ingest.sca import ScaFinding
 from autosp.models import Finding, VerificationOutcome
 from autosp.policy import is_protected
+from autosp.relock import is_lock, locked_version
 from autosp.remediate_deps import UpgradeRefused, is_affected, major_jump, version_key
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
@@ -84,14 +86,19 @@ def verify_dependency_upgrade(
     usage: UsageLog | None = None,
     osv: OsvConfig | None = None,
     now: datetime | None = None,
+    lock: dict[str, Any] | None = None,
+    installed: dict[str, Any] | None = None,
 ) -> VerificationResult:
+    """lock: the lock tool's record (D-052); installed: the wheels the regression ran with when
+    dependencies are on (autosp.deps.prepared on the patched tree), else None."""
     if job.state is not State.RETEST:
         raise ValueError(f"job must be in RETEST, not {job.state}")
     transition(job, State.VERIFICATION)
     gates: list[GateResult] = []
 
     new_text = patch.patched_files.get(sca.manifest)
-    pinned = _pinned_version(new_text, sca.package) if new_text is not None else None
+    read = locked_version if is_lock(sca.manifest) else _pinned_version
+    pinned = read(new_text, sca.package) if new_text is not None else None
     still_affected: list[str] = []
     try:
         ok_gone = pinned is not None and version_key(pinned) != version_key(sca.current_version)
@@ -111,6 +118,8 @@ def verify_dependency_upgrade(
         "to": pinned,
         "major_jump": jump,
         "advisories": [a.label for a in sca.advisories],
+        **({"lock": lock} if lock else {}),
+        **({"installed": installed} if installed else {}),
     }
     g1_detail = [f"{sca.package}: {sca.current_version} -> {pinned or 'not pinned'}"]
     if still_affected:
@@ -142,7 +151,10 @@ def verify_dependency_upgrade(
         f"regression={regression.outcome.value}",
         *regression.reasons,
         "tests importing the package: " + (", ".join(exercising) or "none"),
-        "regression ran against the installed environment (offline sandbox); the upgraded "
+        f"regression installed and ran {sca.package} {pinned} (wheels fetched again from the "
+        "patched lock, D-052)"
+        if installed
+        else "regression ran against the installed environment (offline sandbox); the upgraded "
         "version is validated by the customer's CI on the pull request",
     ]
     if regression.outcome is RegressionOutcome.FAIL:

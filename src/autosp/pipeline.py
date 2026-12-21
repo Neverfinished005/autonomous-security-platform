@@ -14,7 +14,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,7 +47,7 @@ from autosp.db import (
     save_pull_request,
     tenant_session,
 )
-from autosp.deps import prepared
+from autosp.deps import DepsError, prepared
 from autosp.discovery import Discovery
 from autosp.false_closure import SamplingPolicy, decide, load_policy, summary
 from autosp.github.client import GitHubClient, GitHubError
@@ -69,12 +69,18 @@ from autosp.recommend import (
 )
 from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused, plan_upgrade
 from autosp.report import audit_status, cost_block, write_report
-from autosp.sandbox import SandboxResult, SandboxSpec
+from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.speed import job_line
 from autosp.state_machine import TERMINAL, Job, State, transition
 from autosp.tenant_policy import TenantPolicy, load_tenant_policy
-from autosp.testing import Baseline, RegressionReport, run_regression
+from autosp.testing import (
+    Baseline,
+    RegressionReport,
+    build_patched_tree,
+    measure_baseline,
+    run_regression,
+)
 from autosp.testplan import TestPlan, check_workspace_size, plan_for, require_image
 from autosp.triage import TriagePolicy, TriageResult, triage
 from autosp.usage import LlmUsage, UsageEvent, UsageLog
@@ -1267,44 +1273,55 @@ def _process_dependency(
     _persist(cfg, deps, run, "finding.investigation_started")
 
     policy = cfg.tenant_policy or load_tenant_policy(cfg.tenant_id)
-    try:
-        plan = plan_upgrade(sca, cfg.repo, major_jumps=policy.major_version_jumps)
-    except NeedsHumanChoice as exc:
-        # Task 030: no single acceptable version; a human picks. Existing D-028 path, no PR.
-        transition(job, State.REMEDIATION)
-        transition(job, State.ESCALATED)
-        job.verification = VerificationOutcome.NEEDS_HUMAN_REVIEW
-        finding.status = FindingStatus.UNRESOLVED
-        run.notes.append(f"Needs a human to choose the version: {exc}")
-        _close(cfg, deps, run)
-        return run
-    except UpgradeRefused as exc:
-        transition(job, State.CLOSED_INCONCLUSIVE)
-        finding.status = FindingStatus.INCONCLUSIVE
-        run.notes.append(f"Upgrade refused: {exc}")
-        _close(cfg, deps, run)
-        return run
+    with ExitStack() as stack:
+        try:
+            plan = plan_upgrade(sca, cfg.repo, major_jumps=policy.major_version_jumps)
+            upgraded, installed = stack.enter_context(_upgraded_tests(cfg, deps, plan.patch))
+        except NeedsHumanChoice as exc:
+            # Task 030: no single acceptable version; a human picks. Existing D-028 path, no PR.
+            transition(job, State.REMEDIATION)
+            transition(job, State.ESCALATED)
+            job.verification = VerificationOutcome.NEEDS_HUMAN_REVIEW
+            finding.status = FindingStatus.UNRESOLVED
+            run.notes.append(f"Needs a human to choose the version: {exc}")
+            _close(cfg, deps, run)
+            return run
+        except (UpgradeRefused, DepsError) as exc:
+            transition(job, State.CLOSED_INCONCLUSIVE)
+            finding.status = FindingStatus.INCONCLUSIVE
+            run.notes.append(f"Upgrade refused: {exc}")
+            _close(cfg, deps, run)
+            return run
 
-    run.patch = plan.patch
-    finding.patch_ref = "diff:sha256:" + plan.patch.digest()
-    transition(job, State.REMEDIATION)
-    transition(job, State.TESTING)
-    _persist(
-        cfg,
-        deps,
-        run,
-        "upgrade.planned",
-        {"from": plan.from_version, "to": plan.to_version, "major_jump": plan.major_jump},
-    )
-    regression = run_regression(
-        cfg.repo,
-        plan.patch,
-        job,
-        finding_id=finding.finding_id,
-        usage=run.usage,
-        runner=deps.runner,
-        plan=cfg.tests,
-    )
+        run.patch = plan.patch
+        finding.patch_ref = "diff:sha256:" + plan.patch.digest()
+        transition(job, State.REMEDIATION)
+        transition(job, State.TESTING)
+        _persist(
+            cfg,
+            deps,
+            run,
+            "upgrade.planned",
+            {
+                "from": plan.from_version,
+                "to": plan.to_version,
+                "major_jump": plan.major_jump,
+                **({"lock": plan.lock} if plan.lock else {}),
+            },
+        )
+        common: dict[str, Any] = dict(finding_id=finding.finding_id, usage=run.usage)
+        baseline = measure_baseline(  # the original wheels, as the assessment prepared them
+            cfg.repo, job_id=job.job_id, runner=deps.runner, plan=cfg.tests, **common
+        )
+        regression = run_regression(
+            cfg.repo,
+            plan.patch,
+            job,
+            runner=deps.runner,
+            plan=upgraded,
+            baseline=baseline,
+            **common,
+        )
     _persist(cfg, deps, run, "regression.completed", {"outcome": regression.outcome.value})
     if current_state(job) is State.REMEDIATION:
         # A deterministic upgrade does not change on retry: a human decides.
@@ -1322,9 +1339,27 @@ def _process_dependency(
         runner=deps.runner,
         usage=run.usage,
         osv=cfg.osv,
+        lock=plan.lock,
+        installed=installed,
     )
     _persist(cfg, deps, run, "verification.completed", {"outcome": run.verification.outcome.value})
     return _finish(cfg, deps, run)
+
+
+@contextmanager
+def _upgraded_tests(
+    cfg: PipelineConfig, deps: PipelineDeps, patch: BluePatch
+) -> Iterator[tuple[TestPlan, dict[str, Any] | None]]:
+    """D-052: with dependencies on, the regression run gets the patched lock's wheels (fetched and
+    unpacked again from the patched tree), so it imports the upgraded version. A lock that can't
+    be installed raises DepsError before any test runs."""
+    if not cfg.tests.dependencies:
+        yield cfg.tests, None
+        return
+    with job_workspace(prefix="autosp-upgraded-") as tree:
+        build_patched_tree(cfg.repo, patch, tree)
+        with prepared(tree, replace(cfg.tests, deps_dir=None), runner=deps.runner) as pair:
+            yield pair
 
 
 def _finish(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> FindingRun:

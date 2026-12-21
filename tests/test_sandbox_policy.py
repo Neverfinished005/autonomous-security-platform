@@ -160,20 +160,25 @@ def test_deps_prefix_outside_the_temp_root_is_not_a_deps_dir(tmp_path: Path) -> 
         build_run_args(spec(ws, extra_mounts=(Mount(fake, "/deps"),)), "n")
 
 
-def test_only_run_fetch_gets_a_network_and_keeps_every_other_control(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("networked", ["run_fetch", "run_relock"])  # D-048, D-052
+def test_only_run_fetch_and_run_relock_get_a_network_and_keep_every_other_control(
+    networked: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    run = getattr(docker_runner, networked)
     seen: list[list[str]] = []
     monkeypatch.setattr(docker_runner, "_execute", lambda args, s, n: seen.append(args))
-    docker_runner.run_fetch(spec(tmp_path))
+    run(spec(tmp_path))
     (args,) = seen
     assert flag_value(args, "--network") == "bridge"
     assert args[args.index("--cap-drop") + 1] == "ALL" and "--read-only" in args
     assert flag_value(args, "--user") == "65532:65532"
     with pytest.raises(SandboxPolicyError, match="network"):
-        docker_runner.run_fetch(spec(tmp_path, network="autosp-int-x"))
+        run(spec(tmp_path, network="autosp-int-x"))
     with pytest.raises(SandboxPolicyError, match="network"):  # a test spec can never ask for it
         build_run_args(spec(tmp_path, network="bridge"), "n")
+    source = Path(docker_runner.__file__).read_text("utf-8")
+    assert source.count("_run_networked(") == 3  # its definition and these two callers only
+    assert source.count("= FETCH_NETWORK") == 1  # and only it puts that network on a container
 
 
 # ---------- Task 057: a test run's writable copy ----------

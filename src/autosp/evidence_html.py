@@ -12,6 +12,7 @@ from html import escape
 from typing import Any
 
 from autosp.notify import PR_URL
+from autosp.report import lock_lines
 
 OUTCOMES = {
     "COMPLETED": "Verified and merged",
@@ -170,6 +171,19 @@ def _rollbacks(data: dict[str, Any]) -> str:
     )
 
 
+def _lock_upgrades(data: dict[str, Any]) -> str:
+    """D-052: every package a lock upgrade changed, as in the markdown pack."""
+    fixes = [*data["fixes_verified"], *data["verified_awaiting_review"]]
+    items = "".join(
+        f"<li>{_e(r['finding_id'])}<ul>"
+        + "".join(f"<li>{_e(line.strip().removeprefix('- '))}</li>" for line in lines)
+        + "</ul></li>"
+        for r in fixes
+        if (lines := lock_lines(r.get("upgrade")))
+    )
+    return f"<h2>Lock upgrades</h2><ul>{items}</ul>" if items else ""
+
+
 def render_html(data: dict[str, Any]) -> str:
     s = data["summary"]
     integrity = data["integrity"]
@@ -221,6 +235,7 @@ def render_html(data: dict[str, Any]) -> str:
         "<th>Gates</th><th>PR</th><th>Time</th><th>Cost</th></tr></thead>"
         f"<tbody>{_finding_rows(data)}</tbody></table>"
         f"{_rollbacks(data)}"
+        f"{_lock_upgrades(data)}"
         f"<h2>Audit chain</h2><p>{_e(chain)}: {_e(integrity['chain_rows'])} rows, whole tenant.</p>"
         f'<p class="note">Head <code>{head}</code></p>'
         f"<h2>Limitations</h2><ul>{limits}</ul>"

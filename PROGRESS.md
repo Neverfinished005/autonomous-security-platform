@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 061 uv (2026-12-21, D-052 DECIDED with the founder's answers): an osv finding in a uv.lock
+  is upgraded with `uv lock --no-build --upgrade-package NAME==Y` in a second networked sandbox run
+  (`docker_runner.run_relock`) that holds only pyproject.toml and uv.lock. The new lock is checked
+  in code (PyPI only, every file sha256-hashed, only NAME and what Y needs changed, settings
+  unchanged); Y outside the pyproject range is NEEDS_HUMAN_REVIEW with no resolver run. With
+  dependencies on, the regression run installs the patched lock's wheels. Changes are listed in
+  the PR body and the evidence pack. tests/test_relock.py, testapps/uv_upgrade_app.
+  Next: poetry, then pip-tools (one push each).
 - 2026-12-13: **P5 ON HOLD until a paid model key** (founder). Task 058 free tier: 5 valid runs
   (a1, a2n, b1n, b2n, e1n), all E0. RED on Gemma ends at its step limit without `finish`, and 38-76%
   of calls hit 503 overload first; free runs can't give a P5 signal. Interrupted runs (b1, e1, a2,
@@ -15,8 +23,8 @@ Resume from: AGENTS.md, then this file.
   --internal network and throwaway Postgres 16 (pinned by digest), created only by
   `docker_runner._run_with_service` and removed after the run; runs without a service keep network
   none. check-repo names the setting. testapps/pg_app, tests/test_sandbox_service.py.
-- Task 061 brief (2026-12-16, PROPOSED): lockfile upgrades for uv, poetry and pip-tools (item 6);
-  waiting for the founder's answers. Item 7 waits for P5.
+- Task 061 brief (2026-12-16, PROPOSED; APPROVED 2026-12-21): lockfile upgrades for uv, poetry and
+  pip-tools (item 6). Item 7 waits for P5.
 - Task 060 Part B (2026-12-15, D-042 amended): Gate 2's SQLi rule is `sqli-queryshape-v2`, capturing
   psycopg 3 and psycopg2 (SQLAlchemy through them) as well as sqlite3. When the driver puts values
   into the SQL text (mogrify / execute_values / execute_batch / sql.Literal), Gate 2 falls back to
