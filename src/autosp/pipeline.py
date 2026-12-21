@@ -677,7 +677,15 @@ def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pip
         f.evidence_refs.append(f"raw:sha256:{raw_sha}")
     result = _record_assessment(cfg, deps, raw_sha, len(osv), findings, [])
     sca_by_id = {sca.finding_id: sca for _, sca in pairs}
-    runs = [_process_dependency(f, sca_by_id[f.finding_id], cfg, deps) for f in result.proceed]
+    runs: list[FindingRun] = []
+    if result.proceed:
+        # The baseline runs on the original wheels, as in run_pipeline: without them a suite that
+        # imports a third-party package can't pass, so no upgrade could ever be judged.
+        with _dependencies(cfg, deps) as prepared_cfg:
+            runs = [
+                _process_dependency(f, sca_by_id[f.finding_id], prepared_cfg, deps)
+                for f in result.proceed
+            ]
     if cfg.advise:
         _recommend_unsupported(cfg, deps, result)
     return PipelineResult(raw_sha, len(findings), len(result.suppressed), runs)
@@ -1319,7 +1327,9 @@ def _process_dependency(
     policy = cfg.tenant_policy or load_tenant_policy(cfg.tenant_id)
     with ExitStack() as stack:
         try:
-            plan = plan_upgrade(sca, cfg.repo, major_jumps=policy.major_version_jumps)
+            plan = plan_upgrade(
+                sca, cfg.repo, major_jumps=policy.major_version_jumps, python=cfg.tests.python
+            )
             upgraded, installed = stack.enter_context(_upgraded_tests(cfg, deps, plan.patch))
         except NeedsHumanChoice as exc:
             # Task 030: no single acceptable version; a human picks. Existing D-028 path, no PR.
@@ -1354,7 +1364,7 @@ def _process_dependency(
             },
         )
         common: dict[str, Any] = dict(finding_id=finding.finding_id, usage=run.usage)
-        baseline = measure_baseline(  # the original wheels, as the assessment prepared them
+        baseline = measure_baseline(  # the original wheels, prepared by run_pipeline_osv
             cfg.repo, job_id=job.job_id, runner=deps.runner, plan=cfg.tests, **common
         )
         regression = run_regression(

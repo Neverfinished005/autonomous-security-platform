@@ -8,12 +8,22 @@ import pytest
 
 from autosp.agents.blue import BluePatch
 from autosp.deps import WheelCache, prepared
-from autosp.relock import UV_LOCK, Packages, Relock, Runner, compare, locked_version, relock_uv
+from autosp.relock import (
+    UV_LOCK,
+    Packages,
+    Relock,
+    Runner,
+    compare,
+    locked_version,
+    relock_uv,
+    require_tool_image,
+)
 from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.testing import build_patched_tree
-from autosp.testplan import TestPlan, build_uv_image
+from autosp.testplan import TestPlan, TestSetupError, build_uv_image
+from autosp.testplan import uv_image as tool_image
 
 UV_APP = Path(__file__).resolve().parents[1] / "testapps" / "uv_upgrade_app"
 OLD = (UV_APP / "uv.lock").read_text("utf-8")
@@ -86,6 +96,33 @@ def test_the_package_must_land_on_the_target() -> None:
     old = pkgs(a=("1.0", []))
     with pytest.raises(UpgradeRefused, match="a at 1.5, not 2.0"):
         compare(old, pkgs(a=("1.5", [])), "a", "2.0", {"a"}, lambda e: True)
+
+
+@pytest.mark.parametrize("python", ["3.11", "3.13"])
+def test_the_lock_tool_runs_on_the_tests_python(python: str) -> None:
+    """uv lock needs an interpreter inside requires-python and never downloads one: the re-lock
+    and its range check run in the uv image for the Python the repo's tests use."""
+    seen: list[SandboxSpec] = []
+    images: list[str] = []
+
+    def range_check(spec: SandboxSpec) -> SandboxResult:
+        images.append(spec.image)
+        return in_range(spec)
+
+    result = relock_uv(
+        UV_APP, "uv.lock", "setuptools", "65.5.0", "83.0.0", python=python,
+        runner=range_check, relocker=resolver(NEW, seen),
+    )  # fmt: skip
+    assert [s.image for s in seen] == images == [tool_image(python)]
+    assert result.record["image"] == tool_image(python)
+
+
+def test_a_missing_tool_image_is_refused_in_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("autosp.relock.image_present", lambda tag: False)
+    with pytest.raises(UpgradeRefused, match=r"setup-test-images.sh 3.13"):
+        require_tool_image("3.13")
+    with pytest.raises(TestSetupError, match="no uv image for Python 2.7"):
+        tool_image("2.7")
 
 
 def test_resolver_gets_only_the_lock_inputs_and_a_fixed_command() -> None:

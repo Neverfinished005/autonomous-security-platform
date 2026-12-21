@@ -115,9 +115,13 @@ def image_tag(img: PythonImage, build_dir: Path = BUILD_DIR, repo: str = IMAGE_R
     return f"{repo}:{img.minor}-{h.hexdigest()[:12]}"
 
 
-def uv_image() -> str:
-    """Task 054: uv only, for `uv export --frozen` with no network; never runs tests."""
-    return image_tag(load_images()[DEFAULT_PYTHON], UV_BUILD_DIR, UV_IMAGE_REPO)
+def uv_image(python: str = DEFAULT_PYTHON) -> str:
+    """Task 054: uv only, never runs tests. `uv export --frozen` needs no interpreter, so it uses
+    the default; `uv lock` (Task 061) needs one inside the project's requires-python, so the
+    re-lock uses the image for the Python the test plan chose."""
+    if python not in load_images():
+        raise TestSetupError(f"no uv image for Python {python}: not in {IMAGES_PATH.name}")
+    return image_tag(load_images()[python], UV_BUILD_DIR, UV_IMAGE_REPO)
 
 
 @dataclass(frozen=True)
@@ -419,10 +423,10 @@ def build_image(minor: str) -> str:
     return tag
 
 
-def build_uv_image() -> str:
-    """Build (or reuse) the uv image (Task 054). Needs network; no customer code."""
-    img = load_images()[DEFAULT_PYTHON]
-    tag = uv_image()
+def build_uv_image(python: str = DEFAULT_PYTHON) -> str:
+    """Build (or reuse) the uv image for `python` (Task 054, 061). Network; no customer code."""
+    tag = uv_image(python)
+    img = load_images()[python]
     if not image_present(tag):
         subprocess.run(
             ["docker", "build", "-q", "-t", tag, "--build-arg", f"BASE={img.base}",

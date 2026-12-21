@@ -24,7 +24,7 @@ from autosp.remediate_deps import NeedsHumanChoice, UpgradeRefused, norm_name
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import run_relock
-from autosp.testplan import UV_BUILD_DIR, uv_image
+from autosp.testplan import DEFAULT_PYTHON, UV_BUILD_DIR, image_present, uv_image
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 Packages = dict[str, list[dict[str, Any]]]
@@ -73,6 +73,16 @@ def relock(repo: Path, manifest: str, package: str, current: str, target: str, *
     return relock_uv(repo, manifest, package, current, target, **kw)
 
 
+def require_tool_image(python: str) -> None:
+    """Refuse, in words, before any run: the lock tool's image for `python` is not built."""
+    image = uv_image(python)
+    if not image_present(image):
+        raise UpgradeRefused(
+            f"the uv image for Python {python} ({image}) is not built; run: "
+            f"bash scripts/setup-test-images.sh {python}"
+        )
+
+
 # ---------- uv ----------
 
 
@@ -83,9 +93,12 @@ def relock_uv(
     current: str,
     target: str,
     *,
+    python: str = DEFAULT_PYTHON,
     runner: Runner = sandbox_run,
     relocker: Runner = run_relock,
 ) -> Relock:
+    """`python`: the version the repo's tests run on. `uv lock` needs an interpreter inside the
+    project's requires-python and never downloads one, so it runs in that version's uv image."""
     old_text = _inside(repo, manifest).read_bytes().decode("utf-8")  # sha256 of the file as is
     old_top, old = _uv_lock(old_text, manifest)
     name = norm_name(package)
@@ -103,7 +116,7 @@ def relock_uv(
             ranges += [
                 r["specifier"] for r in reqs if norm_name(r["name"]) == name and "specifier" in r
             ]
-    image = uv_image()
+    image = uv_image(python)
     check_range(ranges, name, target, image, runner, "pyproject.toml")
     pyproject = str(PurePosixPath(manifest).parent / "pyproject.toml")
     command = (*UV_LOCK, "--upgrade-package", f"{name}=={target}")
