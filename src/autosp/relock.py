@@ -86,7 +86,7 @@ def relock_uv(
     runner: Runner = sandbox_run,
     relocker: Runner = run_relock,
 ) -> Relock:
-    old_text = _inside(repo, manifest).read_text("utf-8")
+    old_text = _inside(repo, manifest).read_bytes().decode("utf-8")  # sha256 of the file as is
     old_top, old = _uv_lock(old_text, manifest)
     name = norm_name(package)
     # shortcut: a package locked at two versions (a forked resolution) is refused; support it if
