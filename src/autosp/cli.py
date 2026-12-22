@@ -147,7 +147,12 @@ def _check_repo(args: argparse.Namespace) -> int:
         if not args.repo.is_dir():
             raise TestSetupError(f"repository {args.repo} is not available")
         plan = _test_plan(args)
-        flags = {"test_runner": args.test_runner, "python": args.python}
+        flags = {
+            "test_runner": args.test_runner,
+            "python": args.python,
+            "language": args.language,
+            "node": args.node,
+        }
         origin = check_repo.sources(
             args.repo, load_settings(args.tenant, _policy_name(args)), flags
         )

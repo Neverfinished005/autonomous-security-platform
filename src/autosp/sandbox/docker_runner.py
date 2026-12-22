@@ -33,6 +33,7 @@ INTERNAL_PREFIX = "autosp-int-"
 LOCAL_IMAGE_PREFIX = "autosp-"  # Task 053: test images built by scripts/setup-test-images.sh
 DEPS_PREFIX = "autosp-deps-"  # Task 054: per-run directories of unpacked wheels
 DEPS_TARGET = "/deps"
+NODE_MODULES_TARGET = "/workspace/node_modules"  # Task 100 (D-102): the unpacked npm tree
 FETCH_NETWORK = "bridge"  # D-048, D-052: only run_fetch / run_relock use it; never a SandboxSpec
 # D-051: services a test run may have, each on its own --internal network. Image pinned by digest.
 SERVICE_IMAGES = Path(__file__).resolve().parents[3] / "config" / "service_images.toml"
@@ -55,14 +56,15 @@ COPY_WRAPPER = (
     "os.execvp(sys.argv[1],sys.argv[1:])",
 )  # fmt: skip
 # Task 100: the same copy for images without Python (autosp-node): links stay links, modes and
-# times kept, autosp's own dirs skipped (they are mounted read-only on top), then the command.
+# times kept, autosp's own dirs and node_modules skipped (mounted read-only on top), then the
+# command.
 NODE_IMAGE_PREFIX = "autosp-node:"
 COPY_WRAPPER_SH = (
     "sh", "-c",
     f"cd {SRC_TARGET} || exit 125\n"
     'for f in * .[!.]* ..?*; do\n'
     '  [ -e "$f" ] || [ -L "$f" ] || continue\n'
-    f'  case "$f" in {"|".join(PROTECTED_DIRS)}) continue ;; esac\n'
+    f'  case "$f" in {"|".join(PROTECTED_DIRS)}|node_modules) continue ;; esac\n'
     '  cp -R -P --preserve=mode,timestamps "$f" /workspace/ || exit 125\n'
     "done\n"
     'cd /workspace && exec "$@"',
@@ -156,8 +158,10 @@ def validate(spec: SandboxSpec) -> None:
     for m in spec.extra_mounts:
         if _in_deps_dir(m.source):  # Task 054: the unpacked wheels, never anything else, read-only
             _check_mount_source(m.source, m.source)
-            if not m.read_only or m.target != DEPS_TARGET:
-                raise SandboxPolicyError(f"dependencies must mount read-only at {DEPS_TARGET}")
+            if not m.read_only or m.target not in (DEPS_TARGET, NODE_MODULES_TARGET):
+                raise SandboxPolicyError(
+                    f"dependencies must mount read-only at {DEPS_TARGET} or {NODE_MODULES_TARGET}"
+                )
             continue
         _check_mount_source(m.source, spec.workspace)
         if m.target in ("/var/run/docker.sock", "/run/docker.sock"):

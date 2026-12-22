@@ -155,8 +155,21 @@ def test_commands() -> None:
     own = ("node", "--test", reporter, "autosp_red/**/*.test.cjs")
     assert runners.command("jest", (), "autosp_red") == own
     assert runners.command("node", (), "autosp_red", ("--flag",))[:2] == ("node", "--flag")
-    with pytest.raises(ValueError, match="dependencies"):
+    with pytest.raises(ValueError, match="needs its bin"):
         runners.command("jest", ())
+    bin_ = "/workspace/node_modules/jest/bin/jest.js"
+    jest = runners.command("jest", ("jest/",), bin=bin_)
+    # jest's --reporters takes a list, so it goes last or it would swallow the test path
+    assert jest[:2] == ("node", bin_) and jest[-1].startswith("--reporters=")
+    assert jest[-2] == "jest/"
+    assert runners.command("vitest", ("vitest/",), bin="v")[2:4] == (
+        "run",
+        "--reporter=/opt/autosp/node/reporter-vitest.mjs",
+    )
+    assert runners.command("mocha", ("mocha/",), bin="m")[-2:] == (
+        "--reporter=/opt/autosp/node/reporter-mocha.cjs",
+        "mocha/",
+    )
 
 
 def test_parse_counts_and_failure_kinds() -> None:
@@ -179,11 +192,18 @@ def test_parse_counts_and_failure_kinds() -> None:
         (line("passed") + summary(1), None, True),
         (line("passed") + "AUTOSP-SUMMARY {broken\n", 0, False),
         ('AUTOSP-TEST {"status": "weird"}\n' + summary(1), 0, False),
+        (line("failed") + summary(failed=1), 2, False),  # mocha's code is the number failing
     ],
 )
 def test_parse_never_passes_an_unclear_run(out: str, code: int | None, timed_out: bool) -> None:
     run = runners.parse(result(out, code, timed_out))
     assert run.errors >= 1 and not run.all_passed
+
+
+def test_parse_reads_mochas_exit_code() -> None:
+    three = line("failed") * 2 + line("errors") + summary(failed=2, errors=1)
+    run = runners.parse(result(three, 3))
+    assert (run.failures, run.errors) == (2, 1)
 
 
 def test_parse_ignores_lines_not_at_line_start() -> None:
@@ -199,7 +219,7 @@ def test_javascript_plan() -> None:
     plan = TestPlan("node", language=JS, node="22", test_env=(("NODE_ENV", "test"),))
     assert plan.on_node and plan.version == "22" and plan.label == "node on Node 22"
     assert plan.image.startswith("autosp-node:22-")
-    assert plan.env == (("NODE_ENV", "test"),)  # nothing of Python's
+    assert plan.env == (("HOME", "/tmp"), ("NODE_ENV", "test"))  # nothing of Python's
     assert plan.pack is get_pack(JS)
     assert plan.command() == runners.command("node", ())
     python = TestPlan()  # Python unchanged
@@ -216,7 +236,10 @@ def test_javascript_plan() -> None:
         ({"runner": "pytest"}, "test runner must be one of"),
         ({"runner": "jest"}, "comes from the repo's lock"),
         ({"node": "20"}, "Node 20 is not supported"),
-        ({"dependencies": ("auto",)}, "not built yet"),
+        ({"dependencies": ("requirements.txt",)}, '"off" or "auto"'),
+        ({"npm_skip_scripts": ("esbuild",)}, "exact name@version"),
+        ({"npm_skip_scripts": ("esbuild@^0.25.0",)}, "exact name@version"),
+        ({"services": ("postgres",)}, "push 4"),
         ({"test_env": (("NODE_OPTIONS", "--require x"),)}, "NODE_OPTIONS"),
         ({"test_env": (("npm_config_registry", "x"),)}, "npm_config"),
         ({"extras": ("dev",)}, "uv.lock"),

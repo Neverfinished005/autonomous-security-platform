@@ -335,8 +335,8 @@ def probe_target(plan: TestPlan, runner: Runner) -> Target:
 # ---------- the shared wheel cache ----------
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
+def _sha256(path: Path, algorithm: str = "sha256") -> str:
+    h = hashlib.new(algorithm)
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
@@ -344,16 +344,26 @@ def _sha256(path: Path) -> str:
 
 
 class WheelCache:
-    """One cache for all tenants, keyed by sha256 (D-048). Written atomically, re-hashed on read."""
+    """One cache for all tenants, keyed by sha256 (D-048). Written atomically, re-hashed on read.
+    Task 100 (D-102): npm tarballs use the same cache code, keyed by sha512 in their own folder."""
 
-    def __init__(self, root: Path | None = None) -> None:
-        default = Path.home() / ".cache" / "autosp" / "wheels"
-        self.root = root or Path(os.environ.get("AUTOSP_WHEEL_CACHE") or default)
+    def __init__(
+        self,
+        root: Path | None = None,
+        *,
+        algorithm: str = "sha256",
+        suffix: str = ".whl",
+        env: str = "AUTOSP_WHEEL_CACHE",
+        name: str = "wheels",
+    ) -> None:
+        self.algorithm, self.suffix = algorithm, suffix
+        default = Path.home() / ".cache" / "autosp" / name
+        self.root = root or Path(os.environ.get(env) or default)
         if os.name == "nt":  # <root>/<64-char sha>/<long wheel name> can pass Windows' 260 limit
             self.root = Path("\\\\?\\" + str(self.root.resolve()))
 
     def put(self, src: Path, sha: str) -> None:
-        if _sha256(src) != sha:
+        if _sha256(src, self.algorithm) != sha:
             raise DepsError(f"{src.name}: hash does not match the lock")
         entry = self.root / sha
         entry.mkdir(parents=True, exist_ok=True)
@@ -369,18 +379,18 @@ class WheelCache:
             # Windows: another run is reading or writing the same wheel. Content is keyed by its
             # hash, so an existing copy with the right hash is this one; anything else is an error.
             tmp.unlink(missing_ok=True)
-            if not (final.is_file() and _sha256(final) == sha):
+            if not (final.is_file() and _sha256(final, self.algorithm) == sha):
                 raise
 
     def copy_out(self, sha: str, dest_dir: Path) -> Path | None:
         """Copy a cached wheel into dest_dir and re-hash the copy; a bad entry is deleted."""
         entry = self.root / sha
-        wheels = sorted(p for p in entry.glob("*.whl") if not p.name.startswith("."))
+        wheels = sorted(p for p in entry.glob(f"*{self.suffix}") if not p.name.startswith("."))
         if not wheels:
             return None
         dest = dest_dir / wheels[0].name
         shutil.copyfile(wheels[0], dest)
-        if _sha256(dest) != sha:
+        if _sha256(dest, self.algorithm) != sha:
             dest.unlink()
             shutil.rmtree(entry, ignore_errors=True)
             return None
@@ -516,6 +526,12 @@ def prepared(
     """The plan with its dependency directory for the length of the block (none when off)."""
     if not plan.dependencies:
         yield plan, None
+        return
+    if plan.on_node:  # Task 100 (D-102): npm locks, the same three steps
+        from autosp.node import npm
+
+        with npm.prepared(repo, plan, runner=runner, fetcher=fetcher, cache=cache) as ready:
+            yield ready
         return
     cache = cache or WheelCache()
     reqs, sources = read_requirements(repo, plan, runner)

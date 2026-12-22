@@ -38,7 +38,7 @@ Everything below is on main and tested (tests/test_node_base.py). Names are as b
   `command(runner, args, target=None, node_flags=()) -> argv` (with `target`: autosp's own
   `<target>/**/*.test.cjs` under node --test, whatever the runner; `node_flags` go right after
   `node`, for a pack's loader or type stripping), `parse(result) -> UnitTestRun`. jest, vitest and
-  mocha are refused until push 2 (they come from the lock).
+  mocha come from the lock (push 2).
 - **`docker/node-test/autosp/reporter-node.mjs`:** the node --test reporter. One `AUTOSP-TEST`
   line per test (`passed|failed|errors|skipped`; failure only for an assertion error), an
   `AUTOSP-SKIP <reason>` line per skip reason, one `AUTOSP-SUMMARY`. Test output is echoed
@@ -53,13 +53,47 @@ Everything below is on main and tested (tests/test_node_base.py). Names are as b
 - **`src/autosp/lang/javascript.py`:** `JavaScriptPack` / `JAVASCRIPT`, registered in
   `get_pack`. File rule, test kind, `red_note`, PAYLOAD line, `target_lines` are final; the
   tracer is a fail-closed stub until push 3 (`executed` is always "unknown": never E2).
-- **Not yet:** npm dependencies (push 2), check-repo's JavaScript parts (push 2), the tracer
+- **Not yet (at push 1):** npm dependencies (push 2), check-repo's JavaScript parts (push 2), the tracer
   (push 3), Gate 2 and 3 for JavaScript (pushes 4, 5). Until push 4 registers JavaScript's
   verifier checks, `run` refuses JavaScript before any model call (pipeline `_check_test_image`).
 - **Differences from the brief:** the copy wrapper (a shared sandbox change the brief missed);
   `JavaScriptPack` registered in push 1, not 3 (`TestPlan` needs a pack); the reporter uses no
   nonce: under node --test, test output reaches stdout only through the reporter, which defuses
   it; check-repo's JavaScript parts stay in push 2 as planned.
+
+### Push 2 (2026-12-22): npm dependencies, jest/vitest/mocha, check-repo
+Tested in tests/test_node_npm.py (Docker tests fetch testapps/node_runners_app's 378 packages
+from the npm registry and run its jest, vitest and mocha suites). TypeScript can use all of it.
+- **`src/autosp/node/npm.py`:** `read_lock(repo, platform) -> Lock` (npm-shrinkwrap.json, then
+  package-lock.json, v2/v3; registry URLs rendered by autosp from name and version must equal
+  `resolved`; sha512 required; links, git, local folders and other registries refused; optional
+  packages for another os/cpu/libc skipped; every problem named at once; 3000 packages),
+  `refuse_scripts(specs, allowed)`, `fetch(lock, plan, cache, fetcher)` (node image, the URL
+  list only, every file re-hashed on the host), `unpack(lock, cache, dest, runner)` (autosp's
+  extractor `node/extract.py` in the autosp-python image, network none; regular files only, no
+  `..`, size caps; reports each package's own install script or `binding.gyp`),
+  `prepared(repo, plan, ...)` (`deps.prepared` hands Node plans to it), `npm_cache(root=None)`
+  (`~/.cache/autosp/npm` or `$AUTOSP_NPM_CACHE`; `deps.WheelCache` with sha512 and `.tgz`).
+- **Install scripts:** refused by name from the lock's `hasInstallScript`, and again from each
+  unpacked package.json; the refusal prints `npm_skip_install_scripts = ["name@version", ...]`.
+  Listed packages are only unpacked; the record's `install_scripts_skipped` lists them, and the
+  evidence pack prints them. If one then fails to load with a known native-loader error,
+  check-repo says it needed its script.
+- **The tree:** read-only at `/workspace/node_modules` (`docker_runner.NODE_MODULES_TARGET`; the
+  copy wrapper skips a repo's own `node_modules`). Node test runs get `HOME=/tmp`.
+- **Runners:** `runners.runner_bin(node_modules, runner)` (the runner's bin from its own
+  package.json; jest 29–30, vitest 3–5, mocha 10–12), `command(..., bin=...)`; reporters
+  `reporter-jest.cjs`, `reporter-vitest.mjs`, `reporter-mocha.cjs`. `parse` accepts exit 0 / 1,
+  or mocha's exit code (the number failing); any other disagreement is an error.
+- **Settings:** `dependencies = "auto"` (JavaScript: "off" or "auto" only),
+  `npm_skip_install_scripts` (tenant policy only; `TestPlan.npm_skip_scripts`).
+- **check-repo:** per-test outcomes from reporter lines, Node causes (missing package, network,
+  syntax, a skipped script), "Node from .nvmrc / engines" in the sources line.
+- **Differences from the brief:** fetch writes LF line endings itself (Windows); the platform is
+  probed from the Node image (`probe_platform`); a bug from push 1 fixed (`plan_for` built a
+  jest/vitest/mocha plan before applying `dependencies`, so it was always refused); the
+  check-repo warning for code RED can't load moves to push 3, with RED's loading;
+  `services = ["postgres"]` stays refused for JavaScript until push 4.
 
 No spending: no paid model call, service or tool. Tests use scripted model responses, as the Python
 tests do. The `node` and `mysql` images (Docker Hub) and the npm registry are free. A success rate

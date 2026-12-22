@@ -1,18 +1,27 @@
 """Node test runners (Task 100, D-101): the command for each and one parser for their output.
 
 The runner is an operator setting, never read from the repo. `node --test` is Node's own; jest,
-vitest and mocha come from the repo's lock (Task 100 push 2). Each run prints autosp's reporter
-lines (docker/node-test/autosp/), and only those are parsed. RED's tests and autosp's own test
-files always run with `node --test`, whatever runner the repo's suite uses.
+vitest and mocha come from the repo's lock (D-102), at a major version autosp's reporter for it
+was checked with. Each run prints autosp's reporter lines (docker/node-test/autosp/), and only
+those are parsed. RED's tests and autosp's own test files always run with `node --test`, whatever
+runner the repo's suite uses.
+
+shortcut: under jest, vitest and mocha the suite's own code shares the reporter's stdout, so it
+could print reporter lines. Forged lines that disagree with the real summary make the run an
+error, never a pass; a run where the suite's code prints a whole new summary after the real one
+is not caught. Only the regression run uses these runners; add a per-run nonce if RED ever does.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from pathlib import Path, PurePosixPath
 
 from autosp.node.images import AUTOSP_DIR
 from autosp.sandbox import SandboxResult
+from autosp.sandbox.docker_runner import NODE_MODULES_TARGET
+from autosp.testplan import TestSetupError
 from autosp.unittest_output import UnitTestRun
 
 RUNNERS = frozenset({"node", "jest", "vitest", "mocha"})
@@ -22,24 +31,67 @@ OWN_TEST_GLOB = "**/*.test.cjs"
 _NODE_TEST = ("node", "--test", f"--test-reporter={AUTOSP_DIR}/reporter-node.mjs")
 _TEST = re.compile(r"^AUTOSP-TEST (\{.*\})\s*$", re.M)
 _SUMMARY = re.compile(r"^AUTOSP-SUMMARY (\{.*\})\s*$", re.M)
+# The majors each reporter was checked with (2026-12-22): jest 30, vitest 5, mocha 12 run in tests.
+SUPPORTED = {"jest": range(29, 31), "vitest": range(3, 6), "mocha": range(10, 13)}
+
+
+def runner_bin(node_modules: Path, runner: str) -> str:
+    """The runner's start file inside the mounted tree, from its own package.json there."""
+    try:
+        data = json.loads((node_modules / runner / "package.json").read_text("utf-8"))
+        major = int(str(data["version"]).split(".")[0])
+        bins = data["bin"]
+        rel = bins if isinstance(bins, str) else bins[runner]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise TestSetupError(
+            f"test runner {runner}: not found in the repo's installed packages ({exc})"
+        ) from exc
+    if major not in SUPPORTED[runner]:
+        versions = SUPPORTED[runner]
+        raise TestSetupError(
+            f"test runner {runner} {data['version']}: autosp reads {runner} "
+            f"{versions.start} to {versions.stop - 1}"
+        )
+    path = PurePosixPath(str(rel))
+    if path.is_absolute() or ".." in path.parts:
+        raise TestSetupError(f"test runner {runner}: its bin {str(rel)[:80]!r} leaves the package")
+    return f"{NODE_MODULES_TARGET}/{runner}/{path}"
 
 
 def command(
-    runner: str, args: tuple[str, ...], target: str | None = None, node_flags: tuple[str, ...] = ()
+    runner: str,
+    args: tuple[str, ...],
+    target: str | None = None,
+    node_flags: tuple[str, ...] = (),
+    bin: str | None = None,
 ) -> tuple[str, ...]:
     """The repo's suite under `runner`, or (target) only autosp's own test folder, always under
-    `node --test`. `node_flags` go before the test arguments (a pack's loader, for example)."""
+    `node --test`. `node_flags` go before the test arguments (a pack's loader, for example);
+    `bin` is the runner's start file (runner_bin) for jest, vitest and mocha."""
     if target is not None:
         return (*_NODE_TEST[:1], *node_flags, *_NODE_TEST[1:], f"{target}/{OWN_TEST_GLOB}")
     if runner == "node":
         return (*_NODE_TEST[:1], *node_flags, *_NODE_TEST[1:], *args)
-    # shortcut: jest, vitest and mocha start from the repo's lock in push 2; refused until then
-    raise ValueError(f"test runner {runner!r} needs the repo's dependencies (Task 100 push 2)")
+    if bin is None:
+        raise ValueError(f"test runner {runner!r} needs its bin from the repo's dependencies")
+    start = ("node", *node_flags, bin)
+    if runner == "jest":  # --reporters takes a list: anything after it would be read as one
+        return (
+            *start,
+            "--ci",
+            "--watchman=false",
+            *args,
+            f"--reporters={AUTOSP_DIR}/reporter-jest.cjs",
+        )
+    if runner == "vitest":
+        return (*start, "run", f"--reporter={AUTOSP_DIR}/reporter-vitest.mjs", *args)
+    return (*start, f"--reporter={AUTOSP_DIR}/reporter-mocha.cjs", *args)
 
 
 def parse(result: SandboxResult) -> UnitTestRun:
     """autosp reporter lines into the shape every gate reads. A run with no summary line, an
-    unexpected exit code or no tests at all has an error: never a pass."""
+    unexpected exit code or no tests at all has an error: never a pass. Exit codes: 0 when all
+    passed, else 1 (node --test, jest, vitest) or the number of failures (mocha, at most 255)."""
     out = (result.stdout or "") + (result.stderr or "")
     counts = {"passed": 0, "failed": 0, "errors": 0, "skipped": 0}
     for raw in _TEST.findall(out):
@@ -55,13 +107,13 @@ def parse(result: SandboxResult) -> UnitTestRun:
         summary = None
     failures, errors, skipped = counts["failed"], counts["errors"], counts["skipped"]
     ran = sum(counts.values())
+    bad = failures + errors
     if (
         result.timed_out
         or not isinstance(summary, dict)
         or summary != counts
-        or result.exit_code not in (0, 1)
-        or (result.exit_code == 1 and failures + errors == 0)
-        or (result.exit_code == 0 and failures + errors > 0)
+        or (result.exit_code == 0) != (bad == 0)
+        or result.exit_code not in (0, 1, min(bad, 255))
         or ran == 0
     ):
         errors = max(errors, 1)

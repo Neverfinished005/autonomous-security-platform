@@ -545,6 +545,36 @@ def _pct(n: int, d: int) -> str:
     return f"{n} of {d}" + (f" ({n / d:.0%})" if d else "")
 
 
+def dependency_lines(with_deps: list[dict[str, Any]]) -> list[str]:
+    """The Dependencies section: what each assessment installed (Task 054; npm, Task 100)."""
+    if not with_deps:
+        return []
+    lines: list[str] = []
+    npm = any("packages" in a["dependencies"] for a in with_deps)  # Task 100, D-102
+    what = "hash-checked wheels or npm packages" if npm else "hash-checked wheels"
+    lines += ["", f"### Dependencies ({what}; audit event dependencies.prepared)"]
+    for a in with_deps:
+        d = a["dependencies"]
+        locks = ", ".join(f"{s['path']} ({s['sha256'][:16]})" for s in d["sources"])
+        if "packages" not in d:
+            lines.append(
+                f"- {a['assessment_id']}: {len(d['wheels'])} wheels from {locks}, "
+                f"Python {d['python']} on {d['platform']}"
+            )
+            continue
+        line = (
+            f"- {a['assessment_id']}: {len(d['packages'])} npm packages from {locks}, "
+            f"Node {d['node']} on {d['platform']}; install scripts never run"
+        )
+        if d["install_scripts_skipped"]:
+            line += (
+                "; unpacked with their install scripts skipped (operator's "
+                "npm_skip_install_scripts): " + ", ".join(d["install_scripts_skipped"])
+            )
+        lines.append(line)
+    return lines
+
+
 def render_markdown(data: dict[str, Any]) -> str:
     integrity = data["integrity"]
     lines = [f"# autosp pilot evidence pack: tenant {data['tenant_id']}", ""]
@@ -580,16 +610,7 @@ def render_markdown(data: dict[str, Any]) -> str:
             sums = "; ".join(scanner_summary(sc) for sc in a["discovery"].get("scanners", []))
             lines.append(f"- {a['assessment_id']}: {sums}")
         lines.append(f"- {discovered[-1]['discovery'].get('coverage', '')}")
-    with_deps = [a for a in data["assessments"] if a.get("dependencies")]
-    if with_deps:
-        lines += ["", "### Dependencies (hash-checked wheels; audit event dependencies.prepared)"]
-        for a in with_deps:
-            d = a["dependencies"]
-            locks = ", ".join(f"{s['path']} ({s['sha256'][:16]})" for s in d["sources"])
-            lines.append(
-                f"- {a['assessment_id']}: {len(d['wheels'])} wheels from {locks}, "
-                f"Python {d['python']} on {d['platform']}"
-            )
+    lines += dependency_lines([a for a in data["assessments"] if a.get("dependencies")])
     lines += [
         "",
         "## Headline numbers",

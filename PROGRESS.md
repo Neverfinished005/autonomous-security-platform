@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-22, Task 100 push 2 of 5 (D-102): npm dependencies from package-lock.json (sha512,
+  registry only, fetch/unpack/test, install scripts never run; operator allow list
+  `npm_skip_install_scripts`), jest/vitest/mocha from the lock with autosp reporters, check-repo
+  for JavaScript. Fixed: push 1's `plan_for` refused every jest/vitest/mocha plan. tasks/100 "As
+  built, push 2". Next: push 3, the E2 tracer and RED for JavaScript.
 - 2026-12-22, Task 100 push 1 of 5 (D-101): the shared Node base. Node 22/24/26 images,
   version from `.nvmrc`/engines, the node --test runner and reporter, `language`/`node` settings,
   JavaScriptPack registered (tracer fail-closed until push 3). TypeScript can start: tasks/100

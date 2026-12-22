@@ -21,7 +21,13 @@ from typing import Any
 
 from autosp.lang import LanguagePack, get_pack
 from autosp.sandbox import SandboxResult, SandboxSpec, readable_by_sandbox
-from autosp.sandbox.docker_runner import DEPS_TARGET, SERVICES, WORKSPACE_MIB, Mount
+from autosp.sandbox.docker_runner import (
+    DEPS_TARGET,
+    NODE_MODULES_TARGET,
+    SERVICES,
+    WORKSPACE_MIB,
+    Mount,
+)
 from autosp.tenant_policy import DEFAULT_PATH as POLICY_PATH
 from autosp.tenant_policy import TEST_KEYS
 from autosp.unittest_output import UnitTestRun, parse_pytest, parse_unittest
@@ -48,6 +54,10 @@ ENV_RESERVED = re.compile(r"PATH|HOME|PYTHON.*|LD_.*|AUTOSP_.*", re.I)  # autosp
 # Task 100, D-101: languages whose tests run on the shared Node base (TypeScript adds itself here).
 NODE_LANGUAGES = frozenset({"javascript"})
 DEFAULT_NODE = "24"
+# Task 100 (D-102): an operator's npm_skip_install_scripts entry, exact name@version
+NPM_SPEC = re.compile(
+    r"(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
+)
 # What Node or npm would read as settings; NODE_ENV stays allowed (suites often need "test").
 NODE_ENV_RESERVED = re.compile(
     r"NODE_OPTIONS|NODE_PATH|NODE_V8_COVERAGE|NODE_TLS_.*|NODE_EXTRA_CA_CERTS|NPM_CONFIG_.*", re.I
@@ -155,6 +165,7 @@ class TestPlan:
     postgres_url_env: str = "DATABASE_URL"  # the variable that gets that database's URL
     language: str = "python"  # Task 064: which language pack and verifier checks apply
     node: str = DEFAULT_NODE  # Task 100: Node major for NODE_LANGUAGES (config/node_images.toml)
+    npm_skip_scripts: tuple[str, ...] = ()  # D-102: name@version unpacked with scripts not run
 
     @property
     def pack(self) -> LanguagePack:
@@ -166,8 +177,8 @@ class TestPlan:
 
     @property
     def env(self) -> tuple[tuple[str, str], ...]:
-        if self.on_node:
-            return self.test_env
+        if self.on_node:  # a writable home: vitest keeps a token file there (/tmp is a tmpfs)
+            return (("HOME", "/tmp"), *self.test_env)
         base = (("PYTHONDONTWRITEBYTECODE", "1"),)
         return base + ((("PYTHONPATH", DEPS_TARGET),) if self.deps_dir else ()) + self.test_env
 
@@ -191,7 +202,8 @@ class TestPlan:
 
     @property
     def mounts(self) -> tuple[Mount, ...]:
-        return (Mount(Path(self.deps_dir), DEPS_TARGET),) if self.deps_dir else ()
+        target = NODE_MODULES_TARGET if self.on_node else DEPS_TARGET
+        return (Mount(Path(self.deps_dir), target),) if self.deps_dir else ()
 
     def __post_init__(self) -> None:
         _ = self.pack  # an unknown language is refused here, never run as Python
@@ -239,8 +251,15 @@ class TestPlan:
             raise TestSetupError(
                 f"Node {self.node} is not supported; autosp runs {', '.join(load_node_images())}"
             )
-        if self.dependencies:  # shortcut: npm dependencies arrive in Task 100 push 2
-            raise TestSetupError("dependencies for JavaScript are not built yet (Task 100 push 2)")
+        if self.dependencies not in ((), ("auto",)):
+            raise TestSetupError(
+                'dependencies for JavaScript: "off" or "auto" (from package-lock.json)'
+            )
+        bad_specs = [s for s in self.npm_skip_scripts if not NPM_SPEC.fullmatch(s)]
+        if bad_specs or len(self.npm_skip_scripts) > MAX_ARGS:
+            raise TestSetupError(
+                f"npm_skip_install_scripts: exact name@version entries (got {bad_specs[:3]})"
+            )
         if self.runner != "node" and not self.dependencies:
             raise TestSetupError(
                 f"test runner {self.runner} comes from the repo's lock: set dependencies = "
@@ -248,6 +267,8 @@ class TestPlan:
             )
         if self.extras or self.groups:
             raise TestSetupError("dependency_extras / dependency_groups are for Python's uv.lock")
+        if "postgres" in self.services:  # shortcut: Postgres for Node arrives with push 4 (D-105)
+            raise TestSetupError("services for JavaScript arrive with Task 100 push 4")
         bad = [k for k, _ in self.test_env if NODE_ENV_RESERVED.fullmatch(k)]
         if bad:
             raise TestSetupError(
@@ -280,7 +301,13 @@ class TestPlan:
         if self.on_node:
             from autosp.node import runners
 
-            return runners.command(self.runner, self.args, target)
+            if target is not None or self.runner == "node":
+                return runners.command(self.runner, self.args, target)
+            if self.deps_dir is None:
+                raise TestSetupError(f"test runner {self.runner} needs the repo's dependencies")
+            return runners.command(
+                self.runner, self.args, bin=runners.runner_bin(Path(self.deps_dir), self.runner)
+            )
         if self.runner == "unittest":
             if target is None and self.args:
                 return ("python", "-m", "unittest", *self.args)
@@ -337,13 +364,17 @@ def resolve(
     args: tuple[str, ...] = (),
     language: str = "python",
     node: str | None = None,
+    dependencies: tuple[str, ...] = (),
 ) -> TestPlan:
     if language in NODE_LANGUAGES:  # Task 100, D-101: the runner is never chosen from repo files
         from autosp.node.images import repo_node
 
         if runner == "auto":
             raise TestSetupError("test runner auto is not offered for JavaScript; name the runner")
-        return TestPlan(runner, args=tuple(args), language=language, node=node or repo_node(repo))
+        node = node or repo_node(repo)
+        return TestPlan(
+            runner, args=tuple(args), language=language, node=node, dependencies=dependencies
+        )
     if runner not in SETTING_RUNNERS:
         raise TestSetupError(f"test runner must be one of {sorted(SETTING_RUNNERS)}")
     chosen = detect_runner(repo) if runner == "auto" else runner
@@ -394,6 +425,7 @@ def plan_for(
     version = python or s.get("python")
     argv = args if args is not None else s.get("test_args", [])
     deps = dependencies if dependencies is not None else s.get("dependencies", "off")
+    skip = s.get("npm_skip_install_scripts", [])  # D-102: tenant policy only, never repo files
     if isinstance(deps, str):
         deps = (deps,)
     if isinstance(deps, list | tuple) and list(deps) == ["off"]:
@@ -401,6 +433,8 @@ def plan_for(
     if (
         not isinstance(chosen, str)
         or not (version is None or isinstance(version, str))
+        or not isinstance(skip, list)
+        or not all(isinstance(x, str) for x in skip)
         or not isinstance(argv, list | tuple)
         or not all(isinstance(a, str) for a in argv)
         or not isinstance(deps, list | tuple)
@@ -408,7 +442,8 @@ def plan_for(
     ):
         raise TestSetupError(
             'tenant_policies.toml: test_runner and python are strings (python = "3.12"), '
-            'test_args a list of strings, dependencies "off", "auto" or a list of files'
+            'test_args a list of strings, dependencies "off", "auto" or a list of files, '
+            'npm_skip_install_scripts a list of "name@version"'
         )
     extras, groups = s.get("dependency_extras", []), s.get("dependency_groups", [])
     env = s.get("test_env", {})
@@ -427,7 +462,13 @@ def plan_for(
             "postgres_url_env a string"
         )
     plan = resolve(
-        repo, runner=chosen, python=version, args=tuple(argv), language=lang, node=node_version
+        repo,
+        runner=chosen,
+        python=version,
+        args=tuple(argv),
+        language=lang,
+        node=node_version,
+        dependencies=tuple(deps),  # a Node runner other than node --test needs them (D-102)
     )
     return replace(
         plan,
@@ -437,6 +478,7 @@ def plan_for(
         test_env=tuple(sorted(env.items())),
         services=tuple(svc),
         postgres_url_env=url_env,
+        npm_skip_scripts=tuple(skip),
     )
 
 

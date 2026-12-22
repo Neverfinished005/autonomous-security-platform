@@ -7,6 +7,7 @@ it is matched against fixed patterns and quoted only in short, labeled, cleaned 
 
 from __future__ import annotations
 
+import json
 import re
 import tomllib
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import WORKSPACE_MIB, run_fetch
 from autosp.testing import measure_baseline
 from autosp.testplan import (
+    NODE_LANGUAGES,
     TestPlan,
     TestSetupError,
     check_workspace_size,
@@ -54,6 +56,18 @@ _IMPORT = re.compile(
 _EXCEPTION = re.compile(r"^(?:E\s+)?([A-Za-z_][\w.]*(?:Error|Exception)\b:?.*)$", re.M)
 _TOP_LEVEL_TEST = re.compile(r"^def test_\w*\(", re.M)
 _BAD = {"FAIL", "ERROR", "FAILED", "unexpected success", "XPASS"}
+# Task 100 (D-102): Node suites, read from autosp's reporter lines (messages are JSON-escaped)
+_NODE_TEST_LINE = re.compile(r"^AUTOSP-TEST (\{.*\})\s*$", re.M)
+_NODE_STATUS = {"passed": "ok", "failed": "FAIL", "errors": "ERROR", "skipped": "skipped"}
+_NODE_MISSING = re.compile(r"Cannot find (?:module|package) '([^'\\]+)'")
+_NODE_SERVICE = re.compile(r"ECONNREFUSED|ENOTFOUND|EAI_AGAIN|getaddrinfo")
+_NODE_SYNTAX = re.compile(r"SyntaxError: ")
+# What a package says when it needed its install script (a native build or a downloaded binary)
+_NODE_NATIVE = re.compile(
+    r"Could not locate the bindings file|No native build was found|was compiled against a "
+    r"different Node|\.node: (?:cannot open|invalid ELF)|Cannot find module '[^']*\.node'|"
+    r"could not be found, and is needed by"
+)
 
 
 @dataclass
@@ -100,7 +114,60 @@ def outcomes(output: str) -> dict[str, str]:
     """Per-test results from verbose unittest (-v) or pytest (-vv) output."""
     found = {f"{m[2]}": m[3] for m in _UNITTEST_LINE.finditer(output)}
     found.update({m[1]: m[2] for m in _PYTEST_LINE.finditer(output)})
+    for m in _NODE_TEST_LINE.finditer(output):
+        try:
+            t = json.loads(m[1])
+            found[f"{t['file']} > {t['name']}"] = _NODE_STATUS.get(t["status"], "ERROR")
+        except (ValueError, KeyError, TypeError):
+            continue
     return found
+
+
+def installed(record: dict[str, Any]) -> str:
+    """One line on what the dependencies step installed (Python wheels or npm packages)."""
+    if "packages" not in record:
+        return f"{len(record['wheels'])} wheels installed"
+    line = f"{len(record['packages'])} npm packages installed"
+    if record["install_scripts_skipped"]:
+        line += ", install scripts not run for " + ", ".join(record["install_scripts_skipped"])
+    return line
+
+
+def _node_diagnose(run: UnitTestRun, plan: TestPlan, skipped: list[str]) -> tuple[str, str, bool]:
+    """Task 100: the Node causes diagnose() knows; ("", "", False) when none applies."""
+    out = run.output
+    names = [s.rsplit("@", 1)[0] for s in skipped]
+    hit = [n for n in names if f"/node_modules/{n}/" in out or f"'{n}'" in out]
+    if skipped and _NODE_NATIVE.search(out):
+        which = ", ".join(hit or names)
+        return (
+            f"a package installed with its install script skipped failed to load because it "
+            f"needed that script: {which}",
+            "autosp never runs install scripts: remove it from npm_skip_install_scripts and "
+            "test without the code that needs it, or this repo can't be checked yet",
+            bool(hit),
+        )
+    if (m := _NODE_MISSING.search(out)) and not m[1].startswith((".", "/")):
+        pkg = m[1]
+        fix = (
+            f"{pkg} is not in package-lock.json: add it to the repo's dependencies"
+            if plan.dependencies
+            else 'set dependencies = "auto" for this repo (needs package-lock.json)'
+        )
+        return f"missing package {pkg}", fix, False
+    if _NODE_SERVICE.search(out):
+        return (
+            "the suite needs a service or the network (for example a database)",
+            "tests have no network; database services for JavaScript come with Task 100 push 4",
+            False,
+        )
+    if _NODE_SYNTAX.search(out):
+        return (
+            f"the code does not parse on Node {plan.node}",
+            "set node for this repo (or fix .nvmrc / engines)",
+            False,
+        )
+    return "", "", False
 
 
 def _clean(text: str, limit: int = 600) -> str:
@@ -122,11 +189,18 @@ def _looks_like_pytest(repo: Path) -> bool:
     return False
 
 
-def diagnose(run: UnitTestRun, plan: TestPlan, repo: Path) -> tuple[str, str, bool]:
-    """(cause, fix, certain) for a baseline that isn't usable."""
+def diagnose(
+    run: UnitTestRun, plan: TestPlan, repo: Path, skipped: list[str] | None = None
+) -> tuple[str, str, bool]:
+    """(cause, fix, certain) for a baseline that isn't usable. skipped: npm packages unpacked
+    with their install scripts not run (D-102)."""
     out = run.output
     if run.timed_out:
         return "the suite did not finish within the time limit", "shorten or split the suite", True
+    if plan.on_node and (node_cause := _node_diagnose(run, plan, skipped or []))[0]:
+        return node_cause
+    if plan.on_node and run.ran == 0:
+        return f"no tests found by {plan.runner}", "set test_args to where the tests are", True
     if m := _MISSING.search(out):
         pkg = m[1].split(".")[0]
         if plan.dependencies:
@@ -175,7 +249,7 @@ def diagnose(run: UnitTestRun, plan: TestPlan, repo: Path) -> tuple[str, str, bo
 
 
 def sources(repo: Path, settings: dict[str, Any], flags: dict[str, Any]) -> str:
-    """Where the runner and Python version came from: flag, operator setting or the repo."""
+    """Where the runner and Python (or Node) version came from: flag, operator setting or repo."""
 
     def origin(flag: str, key: str) -> str | None:
         if flags.get(flag):
@@ -183,6 +257,11 @@ def sources(repo: Path, settings: dict[str, Any], flags: dict[str, Any]) -> str:
         return "operator setting" if key in settings else None
 
     runner = origin("test_runner", "test_runner") or "default"
+    if (flags.get("language") or settings.get("language")) in NODE_LANGUAGES:
+        node = origin("node", "node")
+        if node is None:
+            node = ".nvmrc" if (repo / ".nvmrc").is_file() else "engines or default"
+        return f"runner from {runner}; Node from {node}"
     if (flags.get("test_runner") or settings.get("test_runner")) == "auto":
         runner += ", auto-detected"
     python = origin("python", "python")
@@ -244,7 +323,8 @@ def check(
         report.steps.append(Step(stage, "PASS", used))
         stage = "dependencies"
         with prepared(repo, plan, runner=runner, fetcher=fetcher) as (ready, record):
-            detail = "off" if record is None else f"{len(record['wheels'])} wheels installed"
+            detail = "off" if record is None else installed(record)
+            skipped = [] if record is None else record.get("install_scripts_skipped", [])
             report.steps.append(Step("dependencies", "PASS", detail))
             runs = [
                 measure_baseline(
@@ -265,7 +345,7 @@ def check(
         report.steps.append(Step("baseline", "FAIL", _counts(first)))
         report.steps.append(Step("stable", "SKIP", "baseline not usable"))
         report.exit_code = NOT_READY
-        report.cause, report.fix, report.certain = diagnose(first, plan, repo)
+        report.cause, report.fix, report.certain = diagnose(first, plan, repo, skipped)
         report.excerpt = _clean(first.output)
         return report
     report.steps.append(Step("baseline", "PASS", _counts(first)))
