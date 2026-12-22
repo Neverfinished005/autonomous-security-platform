@@ -130,6 +130,18 @@ def test_an_upgrade_that_changes_nothing_else_passes() -> None:
     assert ("CUSTOM_COMPILE_COMMAND", HEADER_CMD) in spec.env
 
 
+def test_a_crlf_requirements_file_keeps_its_line_endings(tmp_path: Path) -> None:
+    """A file saved on Windows: pip-compile writes LF, the PR keeps the repo's CRLF."""
+    repo = tmp_path / "app"
+    shutil.copytree(APP, repo)
+    for name in ("requirements.in", "requirements.txt"):
+        (repo / name).write_bytes((APP / name).read_bytes().replace(b"\n", b"\r\n"))
+    lf = run(UPGRADED).text
+    crlf = run(UPGRADED, repo=repo).text
+    assert crlf == lf.replace("\n", "\r\n")
+    assert "\n" not in crlf.replace("\r\n", "")
+
+
 def test_a_new_dependency_of_the_package_may_be_added() -> None:
     text = UPGRADED + block("newdep", "1.0", [WHEEL], via="setuptools")
     files = {**NEW_ST, ("newdep", "1.0"): [file(WHEEL)]}
