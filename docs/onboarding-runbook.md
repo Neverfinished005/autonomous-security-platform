@@ -41,9 +41,13 @@ Supported today:
   runner per repository; the Python version comes from `.python-version` or `requires-python`.
 - **Dependencies:** off unless we turn them on for a repository. When on, we install the packages
   pinned with hashes in your `requirements*.txt` (as `pip-compile --generate-hashes` or
-  `uv pip compile --generate-hashes` write them) or your `uv.lock`, as wheels from PyPI only. Pins
-  without hashes, private indexes, Git or URL requirements, and packages that only ship source (no
-  wheel for Linux) are refused, and the message names them. `poetry.lock` is not supported yet.
+  `uv pip compile --generate-hashes` write them), your `uv.lock` or your `poetry.lock`, as wheels
+  from PyPI only. Pins without hashes, private indexes, Git or URL requirements, and packages that
+  only ship source (no wheel for Linux) are refused, and the message names them.
+- **Dependency upgrades in a lock:** `uv.lock`, `poetry.lock` and pip-compile's hashed
+  `requirements.txt` (with its `requirements.in`) are re-resolved with your own tool, with
+  source builds off; the new lock may change only the upgraded package and what its new version
+  needs, and the pull request lists every change. A version outside your own range goes to you.
 - **Classes:** SQL injection, cross-site scripting, insecure direct object references, and
   dependency upgrades.
 
