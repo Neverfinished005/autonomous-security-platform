@@ -62,11 +62,13 @@ def test_doctor_checks_docker_osv_and_semgrep(tmp_path: Path) -> None:
         "osv database": "PASS",
         "semgrep image": "PASS",
         "test images": "PASS",
+        "node test images": "PASS",
     }
     down = statuses(doctor.check_local_tools(docker(False, False), TEST_OSV))
     assert down["docker"] == "FAIL" and down["semgrep image"] == down["test images"] == "SKIP"
     missing = statuses(doctor.check_local_tools(docker(True, False), TEST_OSV))
     assert missing["semgrep image"] == missing["test images"] == "FAIL"
+    assert missing["node test images"] == "SKIP"  # Task 100: only JavaScript repos need them
     no_db = type(TEST_OSV)(
         TEST_OSV.image,
         TEST_OSV.version,
