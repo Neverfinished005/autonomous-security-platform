@@ -1,4 +1,4 @@
-# Task 065: wire the command-injection Gate 2 rule (CWE-78) into the pipeline
+# Task 067: wire the command-injection Gate 2 rule (CWE-78) into the pipeline
 
 Status: PROPOSED 2026-12-22, waiting for the founder's approval. Item 8, next step (skills/new-vuln-class,
 step 6). No migration, no new dependency, no model call in the build or its tests, no spending.
@@ -43,18 +43,24 @@ follows the same layout:
      command from a parameter (`shell=True`, `os.system`, `os.popen` with concatenation, an
      f-string or `%`/`.format` of that parameter) is NOT_FIXED. Same shape as the CWE-79 check
      (`_unescaped_html`).
-   - Scanner re-scan: a Semgrep rule `verifier/rules/cwe78.yml` for the same patterns, so Gate 3
-     re-scans the patched tree as it does for CWE-79 and CWE-89.
+   - Scanner re-scan: `verifier/rules/cwe78.yml` in Semgrep taint mode, built like Task 066's
+     CWE-79 and CWE-89 rules (D-054). Sources: function parameters and request objects. Sinks:
+     the command of `subprocess.*(..., shell=True)`, `os.system` and `os.popen`, and the program
+     (argv[0]) of any process start. Sanitiser: `shlex.quote`. A wrapper that passes its own
+     parameter on is not reported. Cases go in `testapps/rule_cases/cwe78_cases.py`, and
+     tests/test_rules.py requires the hits to equal the `# ruleid:` lines exactly.
 5. **Turning it on.**
    - Opt-in only: `--cwes CWE-78` or the tenant's enabled classes. The default stays `CWE-89`.
-   - CWE-78 is not added to `discovery.DEFAULT_SCAN_CWES` until the built-in scan has a rule for
-     it (point 4 adds one; the founder decides, question 3).
+   - CWE-78 is not added to `discovery.DEFAULT_SCAN_CWES` unless the founder says so (question
+     3). Findings already arrive tagged CWE-78 from customers' SARIF and from CodeQL outreach
+     (Task 065, D-053: `py/command-line-injection`); today triage stops them as an unsupported
+     class, and with this task they go through only where CWE-78 is enabled.
    - BLUE gets a class line in agents/blue.py ("Command injection: untrusted input reaches a
      shell or a process's arguments").
    - "Command injection" is added to `CLASS_NAMES` in evidence_pack.py and speed.py, and to the
      dashboard's `_CORPUS_CLASSES`.
 6. **Records and docs.**
-   - A new decision D-053 "CWE-78 Gate 2 rule", worded like D-041/D-042: what passes, what fails,
+   - A new decision D-055 "CWE-78 Gate 2 rule", worded like D-041/D-042: what passes, what fails,
      and UNOBSERVABLE.
    - The onboarding runbook's "Supported today" and the evidence pack's class wording. The
      partner limits sheet doesn't exist yet (docs/product-gaps-and-roadmap.md, item 25); it lists
@@ -91,8 +97,8 @@ follows the same layout:
    Or INCONCLUSIVE?
 2. **asyncio:** record `asyncio.create_subprocess_*` in this task (about 20 lines in the
    recorder, plus tests), or leave it as a known limit?
-3. **Gate 3 scanner rule:** add `verifier/rules/cwe78.yml` and put CWE-78 in
-   `DEFAULT_SCAN_CWES` (so `--scan` finds it)? Or keep the class reachable only from imported
-   SARIF for now, with the re-scan stated as "n/a"?
+3. **Built-in scan:** the taint rule from point 4 is needed for Gate 3's re-scan either way.
+   Should `--scan` also use it to find CWE-78 (put it in `DEFAULT_SCAN_CWES`)? Or should the class
+   come only from customer SARIF and CodeQL outreach for now?
 4. **Baseline:** confirm it waits for P5 (no model calls now, not even free tier). Until then a
    CWE-78 VERIFIED_FIXED in a real run has only the Docker tests and scripted models behind it.

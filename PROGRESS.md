@@ -51,8 +51,8 @@ Resume from: AGENTS.md, then this file.
   --internal network and throwaway Postgres 16 (pinned by digest), created only by
   `docker_runner._run_with_service` and removed after the run; runs without a service keep network
   none. check-repo names the setting. testapps/pg_app, tests/test_sandbox_service.py.
-- Task 065 brief (2026-12-22, PROPOSED): wire the CWE-78 Gate 2 rule cmdi-argv-v1-draft into
-  the pipeline through Task 064's LanguageChecks (tasks/065-cmdi-gate2-wiring.md). Waits for
+- Task 067 brief (2026-12-22, PROPOSED): wire the CWE-78 Gate 2 rule cmdi-argv-v1-draft into
+  the pipeline through Task 064's LanguageChecks (tasks/067-cmdi-gate2-wiring.md). Waits for
   the founder's answers to its 4 questions.
 - Task 061 brief (2026-12-16, PROPOSED; APPROVED 2026-12-21): lockfile upgrades for uv, poetry and
   pip-tools (item 6). Item 7 waits for P5.
