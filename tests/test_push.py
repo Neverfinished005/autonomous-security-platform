@@ -92,7 +92,12 @@ def push(repo: Path, *args: str) -> tuple[subprocess.CompletedProcess[str], list
 
 @pytest.mark.parametrize(
     "paths",
-    [["docs/a.md"], ["tasks/050-x.md"], ["docs/reliability/run.md", "tasks/050-x.md"]],
+    [
+        ["docs/a.md"],
+        ["tasks/050-x.md"],
+        ["PROGRESS.md", "tasks/050-x.md"],
+        ["docs/reliability/run.md", "tasks/050-x.md"],
+    ],
 )
 def test_docs_and_tasks_markdown_is_docs_only(repo: Path, paths: list[str]) -> None:
     change(repo, *paths)

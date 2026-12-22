@@ -14,9 +14,9 @@
 - Lint / format:     `uv run ruff check .` / `uv run ruff format .`
 - Typecheck:         `uv run mypy`
 - Push (only way):  `bash scripts/push.sh` (verify, push, wait for CI; red CI = fix first). A push
-                     changing only .md files in docs/ or tasks/ skips local verify; so does a push
-                     whose code verify.sh already passed on a clean tree (it records the commit;
-                     docs/tasks .md commits may follow). Never verify the same commit twice. CI
+                     changing only PROGRESS.md or .md files in docs/ or tasks/ skips local verify; so
+                     does a push whose code verify.sh already passed on a clean tree (it records the
+                     commit; such .md commits may follow). Never verify the same commit twice. CI
                      still runs in full.
                      CI is read by scripts/ci-watch.sh: GREEN only if GitHub reports the run passed;
                      API timeouts are retried, an unreadable result exits 1 as UNKNOWN. Per clone:
@@ -71,8 +71,8 @@
   execute).
 - **Verification speed never lowers the bar.** verify.sh runs tests with 8 workers locally; CI stays
   serial and runs the full suite on every push: never weaken it to save time. Never skip
-  verification by hand: only scripts/docs-only.sh decides a push is docs-only, and it covers .md
-  files in docs/ and tasks/, nothing else; only verify.sh records a pass, and only for a commit
+  verification by hand: only scripts/docs-only.sh decides a push is docs-only, and it covers
+  PROGRESS.md and .md files in docs/ and tasks/, nothing else; only verify.sh records a pass, and only for a commit
   that stayed clean through the whole run. Push once per finished task, not per commit, and run
   verify.sh once on its final commit. "Done" on code work still needs real verify.sh output,
   even if a later push skips it. A test that fails only in parallel is a real problem: find the cause
@@ -86,7 +86,9 @@
 1. Read this file, follow routing to only what you need, read PROGRESS.md.
 2. Write acceptance criteria and a plan (max 7 steps).
 3. Small atomic changes, one concern per commit. Add a test BEFORE changing risky code.
-4. Run `bash scripts/verify.sh`; read the real output.
-5. On failure find the root cause; after 3 failed attempts stop and report.
-6. If the work was repeatable, propose a skills/ entry. If routing here was wrong, fix it.
-7. Update PROGRESS.md, then commit.
+4. If the work was repeatable, propose a skills/ entry. If routing here was wrong, fix it.
+5. Update PROGRESS.md, commit everything, then `git fetch` and rebase if origin/main moved. A pass on
+   uncommitted files, or from before a rebase, doesn't count and costs a second full run.
+6. Pushing now: run only `bash scripts/push.sh`; it runs verify.sh itself, once. Not pushing yet: run
+   `bash scripts/verify.sh`; push.sh reuses that pass later. Read the real output.
+7. On failure find the root cause; after 3 failed attempts stop and report.

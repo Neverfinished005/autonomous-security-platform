@@ -14,7 +14,7 @@
 | PyJWT[crypto] | RS256 GitHub App JWTs (runtime dependency, Task 012) |
 | tests/fake_github.py | local fake GitHub REST server for CI (no live GitHub calls) |
 | `gh` 2.102 (installed 2026-10-13) | CI run status; authenticated by the user with a fine-grained token: this repo only, Actions + Contents read |
-| `bash scripts/push.sh` + `.githooks/pre-push` | verify-then-push; a push of only .md files in docs/ or tasks/ skips local verify (`scripts/docs-only.sh`), CI still runs; hook enabled with `git config core.hooksPath .githooks` |
+| `bash scripts/push.sh` + `.githooks/pre-push` | verify-then-push; a push of only PROGRESS.md or .md files in docs/ or tasks/ skips local verify (`scripts/docs-only.sh`), CI still runs; hook enabled with `git config core.hooksPath .githooks` |
 | Node 24 / npm | only for a future frontend; not used yet |
 
 ## Proposals (NOT installed; need approval)

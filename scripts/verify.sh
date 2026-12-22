@@ -19,6 +19,7 @@ if git_dir="$(git rev-parse --git-dir 2>/dev/null)"; then
   rm -f "$pass_file"
 fi
 start_sha="$(bash scripts/clean-sha.sh)"
+[ -n "$start_sha" ] || echo "verify: WARNING - uncommitted changes: this pass will not count for push.sh. Commit first to verify once." >&2
 
 step "lint (ruff check)";   uv run ruff check .
 step "format (ruff format --check)"; uv run ruff format --check .
