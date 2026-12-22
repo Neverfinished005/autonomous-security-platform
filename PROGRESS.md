@@ -3,6 +3,9 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-22, Task 100 PROPOSED (brief only, nothing built): the JavaScript pack and the shared
+  Node base, five pushes (P1 Node base first, so Rudra's TypeScript can start after it). Proposes
+  D-101 to D-105; five questions for the founder in its section 10. WAITING FOR APPROVAL.
 - 2026-12-22, D-100: three language owners on one repo. AGENTS.md "Language ownership": the
   founder's JavaScript pack owns the shared Node base, Rudra's TypeScript pack builds on it, Yug's
   Java pack is separate; task and D- numbers are ranges per owner (100s, 200s, 300s). Next: Task
@@ -33,12 +36,12 @@ Resume from: AGENTS.md, then this file.
   dependencies on, the regression run installs the patched lock's wheels. Changes are listed in
   the PR body and the evidence pack. tests/test_relock.py, testapps/uv_upgrade_app.
   Next: poetry, then pip-tools (one push each).
-- Task 064 (2026-12-19), branch `language-packs` (holds 062 and 063 too), not merged: language packs;
+- Task 064 (2026-12-19), on main (237326f; 062 and 063 too, f8f3433 and 4d97a45): language packs;
   Python is the only one. tasks/064 lists what is still Python-only.
-- Task 063 (2026-12-19), branch `language-packs`: RED and BLUE can list and
+- Task 063 (2026-12-19): RED and BLUE can list and
   search files, and a BLUE retry is told why the last attempt failed. Not yet measured on a real model.
   verify.sh with 062: 1419 passed.
-- Task 062 (2026-12-19), branch `language-packs`: Gate 3's diff audit now covers class
+- Task 062 (2026-12-19): Gate 3's diff audit now covers class
   methods, nested functions and functions under if/try, not only module-level ones
   (tests/test_audit_methods.py). Branch `local-language-packs` (also local) is an older, overlapping
   build; what was wanted is ported in 063 and 064. Don't merge it (its D-047/D-048 clash with main's).
