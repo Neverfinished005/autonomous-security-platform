@@ -85,6 +85,9 @@ class FakeChecks:
     def sql_test(self, base: str, pairs: list[tuple[str, str]]) -> tuple[str, int] | None:
         return ("gate 2 rule", 1) if self.has_sql_rule else None
 
+    def cmdi_test(self, red_src: str, corpus: list[str]) -> tuple[str, int] | None:
+        return None
+
     def audit_diff(
         self, original: Path, patch: BluePatch, category: str
     ) -> list[tuple[VerificationOutcome, str]]:
@@ -253,7 +256,7 @@ def test_verifier_uses_the_languages_files_and_rules(
     assert (gates["gate1"].status, gates["gate2"].status) == ("pass", "pass")
 
 
-@pytest.mark.parametrize("category", ["CWE-89", "CWE-79"])
+@pytest.mark.parametrize("category", ["CWE-89", "CWE-79", "CWE-78"])
 def test_a_language_without_a_gate2_rule_never_passes(
     checks: FakeChecks, repo: Path, tmp_path: Path, category: str
 ) -> None:

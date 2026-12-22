@@ -21,6 +21,7 @@ ANNOTATION = re.compile(r"^\s*#\s*(ruleid|ok):\s*(\S+)\s*$")
 RULE_IDS = {
     "autosp.cwe89.sql-built-from-strings",
     "autosp.cwe79.html-built-from-unescaped-input",
+    "autosp.cwe78.command-built-from-input",
 }
 
 
@@ -66,4 +67,4 @@ def test_rules_match_the_annotated_cases_exactly() -> None:
     assert not (required - got), f"missed: {sorted(required - got)}"
     assert not (got - required), f"unexpected hits: {sorted(got - required)}"
     assert {h.severity for h in scan.hits} == {"ERROR"}
-    assert {h.cwe for h in scan.hits} == {"CWE-79", "CWE-89"}
+    assert {h.cwe for h in scan.hits} == {"CWE-78", "CWE-79", "CWE-89"}

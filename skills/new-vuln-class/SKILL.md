@@ -2,8 +2,8 @@
 
 When to use: autosp should fix a new class of bug (a CWE it doesn't handle). The recipe produces a
 test app, an attack list, a code-owned Gate 2 rule, known-bad fixes that must be rejected, and a
-5-run baseline. Worked example throughout: **OS command injection (CWE-78)**, built as a draft and
-not wired in (files listed at the end).
+5-run baseline. Worked example throughout: **OS command injection (CWE-78)**, wired in Task 067
+(D-055); step 7, the baseline, waits for P5 (files listed at the end).
 
 The class is not supported until every step is done, the founder has approved the wiring, and the
 baseline is published. Policy lives in code (AGENTS.md): the rule, the attack list and the known-bad
@@ -30,7 +30,7 @@ task brief, and both STOP for founder approval. The record states the invariant 
   data. load_corpus records the file's sha256 in every verification.
 - Cover each way the class is exploited and each common wrong fix, not one example of each.
 - Keep it in `payloads/drafts/` until the class is wired: load_corpus only reads `payloads/`.
-- CWE-78 (`payloads/drafts/cwe78.txt`, 15 lines): command separators (`;`, `|`, `&&`, `||`, `&`),
+- CWE-78 (`payloads/cwe78.txt` since Task 067, 15 lines): command separators (`;`, `|`, `&&`, `||`, `&`),
   substitution (`$(id)`, backticks, mid-word `x$(id)`), quote break-outs for hand-made single and
   double quoting, redirection, and option injection (`-oProxyCommand=id`,
   `--files0-from=/etc/passwd`, `-e id`) for fixes that drop the shell but not the options.
@@ -47,14 +47,14 @@ test only supplies the entry points (calls that take `PAYLOAD`) or drives the co
   back, or asks a human, and says so (D-042, D-045).
 - Unit-test the rule's checks as plain functions, and the generated test against app versions in a
   temp dir with `sys.executable` (no Docker). The checks must also reject what they can't parse.
-- CWE-78 rule (`cmdi_oracle.py`, `cmdi-argv-v1-draft`): records `subprocess.Popen` (so `run`,
-  `call`, `check_output`), `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, `os.posix_spawn*`;
+- CWE-78 rule (`cmdi_oracle.py`, `cmdi-argv-v1`): records `subprocess.Popen` (so `run`,
+  `call`, `check_output`), `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, `os.posix_spawn*`,
+  `asyncio.create_subprocess_exec/shell` (async entry points are run to completion);
   `sh -c "..."` counts as a shell. A variant passes if no process started (the input was refused),
   or: the same processes in the same order, each with or without a shell as before; a shell
   command contains the input only as `shlex.quote(input)` in the marker's place; the program never
   comes from the input; the input stays exactly one whole argument; other arguments don't change;
-  and an argument that starts with "-" because of the input has a `--` before it. Known gap, marked
-  `shortcut:` in the code: `asyncio.create_subprocess_*` is not recorded (UNOBSERVABLE).
+  and an argument that starts with "-" because of the input has a `--` before it.
 
 ## 4. Known-bad fixes: the table the rule must reject
 Each entry is a fix a model plausibly writes that looks right and isn't. The rule must fail at least
@@ -81,7 +81,7 @@ fix, calls the vulnerable function with `PAYLOAD`). It is the fixture for the ru
 yardstick for judging real RED output. CWE-78: `REPRO_TEST` in tests/test_cmdi_oracle.py patches
 `subprocess.run` and asserts no call used `shell=True`.
 
-## 6. Wiring (its own task, after approval)
+## 6. Wiring (its own task, after approval; done for CWE-78 in Task 067)
 - Move the attack list to `payloads/`; dispatch the rule in verifier/trigate.py by category, with
   the fallback for UNOBSERVABLE; add class hints for `mutate_test` if RED names the payload
   differently.
@@ -113,12 +113,14 @@ python -m autosp costs --tenant <dev tenant> --out artifacts/costs
 - Publish `docs/reliability/<date>-<class>.md` in the format of 2026-10-15-baseline.md, failures
   included, and state the model (dev model results are not for pricing, D-038).
 
-## Files for the CWE-78 draft
+## Files for CWE-78 (wired in Task 067)
 - `testapps/cmdi_app/` (app, tests, README)
-- `src/autosp/verifier/payloads/drafts/cwe78.txt`
-- `src/autosp/verifier/cmdi_oracle.py` (draft, not imported by trigate)
-- `tests/test_cmdi_oracle.py` (rule checks, generated test vs. app versions, known-bad table, a
-  proof that attacks never run, the UNOBSERVABLE case, and a guard that the draft is not wired)
-- `tests/fixtures/sarif/semgrep_cmdi.sarif` (hand-written, for the baseline)
+- `src/autosp/verifier/payloads/cwe78.txt`
+- `src/autosp/verifier/cmdi_oracle.py`, reached through `LanguageChecks.cmdi_test`
+- `src/autosp/verifier/rules/cwe78.yml` and `testapps/rule_cases/cwe78_cases.py` (re-scan only)
+- `tests/test_cmdi_oracle.py` (rule checks, generated test vs. app versions, known-bad table,
+  asyncio forms, a proof that attacks never run, the UNOBSERVABLE case, and the wiring)
+- `tests/test_cmdi_loop.py` (Docker: the verifier on each fix, and the whole pipeline)
+- `tests/fixtures/sarif/semgrep_cmdi.sarif` (hand-written)
 
-How to verify: `bash scripts/verify.sh` (the rule tests run offline, without Docker).
+How to verify: `bash scripts/verify.sh`.

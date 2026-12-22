@@ -13,5 +13,5 @@
   Code profiles, injection payloads in messages, and the XSS / IDOR findings. No Semgrep CE registry
   pack (p/default, p/python, p/security-audit, p/owasp-top-ten, p/xss, p/sql-injection) reports the
   XSS or IDOR in our test apps, so those fixtures stand in for what another scanner would report.
-- `semgrep_cmdi.sarif`: hand-written, for the CWE-78 worked example in
-  skills/new-vuln-class (testapps/cmdi_app). Not used by any pipeline test: CWE-78 is not wired.
+- `semgrep_cmdi.sarif`: hand-written, for CWE-78 on testapps/cmdi_app (skills/new-vuln-class).
+  Used by tests/test_cmdi_loop.py (Task 067).

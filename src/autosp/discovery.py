@@ -43,6 +43,9 @@ from autosp.workspace import EXCLUDED
 STAGE = "discovery"
 OSV_NO_PACKAGES = 128  # osv-scanner: no manifest or lock file it recognises
 DEFAULT_SCAN_CWES = ("CWE-89", "CWE-79", "SCA")  # what the built-in scanners can find
+# Gate 3 re-scan only (founder, 2026-12-22): CWE-78 findings come from customers' SARIF and CodeQL
+# outreach, never from `--scan`.
+RESCAN_ONLY_RULES = ("cwe78.yml",)
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 Runner = Callable[[SandboxSpec], SandboxResult]
@@ -134,10 +137,11 @@ def _relative_sarif(raw: str) -> bytes:
 def run_semgrep(
     repo: Path, *, runner: Runner, usage: UsageLog, job_id: str, scanner: ScannerConfig
 ) -> tuple[ScannerRun, bytes | None]:
-    run = ScannerRun("semgrep", scanner.version, scanner.image, rules_hash(), "ok")
     with job_workspace(prefix="autosp-discover-") as ws:
         _copy_repo(repo, ws / "src")
-        shutil.copytree(RULES_DIR, ws / "rules", ignore=shutil.ignore_patterns("*.md"))
+        rules = ws / "rules"
+        shutil.copytree(RULES_DIR, rules, ignore=shutil.ignore_patterns("*.md", *RESCAN_ONLY_RULES))
+        run = ScannerRun("semgrep", scanner.version, scanner.image, rules_hash(rules), "ok")
         readable_by_sandbox(ws)
         spec = SandboxSpec(
             image=scanner.image,

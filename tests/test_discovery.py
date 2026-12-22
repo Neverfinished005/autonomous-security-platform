@@ -74,6 +74,23 @@ def test_semgrep_sarif_goes_through_existing_ingest_with_repo_relative_paths() -
     assert finding.finding_id == uploaded.finding_id  # same id as a customer's own run
 
 
+def test_scan_never_runs_the_cwe78_rule() -> None:
+    """Founder, 2026-12-22: CWE-78 findings come from customers' SARIF and CodeQL, not --scan.
+    Its rule is for Gate 3's re-scan only."""
+    seen: list[list[str]] = []
+
+    def runner(spec: SandboxSpec) -> SandboxResult:
+        if spec.command[0] == "semgrep":
+            seen.append(sorted(p.name for p in (spec.workspace / "rules").iterdir()))
+            return ok(sarif(results=False))
+        return SandboxResult(128, "", "no packages", False, 0.1, "fake-osv")
+
+    discover(APP, "a1", runner=runner, osv=TEST_OSV)
+    assert seen == [["cwe79.yml", "cwe89.yml"]]
+    assert (SRC / "verifier" / "rules" / "cwe78.yml").is_file()  # the re-scan still has it
+    assert "CWE-78" not in DEFAULT_SCAN_CWES
+
+
 def test_zero_results_is_no_findings_never_clean() -> None:
     runner, _ = fake(ok(sarif(results=False)))
     found = discover(APP, "a1", runner=runner, osv=TEST_OSV)

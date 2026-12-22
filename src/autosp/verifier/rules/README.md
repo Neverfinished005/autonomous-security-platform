@@ -4,7 +4,7 @@ Pinned, committed Semgrep CE rules, one file per class autosp remediates. They r
 the sandbox; registry rules are never fetched. Changing a rule changes the rules hash recorded in
 every verification record.
 
-Both rules are taint rules. The source is a value a caller or a request can choose: a function
+All three rules are taint rules. The source is a value a caller or a request can choose: a function
 parameter (not `self`/`cls`, not one annotated `int`, `float` or `bool`) or a request object
 (`flask.request`, `bottle.request`, `self.request`). A module-level constant is never a source.
 
@@ -15,6 +15,11 @@ parameter (not `self`/`cls`, not one annotated `int`, `float` or `bool`) or a re
   literal text has an HTML element tag, or reaching `mark_safe()`, `Markup()` or `HttpResponse()`
   (without `content_type`). Only an HTML-escaping call, a number conversion or URL quoting clears
   it; `strip()`, `replace()` and `str()` do not.
+
+- `cwe78.yml` (Task 067, D-055): the value reaching a shell command (`shell=True`, `os.system`,
+  `os.popen`, `asyncio.create_subprocess_shell`, `sh -c`) or choosing the program a process runs.
+  `shlex.quote` and number conversions clear it; an argument in an argv list is not a sink. Gate 3
+  re-scan only: discovery (`--scan`) leaves it out (founder, 2026-12-22).
 
 `testapps/rule_cases/` holds the cases (`# ruleid:` / `# ok:`); `tests/test_rules.py` runs the
 pinned image on them and requires the hits to match exactly.

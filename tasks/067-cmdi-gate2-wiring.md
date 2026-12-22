@@ -1,7 +1,8 @@
 # Task 067: wire the command-injection Gate 2 rule (CWE-78) into the pipeline
 
-Status: PROPOSED 2026-12-22, waiting for the founder's approval. Item 8, next step (skills/new-vuln-class,
-step 6). No migration, no new dependency, no model call in the build or its tests, no spending.
+Status: APPROVED 2026-12-22 with the founder's answers (section "Founder's answers"); BUILT
+2026-12-22. Item 8, next step (skills/new-vuln-class, step 6). No migration, no new dependency, no
+model call in the build or its tests, no spending.
 
 ## Why
 The CWE-78 worked example exists but nothing runs it: `cmdi-argv-v1-draft`
@@ -102,3 +103,54 @@ follows the same layout:
    come only from customer SARIF and CodeQL outreach for now?
 4. **Baseline:** confirm it waits for P5 (no model calls now, not even free tier). Until then a
    CWE-78 VERIFIED_FIXED in a real run has only the Docker tests and scripted models behind it.
+
+## Founder's answers (2026-12-22)
+1. No process start for the input: NEEDS_HUMAN_REVIEW. The fix may have replaced the shell command
+   with plain code, which is a good fix, but Gate 2 can't prove that by itself. The reason is
+   stated in the report.
+2. `asyncio.create_subprocess_*`: included (FastAPI apps use it). Both the `_exec` and `_shell`
+   forms are tested, each with one bad fix rejected and one correct fix passing.
+3. `--scan`: not now. CWE-78 findings come only from customers' SARIF and CodeQL; recorded in the
+   gaps doc (L8).
+4. Baseline: waits for P5, no model calls now, not even free tier. Until then no document or
+   report claims a success rate for command injection.
+CWE-78 stays opt-in; the default class stays SQL injection. Decision: D-055.
+
+## As built (2026-12-22)
+- `payloads/cwe78.txt` (moved from drafts/); `ORACLE_VERSION = "cmdi-argv-v1"`.
+- `LanguageChecks.cmdi_test` (verifier/checks.py), Python's in python_checks.py; trigate's CWE-78
+  branch writes `test_gate2_cmdi.py` (through `plan.pack.test_file`). All variants skipped for the
+  marker: Gate 2 `n/a`, NEEDS_HUMAN_REVIEW, with `rule=cmdi-argv-v1` and the reason (trigate
+  `NO_PROCESS`) in its details, which the report and PR body list under Gates. Some skipped:
+  INCONCLUSIVE.
+- asyncio: the recorder replaces `asyncio.create_subprocess_exec/shell` (and the same names in
+  `asyncio.subprocess`), and an entry point that returns a coroutine is run with `asyncio.run`.
+- Gate 3: `audit_diff` reports "shell command built from unquoted input" (a shell sink whose
+  command carries a parameter outside `shlex.quote`); `rules/cwe78.yml` (taint mode) with
+  `testapps/rule_cases/cwe78_cases.py`, 10 required hits and 5 quiet lines, exact match.
+- Discovery leaves `cwe78.yml` out (`discovery.RESCAN_ONLY_RULES`), and its rules hash is now of
+  the rules it actually ran.
+- BLUE's class line, `CLASS_NAMES` (evidence pack, speed), the dashboard's corpus classes; the
+  runbook, gaps doc, rules README, SARIF README and the skill.
+- Tests:
+  - tests/test_cmdi_oracle.py: the 4 asyncio forms, and the wiring (replacing the "not wired"
+    guard).
+  - tests/test_cmdi_loop.py, Docker:
+    - the argv fix is VERIFIED_FIXED under the rule;
+    - all 7 known-bad fixes are NOT_FIXED with Gate 2 `fail` and `rule=cmdi-argv-v1`;
+    - a fix that starts no process is NEEDS_HUMAN_REVIEW with the reason;
+    - the whole pipeline with scripted models reaches VERIFIED_FIXED / MERGE_REVIEW and the PR
+      body names the rule.
+  - tests/test_discovery.py: `--scan` never runs the rule.
+  - tests/test_language_packs.py: CWE-78 without a rule is NEEDS_HUMAN_REVIEW.
+  - tests/test_rules.py: the new cases.
+
+## Differences from the brief
+- The reason says "plain code", not "plain Python": shared stages hold no language-specific text
+  (Task 064's test).
+- `--scan` is kept off in two ways, not one: CWE-78 is out of `DEFAULT_SCAN_CWES` and discovery
+  doesn't load the rule, so `--scan --cwes CWE-78` finds nothing either.
+- Known limit: a correct fix by allow-list that keeps the shell (`shell=True` after a regex check)
+  passes Gate 2 but is flagged by Gate 3 (audit and re-scan don't recognise the check): NOT_FIXED,
+  a false alarm, never a false pass. The diff audit follows one level of variables and doesn't
+  read `sh -c` argv lists; the re-scan rule covers those.

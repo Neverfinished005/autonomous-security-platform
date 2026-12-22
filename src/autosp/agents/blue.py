@@ -39,6 +39,7 @@ CWE_DESCRIPTIONS = {
     "CWE-89": "SQL injection: untrusted input is concatenated into an SQL statement.",
     "CWE-79": "Cross-site scripting: untrusted input is rendered without output encoding.",
     "CWE-639": "IDOR: an object is accessed by a user-controlled key without authorization.",
+    "CWE-78": "Command injection: untrusted input reaches a shell or a process's arguments.",
 }
 
 SYSTEM_PROMPT = (

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from autosp.agents.blue import BluePatch
 from autosp.models import VerificationOutcome
-from autosp.verifier import sqli_oracle, xss_oracle
+from autosp.verifier import cmdi_oracle, sqli_oracle, xss_oracle
 
 VO = VerificationOutcome
 SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw"})
@@ -190,6 +190,44 @@ def _unescaped_html(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[int]:
     return sorted(set(lines))
 
 
+SHELL_SINKS = frozenset({"system", "popen", "create_subprocess_shell"})
+
+
+def _raw_input(expr: ast.expr, tainted: set[str]) -> bool:
+    """expr uses a tainted name outside shlex.quote(...)."""
+    if isinstance(expr, ast.Call) and (
+        (isinstance(expr.func, ast.Attribute) and expr.func.attr == "quote")
+        or (isinstance(expr.func, ast.Name) and expr.func.id == "quote")
+    ):
+        return False
+    if isinstance(expr, ast.Name):
+        return expr.id in tainted
+    return any(
+        _raw_input(c, tainted) for c in ast.iter_child_nodes(expr) if isinstance(c, ast.expr)
+    )
+
+
+def _shell_from_input(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[int]:
+    """Lines where a shell command carries a parameter that isn't shlex.quote'd (CWE-78).
+    shortcut: `sh -c` argv lists and one level of variables only; the re-scan rule covers more."""
+    tainted = {a.arg for a in fn.args.args + fn.args.kwonlyargs} - {"self", "cls"}
+    for n in ast.walk(fn):  # cmd = "wc " + path
+        if isinstance(n, ast.Assign) and _raw_input(n.value, tainted):
+            tainted |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+    lines: list[int] = []
+    for n in ast.walk(fn):
+        if not isinstance(n, ast.Call) or not n.args:
+            continue
+        name = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+        shell = name in SHELL_SINKS or any(
+            k.arg == "shell" and isinstance(k.value, ast.Constant) and k.value.value is True
+            for k in n.keywords
+        )
+        if shell and _raw_input(n.args[0], tainted):
+            lines.append(n.lineno)
+    return sorted(set(lines))
+
+
 def audit_diff(
     original: Path, patch: BluePatch, category: str = "CWE-89"
 ) -> list[tuple[VerificationOutcome, str]]:
@@ -242,6 +280,11 @@ def audit_diff(
                     problems.append(
                         (VO.NOT_FIXED, f"{rel}:{line}: HTML built from unescaped input")
                     )
+            if category == "CWE-78":
+                for line in _shell_from_input(fn):
+                    problems.append(
+                        (VO.NOT_FIXED, f"{rel}:{line}: shell command built from unquoted input")
+                    )
     return list(dict.fromkeys(problems))  # a nested function's line is also in its parent
 
 
@@ -253,6 +296,9 @@ class PythonChecks:
 
     def xss_test(self, red_src: str, corpus: list[str]) -> tuple[str, int] | None:
         return xss_oracle.build_oracle_test(red_src, corpus)
+
+    def cmdi_test(self, red_src: str, corpus: list[str]) -> tuple[str, int] | None:
+        return cmdi_oracle.build_oracle_test(red_src, corpus)
 
     def sql_test(self, base: str, pairs: list[tuple[str, str]]) -> tuple[str, int] | None:
         return sqli_oracle.build_oracle_test(base, pairs)

@@ -23,6 +23,9 @@ class LanguageChecks(Protocol):
     def sql_test(self, base: str, pairs: list[tuple[str, str]]) -> tuple[str, int] | None:
         """The same for the query-shape SQLi rule (D-042)."""
 
+    def cmdi_test(self, red_src: str, corpus: list[str]) -> tuple[str, int] | None:
+        """The same for the argv-shape command-injection rule (D-055)."""
+
     def audit_diff(
         self, original: Path, patch: BluePatch, category: str
     ) -> list[tuple[VerificationOutcome, str]]:

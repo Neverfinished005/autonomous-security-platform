@@ -37,7 +37,13 @@ from autosp.github.pr_flow import BRANCH_PREFIX
 from autosp.report import LIMITATIONS, lock_lines, scanner_summary
 from autosp.rollback import ROLLBACK_BRANCH_PREFIX
 
-CLASS_NAMES = {"CWE-89": "SQLi", "CWE-79": "XSS", "CWE-639": "IDOR", "SCA": "Dependency"}
+CLASS_NAMES = {
+    "CWE-89": "SQLi",
+    "CWE-79": "XSS",
+    "CWE-639": "IDOR",
+    "CWE-78": "Command injection",
+    "SCA": "Dependency",
+}
 SQL_FALLBACK = "red-assertions (no observable SQL)"
 SQL_INTERPOLATED = "red-assertions (driver put values into the SQL text)"  # Task 060
 LANGUAGE_NOTE = (

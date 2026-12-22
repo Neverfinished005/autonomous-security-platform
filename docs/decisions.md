@@ -18,12 +18,35 @@ D-052 (2026-12-21) lock upgrades with the project's own tool in a second network
 the new lock checked in code (amends D-048).
 D-053 (2026-12-17) CodeQL discovery for autosp's own outreach on public open-source repos
 (amends D-031 for that use only); D-054 (2026-12-18) Gate 3 re-scan rules in taint mode (amends
-D-039's rules).
+D-039's rules); D-055 (2026-12-22) CWE-78 Gate 2 rule cmdi-argv-v1, opt-in class (amends D-012 for
+CWE-78).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-055 Command injection (CWE-78) Gate 2 rule, opt-in class (DECIDED 2026-12-22, founder,
+  with the Task 067 brief; amends D-012 for CWE-78).** Gate 1 is unchanged (RED's test). Gate 2 is
+  the code-owned rule `cmdi-argv-v1` (verifier/cmdi_oracle.py), reached through
+  `LanguageChecks.cmdi_test` (Task 064). Every way the language starts a process is replaced by a
+  recorder that runs nothing (for Python: subprocess, os.system/popen/exec*/spawn*/posix_spawn,
+  asyncio.create_subprocess_exec/shell); each of RED's entry points runs with a harmless marker,
+  then with each attack (payloads/cwe78.txt).
+  - *Passes:* the attack starts no process (refused); or the same processes start, each with or
+    without a shell as before, and the input is one whole argument, never the program, never read
+    as an option without a `--` before it; in a shell, only as `shlex.quote(input)`.
+  - *Fails (NOT_FIXED):* anything else: unquoted or hand-quoted shell text, a denylist, an
+    argument split or changed, an option injected.
+  - *No process starts even for the marker:* NEEDS_HUMAN_REVIEW, never a pass. The fix may have
+    replaced the command with plain code, which is a good fix, but Gate 2 can't prove it by itself;
+    the reason is in the report. Some variants skipped, errors or timeouts: INCONCLUSIVE.
+  - *Gate 3:* the diff audit flags a changed function whose shell command still carries an
+    unquoted parameter, and the re-scan uses the taint rule rules/cwe78.yml (D-054 style).
+  - *Opt-in:* `--cwes CWE-78` or the tenant's classes; the default stays CWE-89. `--scan` does not
+    look for CWE-78 (its rule is left out of discovery); findings come from customers' SARIF and
+    CodeQL outreach.
+  - *Baseline:* the 5-run baseline waits for P5 (no model calls now, not even free tier). Until
+    it is published, no document or report claims a success rate for command injection.
 - **D-054 Gate 3 re-scan rules in Semgrep taint mode (DECIDED 2026-12-18 with Phase 2 of the brief
   "verifier fix, CodeQL switch, SARIF ingestion"; built in Task 066; amends D-039's rules only).**
   Code findings now come from customers' scanners (SARIF) and, for outreach, CodeQL (D-053). The two

@@ -22,7 +22,13 @@ import psycopg
 from autosp.cost import DEV_MODEL_LABEL
 
 MIN_SAMPLE = 10  # the Task 024 rule
-CLASS_NAMES = {"CWE-89": "SQLi", "CWE-79": "XSS", "CWE-639": "IDOR", "SCA": "Dependency"}
+CLASS_NAMES = {
+    "CWE-89": "SQLi",
+    "CWE-79": "XSS",
+    "CWE-639": "IDOR",
+    "CWE-78": "Command injection",
+    "SCA": "Dependency",
+}
 # (key, label, side): side says whose time it is; never mixed except "time to close".
 STAGES = (
     ("ingest_to_verified", "ingest to verified fix", "autosp"),

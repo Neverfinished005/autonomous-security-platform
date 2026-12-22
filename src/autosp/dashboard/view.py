@@ -29,7 +29,7 @@ UPGRADE_TITLES = {
     "gate3": ("Gate 3", "Regression on the upgrade"),
 }
 _VARIANTS = re.compile(r"variants=(\d+) ran=(\d+) failures=(\d+) errors=(\d+)")
-_CORPUS_CLASSES = ("CWE-89", "CWE-79", "CWE-639")
+_CORPUS_CLASSES = ("CWE-89", "CWE-79", "CWE-639", "CWE-78")
 
 # Outcome keys the dashboard knows how to draw, in the order the summary lists them.
 OUTCOMES = (

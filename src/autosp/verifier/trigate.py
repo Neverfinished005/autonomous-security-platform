@@ -36,7 +36,7 @@ from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tr
 from autosp.testplan import TestPlan
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
-from autosp.verifier import sqli_oracle
+from autosp.verifier import cmdi_oracle, sqli_oracle
 from autosp.verifier.checks import checks_for
 from autosp.verifier.rescan import ScannerConfig
 from autosp.verifier.rescan import rescan as scanner_rescan
@@ -56,6 +56,13 @@ PAYLOAD_UNUSED = (
 # The only reasons the RED-assertion fallback applies (D-042 (a), D-045, Task 060).
 NO_STATEMENTS = sqli_oracle.NO_STATEMENTS
 INTERPOLATED = sqli_oracle.INTERPOLATED
+# D-055, founder 2026-12-22: never a pass. A good fix may have replaced the command with plain
+# code, but the argv-shape rule can't prove that by itself.
+NO_PROCESS = (
+    "argv-shape rule: the input reaches no process start. The fix may have replaced the command "
+    "with plain code that starts no process (a good fix), but Gate 2 can't prove that by itself; a "
+    "human reviews it"
+)
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 VO = VerificationOutcome
@@ -232,6 +239,12 @@ def verify(
         built = checks.xss_test(red_src, corpus)
         if built is not None:
             variants[plan.pack.test_file("gate2_oracle")], expected = built
+    elif red_src is not None and finding.category == "CWE-78" and corpus:
+        # D-055: judged by which processes would start and with what, not RED's assertions.
+        gate2_rule = cmdi_oracle.ORACLE_VERSION
+        built = checks.cmdi_test(red_src, corpus)
+        if built is not None:
+            variants[plan.pack.test_file("gate2_cmdi")], expected = built
     elif red_src is not None:
         variants = _red_assertion_variants(red_src, corpus, finding.category, plan)
         expected = len(variants)
@@ -274,7 +287,13 @@ def verify(
             run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id, plan)
         fallback: list[str] = []
         unreachable = False
-        if gate2_rule == sqli_oracle.ORACLE_VERSION and run.skipped:
+        if gate2_rule == cmdi_oracle.ORACLE_VERSION and run.skipped:
+            if run.skipped == expected and not (run.failures or run.errors):
+                unreachable = True  # no process started for the harmless marker either
+                fallback = [NO_PROCESS]
+            else:
+                fallback = ["some variants skipped by the argv-shape rule; cannot judge"]
+        elif gate2_rule == sqli_oracle.ORACLE_VERSION and run.skipped:
             reason = _unobservable_reason(run.output)
             if reason is None or run.skipped != expected or run.failures or run.errors:
                 fallback = ["some variants skipped by the query-shape rule; cannot judge"]
@@ -302,7 +321,7 @@ def verify(
         code_rule = not gate2_rule.startswith("red-assertions")
         if unreachable:
             gates.append(GateResult("gate2", "n/a", VO.NEEDS_HUMAN_REVIEW, detail))
-        elif fallback and gate2_rule == sqli_oracle.ORACLE_VERSION:
+        elif fallback and gate2_rule in (sqli_oracle.ORACLE_VERSION, cmdi_oracle.ORACLE_VERSION):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
         elif run.timed_out or run.ran < expected or (code_rule and run.errors):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))

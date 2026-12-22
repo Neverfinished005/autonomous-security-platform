@@ -149,6 +149,10 @@ think it's worth doing. Section 3 ranks them.
 - **Risk added:** each class is a new place where a weak Gate 2 could pass a bad fix. The hollow
   Gate 2 incident (D-045, 6 records) shows how that happens.
 - **Worth it:** yes, 2 classes after L2/L4; more only when partner backlogs show which ones matter.
+- **Update 2026-12-22 (Task 067, D-055):** command injection (CWE-78) is now fixable, opt-in
+  (`--cwes CWE-78` or the tenant's classes; the default stays CWE-89), with the code-owned Gate 2
+  rule `cmdi-argv-v1`. Its success rate is not measured: the 5-run baseline waits for P5 (Task
+  058), and nothing may claim a rate until then.
 
 ### L8. Built-in detection is narrow
 - **Where:** discovery.py:45-49 coverage statement ("Semgrep runs 2 autosp rules for Python
@@ -173,6 +177,11 @@ think it's worth doing. Section 3 ranks them.
   covers HTML built in Python. SQLAlchemy `text(f"...")`, here inside an ORM filter
   (fastapi-auth-multi-db), was not found; the SQLi rule matches `execute()` calls only. For P5,
   RED gets those bugs through a hand-written SARIF file, and the result says "scanner missed it".
+- **`--scan` does not look for command injection (founder, 2026-12-22, Task 067).** autosp has a
+  CWE-78 Semgrep rule (rules/cwe78.yml), but only Gate 3's re-scan uses it; discovery leaves it out
+  (discovery.RESCAN_ONLY_RULES) and CWE-78 is not in `DEFAULT_SCAN_CWES`. CWE-78 findings come only
+  from a customer's own SARIF or from CodeQL outreach (D-053). A team with no scanner gets no
+  command-injection findings from autosp. Turning it on is a founder decision.
 - **Related (P5): Django repos can't be measured at all yet.** autosp runs unittest or pytest, and
   neither sets Django up unless pytest-django is in the repo's own lock (pygoat: it isn't), so a
   Django repo's suite never runs and check-repo can't call it ready. P5 therefore has no Django repo,

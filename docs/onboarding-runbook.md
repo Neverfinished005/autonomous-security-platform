@@ -49,7 +49,9 @@ Supported today:
   source builds off; the new lock may change only the upgraded package and what its new version
   needs, and the pull request lists every change. A version outside your own range goes to you.
 - **Classes:** SQL injection, cross-site scripting, insecure direct object references, and
-  dependency upgrades.
+  dependency upgrades. Command injection (CWE-78) only if we turn it on for you, and only for
+  findings your own scanner reports (we don't scan for it ourselves). Its success rate on real
+  code has not been measured yet.
 
 ### A2. Before we start
 - A signed scope and authorization document that names the repositories in scope.

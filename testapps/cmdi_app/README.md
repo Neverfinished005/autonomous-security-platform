@@ -1,4 +1,4 @@
-# cmdi_app: deliberately vulnerable test target (skills/new-vuln-class, CWE-78 draft)
+# cmdi_app: deliberately vulnerable test target (CWE-78, Task 067)
 
 DO NOT DEPLOY. `app/files.py::word_count` builds a shell command from its argument (OS command
 injection, CWE-78). It exists only as the worked example for the new-vuln-class recipe and is only

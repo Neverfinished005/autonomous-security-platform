@@ -1,4 +1,4 @@
-"""DRAFT CWE-78 Gate 2 rule (skills/new-vuln-class): offline, no Docker, nothing wired."""
+"""CWE-78 Gate 2 rule cmdi-argv-v1 (Task 067, D-055): offline, no Docker."""
 
 import re
 import subprocess
@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "testapps" / "cmdi_app"
 ATTACKS = [
     line
-    for line in (ROOT / "src/autosp/verifier/payloads/drafts/cwe78.txt").read_text().splitlines()
+    for line in (ROOT / "src/autosp/verifier/payloads/cwe78.txt").read_text().splitlines()
     if line.strip() and not line.startswith("# ")
 ]
 ORIGINAL = (APP / "app" / "files.py").read_text("utf-8")
@@ -87,6 +87,38 @@ KNOWN_BAD = {
         '    if not __import__("re").match(r"[\\w./]+", path):\n'
         '        raise ValueError("bad file name")\n'
         "    out = subprocess.run(",
+    ),
+}
+
+
+# asyncio (founder, 2026-12-22: FastAPI apps use it): each form with one bad and one correct fix.
+REPRO_ASYNC = """\
+import asyncio
+import unittest
+
+from app.files import word_count
+
+PAYLOAD = "x; echo autosp-injected"
+
+
+class Repro(unittest.TestCase):
+    def test_input_never_reaches_a_shell(self):
+        asyncio.run(word_count(PAYLOAD))
+"""
+ASYNC_HEAD = "import asyncio\nimport shlex\n\n\nasync def word_count(path: str) -> int:\n"
+ASYNC_FORMS = {
+    "exec-sh-c-bad": (
+        "    proc = await asyncio.create_subprocess_exec('sh', '-c', 'wc -w ' + path)\n",
+        1,
+    ),
+    "exec-argv-ok": (
+        "    proc = await asyncio.create_subprocess_exec('wc', '-w', '--', path)\n",
+        0,
+    ),
+    "shell-concat-bad": ("    proc = await asyncio.create_subprocess_shell('wc -w ' + path)\n", 1),
+    "shell-quoted-ok": (
+        "    proc = await asyncio.create_subprocess_shell('wc -w -- ' + shlex.quote(path))\n",
+        0,
     ),
 }
 
@@ -213,10 +245,25 @@ def test_no_process_is_unobservable_not_a_pass(tmp_path: Path) -> None:
     assert counts(output) == (len(ATTACKS), 0, len(ATTACKS)) and UNOBSERVABLE in output
 
 
-# ---------- not wired ----------
+@pytest.mark.parametrize("name", sorted(ASYNC_FORMS))
+def test_asyncio_process_starts_are_judged(tmp_path: Path, name: str) -> None:
+    line, bad = ASYNC_FORMS[name]
+    files_py = ASYNC_HEAD + line + "    out, _ = await proc.communicate()\n    return 0\n"
+    ran, fails, skips = counts(run_oracle(tmp_path, files_py, REPRO_ASYNC))
+    assert ran == len(ATTACKS) and skips == 0, (name, ran, fails, skips)
+    assert (fails >= 1) if bad else (fails == 0), (name, fails)
 
 
-def test_draft_is_not_wired() -> None:
-    assert "cmdi_oracle" not in Path(trigate.__file__).read_text("utf-8")
-    assert load_corpus("CWE-78") == ([], "none")
-    assert "CWE-78" not in triage.TriagePolicy().enabled_cwes
+# ---------- wired (Task 067), and opt-in ----------
+
+
+def test_the_rule_is_wired_and_cwe78_stays_opt_in() -> None:
+    from autosp.verifier.python_checks import PYTHON_CHECKS
+
+    base = mutate_test(REPRO_TEST, MARK)
+    assert base is not None and PYTHON_CHECKS.cmdi_test(base, ATTACKS) is not None
+    assert "cmdi_oracle.ORACLE_VERSION" in Path(trigate.__file__).read_text("utf-8")
+    payloads, version = load_corpus("CWE-78")
+    assert payloads == ATTACKS and version.startswith("cwe78.txt:sha256:")
+    assert ORACLE_VERSION == "cmdi-argv-v1"
+    assert "CWE-78" not in triage.TriagePolicy().enabled_cwes  # the default stays SQL injection

@@ -1,0 +1,62 @@
+# Pinned Semgrep CE rule for the Gate 3 re-scan (Task 067, D-055; taint mode like Task 066).
+# Offline only; never fetched. Cases: testapps/rule_cases/cwe78_cases.py (# ruleid / # ok).
+# Re-scan only: discovery (`--scan`) leaves this file out (founder, 2026-12-22); CWE-78 findings
+# come from customers' SARIF and CodeQL outreach.
+#
+# INPUT is any value a caller or a request can choose: a function parameter (not self/cls, not one
+# annotated int/float/bool) or a request object. It is reported when it reaches a shell command
+# (shell=True, os.system, os.popen, asyncio.create_subprocess_shell, `sh -c`) or chooses the
+# program a process runs. shlex.quote clears it; an argument in an argv list is not a sink.
+rules:
+  - id: autosp.cwe78.command-built-from-input
+    message: A caller- or request-controlled value reaches a shell command or chooses the program run (CWE-78)
+    severity: ERROR
+    languages: [python]
+    metadata: {cwe: CWE-78}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              def $FUNC(..., $ARG, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: int, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: float, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: bool, ...):
+                ...
+          - focus-metavariable: $ARG
+          - metavariable-regex:
+              metavariable: $ARG
+              regex: ^(?!(self|cls)$)
+      - pattern-either:
+          - pattern: flask.request
+          - pattern: bottle.request
+          - pattern: self.request
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: shlex.quote(...)
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: len(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+              - pattern: os.system($CMD)
+              - pattern: os.popen($CMD, ...)
+              - pattern: asyncio.create_subprocess_shell($CMD, ...)
+              - pattern: subprocess.$F([$SH, "-c", $CMD, ...], ...)
+              - pattern: asyncio.create_subprocess_exec($SH, "-c", $CMD, ...)
+              - pattern: subprocess.$F([$CMD, ...], ...)
+              - pattern: asyncio.create_subprocess_exec($CMD, ...)
+              - patterns:
+                  - pattern: os.$EXEC($CMD, ...)
+                  - metavariable-regex:
+                      metavariable: $EXEC
+                      regex: ^(exec|spawn|posix_spawn)
+          - focus-metavariable: $CMD

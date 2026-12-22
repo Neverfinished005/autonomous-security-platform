@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 067 (2026-12-22, D-055): command injection (CWE-78) is a fixable class, opt-in
+  (`--cwes CWE-78`; the default stays CWE-89). Gate 2 is the code-owned rule `cmdi-argv-v1`
+  through Task 064's LanguageChecks, now recording asyncio process starts too; no process for the
+  input is NEEDS_HUMAN_REVIEW with the reason in the report. Gate 3: diff audit plus a taint
+  re-scan rule that `--scan` never runs. No success rate claimed: the baseline waits for P5.
 - Task 061 pip-tools (2026-12-22, D-052): a finding in a hashed requirements.txt with a
   requirements.in is upgraded with `pip-compile --pip-args --only-binary=:all: --no-emit-options
   --upgrade-package NAME==Y` in the run_relock sandbox (only the .in and .txt), header kept with
@@ -51,9 +56,6 @@ Resume from: AGENTS.md, then this file.
   --internal network and throwaway Postgres 16 (pinned by digest), created only by
   `docker_runner._run_with_service` and removed after the run; runs without a service keep network
   none. check-repo names the setting. testapps/pg_app, tests/test_sandbox_service.py.
-- Task 067 brief (2026-12-22, PROPOSED): wire the CWE-78 Gate 2 rule cmdi-argv-v1-draft into
-  the pipeline through Task 064's LanguageChecks (tasks/067-cmdi-gate2-wiring.md). Waits for
-  the founder's answers to its 4 questions.
 - Task 061 brief (2026-12-16, PROPOSED; APPROVED 2026-12-21): lockfile upgrades for uv, poetry and
   pip-tools (item 6). Item 7 waits for P5.
 - Task 060 Part B (2026-12-15, D-042 amended): Gate 2's SQLi rule is `sqli-queryshape-v2`, capturing
