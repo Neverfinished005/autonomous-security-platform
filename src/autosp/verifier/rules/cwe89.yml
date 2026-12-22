@@ -1,27 +1,68 @@
-# Pinned Semgrep CE rules for the Gate 3 re-scan (Task 025, D-039). Offline only; never fetched.
+# Pinned Semgrep CE rules for the Gate 3 re-scan (Task 025, D-039; taint mode, Task 066).
+# Offline only; never fetched. Cases: testapps/rule_cases/cwe89_cases.py (# ruleid / # ok).
+#
+# INPUT is any value a caller or a request can choose: a function parameter (not self/cls, not one
+# annotated int/float/bool) or a request object. SQL is text built from INPUT by `+`, `%`,
+# `.format()` or an f-string, inline or through variables. Only SQL reaching execute() is
+# reported: a wrapper that passes its own parameter straight to execute() builds no SQL.
 rules:
   - id: autosp.cwe89.sql-built-from-strings
-    message: SQL text built from strings reaches a database execute call (CWE-89)
+    message: SQL text built from a caller- or request-controlled value reaches a database execute call (CWE-89)
     severity: ERROR
     languages: [python]
     metadata: {cwe: CWE-89}
-    patterns:
+    mode: taint
+    pattern-sources:
+      - label: INPUT
+        patterns:
+          - pattern-inside: |
+              def $FUNC(..., $ARG, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: int, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: float, ...):
+                ...
+          - pattern-not-inside: |
+              def $FUNC(..., $ARG: bool, ...):
+                ...
+          - focus-metavariable: $ARG
+          - metavariable-regex:
+              metavariable: $ARG
+              regex: ^(?!(self|cls)$)
+      - label: INPUT
+        pattern-either:
+          - pattern: flask.request
+          - pattern: bottle.request
+          - pattern: self.request
+      - label: SQL
+        requires: INPUT
+        pattern-either:
+          - pattern: '"..." + $X'
+          - pattern: '$X + "..."'
+          - pattern: '"..." % $X'
+          - pattern: '"...".format(...)'
+          - pattern: 'f"..."'
+    pattern-propagators:
+      - pattern: $LIST.append($X)
+        from: $X
+        to: $LIST
+      - pattern: $LIST.extend($X)
+        from: $X
+        to: $LIST
+    pattern-sanitizers:
       - pattern-either:
-          - pattern: $DB.$EXEC("..." + $X, ...)
-          - pattern: $DB.$EXEC($X + "...", ...)
-          - pattern: $DB.$EXEC("..." % $X, ...)
-          - pattern: $DB.$EXEC("...".format(...), ...)
-          - pattern: $DB.$EXEC(f"...", ...)
-          - patterns:
-              - pattern-inside: |
-                  $Q = <... "..." + $X ...>
-                  ...
-              - pattern: $DB.$EXEC($Q, ...)
-          - patterns:
-              - pattern-inside: |
-                  $Q = f"..."
-                  ...
-              - pattern: $DB.$EXEC($Q, ...)
-      - metavariable-regex:
-          metavariable: $EXEC
-          regex: ^(execute|executemany|executescript|raw)$
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: len(...)
+          - pattern: uuid.UUID(...)
+    pattern-sinks:
+      - requires: SQL
+        patterns:
+          - pattern: $DB.$EXEC($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(execute|executemany|executescript|raw)$

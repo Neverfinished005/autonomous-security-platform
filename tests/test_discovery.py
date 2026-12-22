@@ -172,7 +172,14 @@ def test_report_shows_discovery_with_coverage() -> None:
 @pytest.mark.usefixtures("docker")
 @pytest.mark.parametrize(
     "app, expected",
-    [("sqli_app", ["CWE-89"]), ("xss_app", ["CWE-79"]), ("idor_app", []), ("sca_app", ["SCA"])],
+    [
+        ("sqli_app", ["CWE-89"]),
+        # One flow, two hits: render_greeting() builds the HTML and render_page() wraps its
+        # result. Semgrep CE taint is per function, so the call result counts as unescaped too.
+        ("xss_app", ["CWE-79", "CWE-79"]),
+        ("idor_app", []),
+        ("sca_app", ["SCA"]),
+    ],
 )
 def test_real_scanners_on_testapps(app: str, expected: list[str]) -> None:
     found = discover(TESTAPPS / app, "a1", osv=TEST_OSV)

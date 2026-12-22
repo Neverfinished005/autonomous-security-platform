@@ -33,6 +33,12 @@ Resume from: AGENTS.md, then this file.
   methods, nested functions and functions under if/try, not only module-level ones
   (tests/test_audit_methods.py). Branch `local-language-packs` (also local) is an older, overlapping
   build; what was wanted is ported in 063 and 064. Don't merge it (its D-047/D-048 clash with main's).
+- 2026-12-17: **Task 065 BUILT, not pushed** (D-053). `scan`/`run --scan` take `--codeql OWNER/NAME`:
+  the official CodeQL 2.27.7 bundle (sha256-pinned) runs in the sandbox with `--build-mode=none` on
+  a public, OSI-licensed, GitHub-hosted repo whose clean HEAD exists there; anything else is a
+  stated refusal. Operator flag only. Three public uv.lock repos: our two rules 1 finding (a false
+  positive), CodeQL 9; on vibe-playground CodeQL finds 4 of 12 planted holes. Licence reading needs
+  counsel before any commercial use. Verify: 1424 passed.
 - 2026-12-13: **P5 ON HOLD until a paid model key** (founder). Task 058 free tier: 5 valid runs
   (a1, a2n, b1n, b2n, e1n), all E0. RED on Gemma ends at its step limit without `finish`, and 38-76%
   of calls hit 503 overload first; free runs can't give a P5 signal. Interrupted runs (b1, e1, a2,

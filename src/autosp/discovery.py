@@ -7,6 +7,10 @@ Semgrep rules. Their output goes into the existing ingest path unchanged. No mod
 Honesty rules (D-044): a scan with no findings is NO_FINDINGS (report.py), never
 "clean" or "secure"; a scanner that could not run is an error, never zero findings; the coverage
 statement accompanies every discovery record.
+
+Task 065 (D-053): for autosp's own open-source outreach, an operator can add CodeQL with
+`--codeql OWNER/NAME`. It runs only after codeql.check_repository allows it (public, OSI-licensed,
+clean checkout of a commit hosted on GitHub.com); a refusal is a scanner error, never zero findings.
 """
 
 from __future__ import annotations
@@ -18,12 +22,14 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from autosp import codeql as cq
 from autosp.ingest import parse_sarif
 from autosp.ingest.sca import parse_osv
 from autosp.models import Finding
 from autosp.report import scanner_summary
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
+from autosp.testplan import image_present
 from autosp.usage import SandboxUsage, UsageLog
 from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
 from autosp.verifier.rescan import (
@@ -37,14 +43,16 @@ from autosp.workspace import EXCLUDED
 STAGE = "discovery"
 OSV_NO_PACKAGES = 128  # osv-scanner: no manifest or lock file it recognises
 DEFAULT_SCAN_CWES = ("CWE-89", "CWE-79", "SCA")  # what the built-in scanners can find
+SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 
 
-def coverage_statement(osv_db_date: str | None) -> str:
-    """The fixed coverage line printed with every discovery record (founder, 2026-10-22)."""
+def coverage_statement(osv_db_date: str | None, codeql: cq.CodeqlConfig | None = None) -> str:
+    """The fixed coverage line printed with every discovery record (founder, 2026-10-22), plus
+    one sentence when CodeQL ran (Task 065)."""
     db = osv_db_date[:10] if osv_db_date else "unknown (database unavailable)"
-    return (
+    line = (
         "Built-in coverage is narrow. Semgrep runs 2 autosp rules for Python only: SQL built from "
         "strings reaching execute() (CWE-89) and HTML built from unescaped input (CWE-79). No "
         "built-in rule detects IDOR or any other class. osv-scanner checks dependencies in "
@@ -52,11 +60,17 @@ def coverage_statement(osv_db_date: str | None) -> str:
         f"{db}. These rules have been validated only on autosp's test apps. No findings does not "
         "mean the code is secure."
     )
+    if codeql is not None:
+        line += (
+            f" CodeQL {codeql.version} ran GitHub's default code-scanning queries for Python "
+            f"({codeql.suite}) on this public open-source repository, for autosp's outreach only."
+        )
+    return line
 
 
 @dataclass
 class ScannerRun:
-    name: str  # "semgrep" | "osv-scanner"
+    name: str  # "semgrep" | "osv-scanner" | "codeql"
     version: str
     image: str
     ruleset: str  # Semgrep rules hash, or the OSV database date
@@ -72,17 +86,26 @@ class ScannerRun:
 class Discovery:
     scanners: list[ScannerRun]
     coverage: str
-    sarif: bytes | None = None  # Semgrep output, paths made repo-relative; None on error
+    # One SARIF document with a run per code scanner that succeeded (Semgrep, CodeQL), paths
+    # repo-relative; None when none did.
+    sarif: bytes | None = None
     osv: bytes | None = None  # osv-scanner JSON; None on error or nothing to scan
     code_findings: list[Finding] = field(default_factory=list)
     dependency_findings: list[Finding] = field(default_factory=list)
+    codeql: dict[str, str] | None = None  # Task 065: the licence evidence CodeQL ran on
 
     @property
     def any_error(self) -> bool:
         return any(not s.status.startswith("ok") for s in self.scanners)
 
     def record(self) -> dict[str, Any]:
-        return {"scanners": [asdict(s) for s in self.scanners], "coverage": self.coverage}
+        rec: dict[str, Any] = {
+            "scanners": [asdict(s) for s in self.scanners],
+            "coverage": self.coverage,
+        }
+        if self.codeql is not None:
+            rec["codeql"] = self.codeql
+        return rec
 
     def lines(self) -> list[str]:
         return [*(s.summary() for s in self.scanners), self.coverage]
@@ -200,6 +223,80 @@ def run_osv(
     return run, (result.stdout or '{"results": []}').encode()
 
 
+def run_codeql(
+    repo: Path,
+    slug: str,
+    *,
+    runner: Runner,
+    usage: UsageLog,
+    job_id: str,
+    cfg: cq.CodeqlConfig,
+    get: cq.GitHubGet = cq.github_get,
+    image_ok: Callable[[str], bool] = image_present,
+) -> tuple[ScannerRun, bytes | None, dict[str, str] | None]:
+    """Task 065: CodeQL on a public open-source repository, after the licence check allows it.
+    Returns the scanner run, its SARIF (None on refusal or error) and the licence evidence."""
+    image = cq.image_tag(cfg)
+    ruleset = f"{cfg.suite} (bundle sha256:{cfg.bundle_sha256[:16]})"
+    run = ScannerRun("codeql", cfg.version, image, ruleset, "ok")
+    try:
+        evidence = cq.check_repository(slug, repo, cfg, get=get)
+    except cq.CodeqlRefused as exc:
+        run.status = f"error: refused: {exc}"
+        return run, None, None
+    run.note = (
+        f"{evidence.repository} at {evidence.commit[:12]}, public, licence {evidence.licence}"
+    )
+    if not image_ok(image):
+        run.status = "error: the CodeQL image is not built (run scripts/setup-codeql.sh)"
+        return run, None, evidence.as_dict()
+    raw: str | None = None
+    with job_workspace(prefix="autosp-discover-codeql-") as ws:
+        _copy_repo(repo, ws / "src")
+        cq.prepare_workspace(ws)
+        spec = cq.analysis_spec(ws, image, cfg)
+        try:
+            result = runner(spec)
+        except OSError:
+            run.status = "error: CodeQL could not be started (is Docker running?)"
+            return run, None, evidence.as_dict()
+        out = ws / cq.SARIF_PATH
+        if out.is_file():
+            raw = out.read_text("utf-8")
+    usage.record(SandboxUsage(job_id, "-", STAGE, result.wall_seconds, float(spec.cpus)))
+    if result.timed_out:
+        run.status = "error: CodeQL timed out"
+        return run, None, evidence.as_dict()
+    if result.exit_code != 0:
+        tail = " ".join((result.stderr or result.stdout).split())[-300:]
+        run.status = f"error: CodeQL exited with code {result.exit_code}: {tail}".rstrip(": ")
+        return run, None, evidence.as_dict()
+    if raw is None:
+        run.status = "error: CodeQL wrote no SARIF"
+        return run, None, evidence.as_dict()
+    try:
+        doc = json.loads(raw)
+        invocations = [i for r in doc.get("runs") or [] for i in r.get("invocations") or []]
+    except (json.JSONDecodeError, AttributeError):
+        run.status = "error: CodeQL output was not SARIF"
+        return run, None, evidence.as_dict()
+    if any(i.get("executionSuccessful") is False for i in invocations):
+        run.status = "error: CodeQL reported an unsuccessful run"
+        return run, None, evidence.as_dict()
+    return run, json.dumps(doc, sort_keys=True).encode(), evidence.as_dict()
+
+
+def merge_sarif(documents: list[bytes]) -> bytes | None:
+    """One SARIF 2.1.0 document holding every run of the given documents, in order. Finding ids
+    don't change: the ingest key includes the tool, so runs of different tools never collide."""
+    if not documents:
+        return None
+    if len(documents) == 1:
+        return documents[0]
+    runs = [r for d in documents for r in json.loads(d).get("runs") or []]
+    return json.dumps({"version": "2.1.0", "$schema": SARIF_SCHEMA, "runs": runs}).encode()
+
+
 def discover(
     repo: Path,
     assessment_id: str,
@@ -209,17 +306,45 @@ def discover(
     job_id: str = "discovery",
     scanner: ScannerConfig | None = None,
     osv: OsvConfig | None = None,
+    codeql_repo: str | None = None,
+    codeql: cq.CodeqlConfig | None = None,
+    github_get: cq.GitHubGet = cq.github_get,
+    codeql_image_ok: Callable[[str], bool] = image_present,
 ) -> Discovery:
-    """Run both scanners and parse their output with the existing ingest code. No model calls."""
+    """Run the scanners and parse their output with the existing ingest code. No model calls.
+    CodeQL runs only when the operator named the GitHub repository (`codeql_repo`, Task 065)."""
     usage = usage or UsageLog()
     osv_cfg = osv or load_osv()
     sem, sarif = run_semgrep(repo, runner=runner, usage=usage, job_id=job_id,
                              scanner=scanner or load_scanner())  # fmt: skip
+    scanners = [sem]
+    codeql_sarif: bytes | None = None
+    evidence: dict[str, str] | None = None
+    cq_cfg: cq.CodeqlConfig | None = None
+    cq_run: ScannerRun | None = None
+    if codeql_repo is not None:
+        cq_cfg = codeql or cq.load_codeql()
+        cq_run, codeql_sarif, evidence = run_codeql(
+            repo, codeql_repo, runner=runner, usage=usage, job_id=job_id, cfg=cq_cfg,
+            get=github_get, image_ok=codeql_image_ok,
+        )  # fmt: skip
+        scanners.append(cq_run)
     dep, osv_raw = run_osv(repo, runner=runner, usage=usage, job_id=job_id, cfg=osv_cfg)
-    found = Discovery([sem, dep], coverage_statement(db_status(osv_cfg)[0]), sarif, osv_raw)
+    scanners.append(dep)
+    ran = cq_cfg if codeql_sarif is not None else None
+    found = Discovery(
+        scanners,
+        coverage_statement(db_status(osv_cfg)[0], ran),
+        merge_sarif([d for d in (sarif, codeql_sarif) if d is not None]),
+        osv_raw,
+        codeql=evidence,
+    )
     if sarif is not None:
-        found.code_findings = parse_sarif(sarif, assessment_id).findings
-        sem.findings = len(found.code_findings)
+        sem.findings = len(parse_sarif(sarif, assessment_id).findings)
+    if cq_run is not None and codeql_sarif is not None:
+        cq_run.findings = len(parse_sarif(codeql_sarif, assessment_id).findings)
+    if found.sarif is not None:
+        found.code_findings = parse_sarif(found.sarif, assessment_id).findings
     if osv_raw is not None:
         found.dependency_findings = [f for f, _ in parse_osv(osv_raw, assessment_id, repo)]
         dep.findings = len(found.dependency_findings)

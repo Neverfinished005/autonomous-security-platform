@@ -16,11 +16,50 @@ traced execution of the finding's statement instead of an import check; D-051 (2
 test run with a service gets its own --internal network and Postgres (amends "no network");
 D-052 (2026-12-21) lock upgrades with the project's own tool in a second networked run, builds off,
 the new lock checked in code (amends D-048).
+D-053 (2026-12-17) CodeQL discovery for autosp's own outreach on public open-source repos
+(amends D-031 for that use only); D-054 (2026-12-18) Gate 3 re-scan rules in taint mode (amends
+D-039's rules).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-054 Gate 3 re-scan rules in Semgrep taint mode (DECIDED 2026-12-18 with Phase 2 of the brief
+  "verifier fix, CodeQL switch, SARIF ingestion"; built in Task 066; amends D-039's rules only).**
+  Code findings now come from customers' scanners (SARIF) and, for outreach, CodeQL (D-053). The two
+  autosp rules are the re-scan that re-checks a fix.
+  - *Why:* Phase 0's `xss-fstring-strip` patch (strip `<script>`, switch `+` to an f-string)
+    passed Gate 3 and reached MERGE_REVIEW, because the CWE-79 rule matched only `+`. The same rule
+    reported a hard-coded style block on memegen.
+  - *What:* the source is a function parameter or a request object, never a module-level constant.
+    Both rules catch `+`, f-string, `.format()` and `%`, inline and through variables. CWE-89
+    reports only SQL built from that input reaching `execute()`, via taint labels. CWE-79 accepts
+    only HTML-escaping, URL quoting or number conversion as a fix.
+  - *Unchanged:* rule ids, offline pinned image, location-tolerant comparison, outcomes (a scanner
+    error is never a pass).
+  - *Known limits:* per-function taint, so one flow through a helper gives two hits. Comprehensions
+    are not followed. Allow-lists and hand-written escapes are not recognised; the latter gives a
+    false alarm, never a false pass.
+- **D-053 CodeQL as a discovery source for public open-source repositories (DECIDED 2026-12-17
+  with the Phase 1 brief "verifier fix, CodeQL switch, SARIF ingestion", which records the D-044
+  reversal as approved; built in Task 065; amends D-031 for this one use).** Licensing is NOT
+  settled: counsel to confirm before outreach relies on it.
+  - *What the CodeQL CLI terms allow* (github/codeql-cli-binaries LICENSE.md, read 2026-12-17):
+    analysis only of an Open Source Codebase (released under an OSI-approved licence); databases
+    for automated analysis only if that codebase is hosted and maintained on GitHub.com; never as a
+    hosted solution for others; never distributed.
+  - *Enforced in code before CodeQL runs* (`codeql.check_repository`): GitHub's API reports the
+    repository public, not archived, under an SPDX licence on the OSI list in config/codeql.toml
+    (NOASSERTION and unlisted ids refused); the checkout has no modified or untracked files and its
+    HEAD commit exists in that repository. A failed check is a scanner error, never zero findings.
+  - *Who can start it:* only an operator's `scan`/`run --scan --codeql OWNER/NAME`. Not the webhook
+    service, tenant policy or repo files. Customers stay on SARIF they produce (D-031 unchanged).
+  - *How it runs:* the official bundle, sha256-pinned, in a local `autosp-codeql` image (never
+    pushed), in the sandbox with network `none`, `--build-mode=none` (no repo code runs), GitHub's
+    default `python-code-scanning.qls` suite. Findings enter through the unchanged `parse_sarif`.
+  - *For counsel:* whether a commercial company's outreach (findings and fix PRs sent to
+    maintainers) counts as "analysis on the Open Source Codebase". Nothing assumes CodeQL or the
+    Semgrep community rules can be offered to customers.
 - **D-052 Lock upgrades with the project's own tool (DECIDED 2026-12-21, founder; amends D-048's
   "one networked step, which never sees the repo"; Task 061).** Founder's answers:
   - *A second networked sandbox run, for the resolver only:* `docker_runner.run_relock`, built like
