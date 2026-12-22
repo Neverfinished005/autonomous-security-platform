@@ -177,7 +177,7 @@ SECOND_QUERY = PATCHED_DB + (
 PARAMETERIZED_LINE = (
     '    cur = conn.execute("SELECT id, name FROM users WHERE name = ?", (name,))\n'
 )
-# Phase 0 sqli-format-strip (Task 063): a keyword strip, then .format() through a variable.
+# Phase 0 sqli-format-strip (Task 066): a keyword strip, then .format() through a variable.
 FORMAT_STRIP_DB = PATCHED_DB.replace(
     PARAMETERIZED_LINE,
     '    name = name.replace(" OR ", " ")\n'

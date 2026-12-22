@@ -16,17 +16,17 @@ traced execution of the finding's statement instead of an import check; D-051 (2
 test run with a service gets its own --internal network and Postgres (amends "no network");
 D-052 (2026-12-21) lock upgrades with the project's own tool in a second networked run, builds off,
 the new lock checked in code (amends D-048).
-D-052 (2026-12-17) CodeQL discovery for autosp's own outreach on public open-source repos
-(amends D-031 for that use only); D-053 (2026-12-18) Gate 3 re-scan rules in taint mode (amends
+D-053 (2026-12-17) CodeQL discovery for autosp's own outreach on public open-source repos
+(amends D-031 for that use only); D-054 (2026-12-18) Gate 3 re-scan rules in taint mode (amends
 D-039's rules).
 
 ## OPEN
 (none)
 
 ## DECIDED
-- **D-053 Gate 3 re-scan rules in Semgrep taint mode (DECIDED 2026-12-18 with Phase 2 of the brief
-  "verifier fix, CodeQL switch, SARIF ingestion"; built in Task 063; amends D-039's rules only).**
-  Code findings now come from customers' scanners (SARIF) and, for outreach, CodeQL (D-052). The two
+- **D-054 Gate 3 re-scan rules in Semgrep taint mode (DECIDED 2026-12-18 with Phase 2 of the brief
+  "verifier fix, CodeQL switch, SARIF ingestion"; built in Task 066; amends D-039's rules only).**
+  Code findings now come from customers' scanners (SARIF) and, for outreach, CodeQL (D-053). The two
   autosp rules are the re-scan that re-checks a fix.
   - *Why:* Phase 0's `xss-fstring-strip` patch (strip `<script>`, switch `+` to an f-string)
     passed Gate 3 and reached MERGE_REVIEW, because the CWE-79 rule matched only `+`. The same rule
@@ -40,9 +40,9 @@ D-039's rules).
   - *Known limits:* per-function taint, so one flow through a helper gives two hits. Comprehensions
     are not followed. Allow-lists and hand-written escapes are not recognised; the latter gives a
     false alarm, never a false pass.
-- **D-052 CodeQL as a discovery source for public open-source repositories (DECIDED 2026-12-17
+- **D-053 CodeQL as a discovery source for public open-source repositories (DECIDED 2026-12-17
   with the Phase 1 brief "verifier fix, CodeQL switch, SARIF ingestion", which records the D-044
-  reversal as approved; built in Task 062; amends D-031 for this one use).** Licensing is NOT
+  reversal as approved; built in Task 065; amends D-031 for this one use).** Licensing is NOT
   settled: counsel to confirm before outreach relies on it.
   - *What the CodeQL CLI terms allow* (github/codeql-cli-binaries LICENSE.md, read 2026-12-17):
     analysis only of an Open Source Codebase (released under an OSI-approved licence); databases

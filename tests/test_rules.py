@@ -1,4 +1,4 @@
-"""Task 063: the Gate 3 re-scan rules in taint mode, run for real on annotated cases.
+"""Task 066: the Gate 3 re-scan rules in taint mode, run for real on annotated cases.
 
 testapps/rule_cases/*.py mark each required hit with `# ruleid: <rule id>` on the line above it,
 and each line that must stay quiet with `# ok: <rule id>`. The pinned Semgrep image scans the

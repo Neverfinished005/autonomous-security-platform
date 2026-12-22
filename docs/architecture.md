@@ -34,7 +34,7 @@ Source: blueprint Part C.5-C.11.
     run Semgrep (autosp's committed rules) and osv-scanner in the offline sandbox; output feeds the
     existing ingest. `discovery.completed` audit entry; every record carries the coverage statement;
     no findings is never "clean", a scanner error is never zero findings.
-  - CodeQL for outreach (`codeql.py`, Task 062, D-052): `--codeql OWNER/NAME` adds CodeQL to
+  - CodeQL for outreach (`codeql.py`, Task 065, D-053): `--codeql OWNER/NAME` adds CodeQL to
     discovery for a public, OSI-licensed GitHub.com repository only (checked through GitHub's API
     and the checkout before it runs). Local `autosp-codeql` image (scripts/setup-codeql.sh), sandbox
     with network `none`; its SARIF joins Semgrep's as a second run, counts kept per scanner.

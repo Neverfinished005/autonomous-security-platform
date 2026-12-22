@@ -1,4 +1,4 @@
-# Gate 3 re-scan rules (Task 025, D-039; taint mode since Task 063)
+# Gate 3 re-scan rules (Task 025, D-039; taint mode since Task 066)
 
 Pinned, committed Semgrep CE rules, one file per class autosp remediates. They run offline inside
 the sandbox; registry rules are never fetched. Changing a rule changes the rules hash recorded in

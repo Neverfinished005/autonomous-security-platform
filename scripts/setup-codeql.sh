@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the local autosp CodeQL image (Task 062, D-052): downloads the CodeQL bundle named in
+# Build the local autosp CodeQL image (Task 065, D-053): downloads the CodeQL bundle named in
 # config/codeql.toml (network; no customer code), checks its sha256, and builds the image with
 # --network none. The image stays local: never push it (the CodeQL terms forbid distribution).
 # For autosp's open-source outreach only: see `--codeql` on `scan` and `run`.

@@ -1,4 +1,4 @@
-# autosp CodeQL image (Task 062, D-052): a digest-pinned python base (the CodeQL Python extractor
+# autosp CodeQL image (Task 065, D-053): a digest-pinned python base (the CodeQL Python extractor
 # needs python3) plus the official CodeQL bundle, its sha256 checked against config/codeql.toml
 # before the build. Built by scripts/setup-codeql.sh with `--network none`; the build context holds
 # only this file and the bundle, never customer code. Local only: never pushed (CodeQL terms forbid

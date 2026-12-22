@@ -5,7 +5,7 @@ use the generic profile and are reported as warnings so nothing is silently gues
 
 autosp ingests CodeQL SARIF that the customer produced; it never runs the CodeQL CLI on customer
 code (CodeQL CLI license restriction, docs/decisions.md D-031). The one exception is autosp's own
-open-source outreach on public, OSI-licensed GitHub.com repositories (Task 062, D-052, codeql.py).
+open-source outreach on public, OSI-licensed GitHub.com repositories (Task 065, D-053, codeql.py).
 """
 
 from __future__ import annotations

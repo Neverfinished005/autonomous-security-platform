@@ -1,8 +1,8 @@
-# Task 062: CodeQL discovery for public open-source repositories
+# Task 065: CodeQL discovery for public open-source repositories
 
 Status: BUILT 2026-12-17 on local branch feat/sandbox-deps, not pushed. Requested by the Phase 1
 brief ("AUTOSP: verifier fix, CodeQL switch, SARIF ingestion"; D-044 reversal approved there).
-Decision: D-052 (amends D-031 for this one use). Licensing: counsel to confirm (see "Licence").
+Decision: D-053 (amends D-031 for this one use). Licensing: counsel to confirm (see "Licence").
 
 ## Goal
 For autosp's own open-source outreach, an operator can have autosp run CodeQL on a public GitHub.com
@@ -48,4 +48,4 @@ maintainers) is "analysis on the Open Source Codebase" or a use the terms don't 
    coverage statement names CodeQL when it ran.
 4. cli.py: `--codeql OWNER/NAME` on `scan` and `run`.
 5. ingest/sarif.py: read rules from `tool.extensions` as well as `tool.driver` (if real output needs it).
-6. Tests; docs (D-052, architecture, PROGRESS); scripts/setup-codeql.sh.
+6. Tests; docs (D-053, architecture, PROGRESS); scripts/setup-codeql.sh.

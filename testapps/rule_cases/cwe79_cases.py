@@ -1,5 +1,5 @@
 # ruff: noqa: UP031, UP032  (the %, .format() and f-string forms are the point of these cases)
-"""CWE-79 rule cases (Task 063). DELIBERATELY VULNERABLE - scanner test input only, never run.
+"""CWE-79 rule cases (Task 066). DELIBERATELY VULNERABLE - scanner test input only, never run.
 
 `# ruleid: autosp.cwe79.html-built-from-unescaped-input` marks the next line as a required hit
 and `# ok: autosp.cwe79.html-built-from-unescaped-input` as a line that must not hit; any other

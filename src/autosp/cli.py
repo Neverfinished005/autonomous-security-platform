@@ -77,7 +77,7 @@ from autosp.usage import UsageLog
 
 
 def _codeql_flag(p: argparse.ArgumentParser) -> None:
-    """Task 062 (D-052): operator-only; CodeQL never starts any other way."""
+    """Task 065 (D-053): operator-only; CodeQL never starts any other way."""
     p.add_argument(
         "--codeql",
         metavar="OWNER/NAME",

@@ -1,4 +1,4 @@
-# CodeQL discovery for public open-source repositories (Task 062, D-052). Operator-run outreach
+# CodeQL discovery for public open-source repositories (Task 065, D-053). Operator-run outreach
 # only: started by `scan`/`run --codeql OWNER/NAME`, never by the webhook service or tenant config.
 # scripts/setup-codeql.sh downloads the bundle (network, no customer code), checks bundle_sha256,
 # and builds the local autosp-codeql image with --network none. Checked 2026-12-17.

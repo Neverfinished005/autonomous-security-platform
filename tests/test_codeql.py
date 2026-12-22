@@ -1,4 +1,4 @@
-"""Task 062 (D-052): CodeQL discovery for public open-source repositories, licence-gated."""
+"""Task 065 (D-053): CodeQL discovery for public open-source repositories, licence-gated."""
 
 from __future__ import annotations
 

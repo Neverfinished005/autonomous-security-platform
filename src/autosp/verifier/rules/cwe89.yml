@@ -1,4 +1,4 @@
-# Pinned Semgrep CE rules for the Gate 3 re-scan (Task 025, D-039; taint mode, Task 063).
+# Pinned Semgrep CE rules for the Gate 3 re-scan (Task 025, D-039; taint mode, Task 066).
 # Offline only; never fetched. Cases: testapps/rule_cases/cwe89_cases.py (# ruleid / # ok).
 #
 # INPUT is any value a caller or a request can choose: a function parameter (not self/cls, not one

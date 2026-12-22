@@ -6,7 +6,7 @@
   dropped), to keep the file small. The result itself is untouched.
 - `codeql_2.27.7_real.sarif`: **real** CodeQL 2.27.7 output (`codeql database analyze` with
   `python-code-scanning.qls`, run by autosp's sandbox on amin-ale/vibe-playground @ 23b0b03, MIT
-  licence, 2026-12-17, Task 062). Trimmed to two of its five results (py/sql-injection and one
+  licence, 2026-12-17, Task 065). Trimmed to two of its five results (py/sql-injection and one
   py/path-injection), the rules they reference (help text and code flows dropped) and one artifact.
   Structure (rules under `tool.driver`, `rule.index`, both partial fingerprints) is CodeQL's own.
 - The other files are hand-written to the SARIF spec and cover cases real runs don't: CodeQL and Snyk

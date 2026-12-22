@@ -1,7 +1,7 @@
-# Task 063: Gate 3 re-scan rules in Semgrep taint mode
+# Task 066: Gate 3 re-scan rules in Semgrep taint mode
 
 Status: BUILT 2026-12-18 on local branch feat/sandbox-deps, not pushed. Requested by Phase 2 of the
-brief "AUTOSP: verifier fix, CodeQL switch, SARIF ingestion". Decision: D-053 (amends D-039's
+brief "AUTOSP: verifier fix, CodeQL switch, SARIF ingestion". Decision: D-054 (amends D-039's
 rules; the comparison, outcomes and pinning are unchanged).
 
 ## Why

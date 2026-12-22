@@ -1,4 +1,4 @@
-"""CodeQL discovery for public open-source repositories (Task 062, D-052; amends D-031 here).
+"""CodeQL discovery for public open-source repositories (Task 065, D-053; amends D-031 here).
 
 Operator-run outreach only. The CodeQL CLI terms (github/codeql-cli-binaries LICENSE.md) allow
 analysis only of an Open Source Codebase (released under an OSI-approved licence), allow automated

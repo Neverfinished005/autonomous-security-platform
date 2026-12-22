@@ -8,7 +8,7 @@ Honesty rules (D-044): a scan with no findings is NO_FINDINGS (report.py), never
 "clean" or "secure"; a scanner that could not run is an error, never zero findings; the coverage
 statement accompanies every discovery record.
 
-Task 062 (D-052): for autosp's own open-source outreach, an operator can add CodeQL with
+Task 065 (D-053): for autosp's own open-source outreach, an operator can add CodeQL with
 `--codeql OWNER/NAME`. It runs only after codeql.check_repository allows it (public, OSI-licensed,
 clean checkout of a commit hosted on GitHub.com); a refusal is a scanner error, never zero findings.
 """
@@ -50,7 +50,7 @@ Runner = Callable[[SandboxSpec], SandboxResult]
 
 def coverage_statement(osv_db_date: str | None, codeql: cq.CodeqlConfig | None = None) -> str:
     """The fixed coverage line printed with every discovery record (founder, 2026-10-22), plus
-    one sentence when CodeQL ran (Task 062)."""
+    one sentence when CodeQL ran (Task 065)."""
     db = osv_db_date[:10] if osv_db_date else "unknown (database unavailable)"
     line = (
         "Built-in coverage is narrow. Semgrep runs 2 autosp rules for Python only: SQL built from "
@@ -92,7 +92,7 @@ class Discovery:
     osv: bytes | None = None  # osv-scanner JSON; None on error or nothing to scan
     code_findings: list[Finding] = field(default_factory=list)
     dependency_findings: list[Finding] = field(default_factory=list)
-    codeql: dict[str, str] | None = None  # Task 062: the licence evidence CodeQL ran on
+    codeql: dict[str, str] | None = None  # Task 065: the licence evidence CodeQL ran on
 
     @property
     def any_error(self) -> bool:
@@ -234,7 +234,7 @@ def run_codeql(
     get: cq.GitHubGet = cq.github_get,
     image_ok: Callable[[str], bool] = image_present,
 ) -> tuple[ScannerRun, bytes | None, dict[str, str] | None]:
-    """Task 062: CodeQL on a public open-source repository, after the licence check allows it.
+    """Task 065: CodeQL on a public open-source repository, after the licence check allows it.
     Returns the scanner run, its SARIF (None on refusal or error) and the licence evidence."""
     image = cq.image_tag(cfg)
     ruleset = f"{cfg.suite} (bundle sha256:{cfg.bundle_sha256[:16]})"
@@ -312,7 +312,7 @@ def discover(
     codeql_image_ok: Callable[[str], bool] = image_present,
 ) -> Discovery:
     """Run the scanners and parse their output with the existing ingest code. No model calls.
-    CodeQL runs only when the operator named the GitHub repository (`codeql_repo`, Task 062)."""
+    CodeQL runs only when the operator named the GitHub repository (`codeql_repo`, Task 065)."""
     usage = usage or UsageLog()
     osv_cfg = osv or load_osv()
     sem, sarif = run_semgrep(repo, runner=runner, usage=usage, job_id=job_id,
