@@ -138,3 +138,25 @@ no new autosp dependency. Item 7 (language-pack refactor) is untouched; it waits
 - Differs from the brief: (a) a package the new lock drops counts as a change the new version
   doesn't need, so it refuses the upgrade (the founder's "only those" read strictly); (b) a
   NAME locked at two versions (a forked resolution) is refused.
+
+## 9. Fixed after testing on real repos (2026-12-21, branch fix/relock-python-and-baseline)
+Found by running uv.lock upgrades on two public MIT repositories, eiger and vibe-playground
+(D:\autosp-validation\pr-061\RESULTS.md). The testapp passed only because it allows Python
+>=3.10, and its one dependency, setuptools, is preinstalled in the 3.11 image.
+- **The re-lock ran on Python 3.11 only.** `uv lock` needs an interpreter inside
+  `requires-python` and downloads none, so 12 of eiger's 20 findings ended "No interpreter found
+  for Python >=3.12".
+  - Now the re-lock and its range check run in the uv image for the Python the tests use
+    (`uv_image(python)`, passed from the test plan through `plan_upgrade`).
+  - `scripts/setup-test-images.sh` builds a uv image per version.
+  - A missing image is refused in words before any run.
+  - `uv export --frozen` keeps the default image: it needs no interpreter.
+- **The baseline ran without the repo's wheels.** `run_pipeline_osv` never prepared them (only
+  `run_pipeline` did), so on vibe-playground every test failed with `No module named 'fastapi'`.
+  As a result, no upgrade on a repo with third-party test imports could be judged.
+  - It now prepares them once for the findings it processes, as `run_pipeline` does.
+- Test: testapps/uv_upgrade_py313_app (`requires-python >=3.13`, setuptools 69.5.1; the 3.13
+  image has no setuptools) through `run_pipeline_osv`, which must end VERIFIED_FIXED.
+  - With the old code it fails with "No interpreter found for Python >=3.13".
+  - With only the re-lock fix it fails with "baseline (unpatched) suite does not pass".
+  - tests/test_relock.py checks the image per Python and the missing-image refusal.

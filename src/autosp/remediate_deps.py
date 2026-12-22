@@ -94,7 +94,11 @@ def choose_version(sca: ScaFinding) -> str:
     raise NeedsHumanChoice("no single version clears every advisory (" + "; ".join(reasons) + ")")
 
 
-def plan_upgrade(sca: ScaFinding, repo: Path, *, major_jumps: str = "allow") -> UpgradePlan:
+def plan_upgrade(
+    sca: ScaFinding, repo: Path, *, major_jumps: str = "allow", python: str | None = None
+) -> UpgradePlan:
+    """`python`: the version the repo's tests run on; a lock is re-resolved on it (Task 061).
+    None: autosp's default version."""
     manifest = repo / sca.manifest
     if not sca.manifest or not manifest.is_file():
         raise UpgradeRefused(f"manifest {sca.manifest!r} not found")
@@ -108,9 +112,14 @@ def plan_upgrade(sca: ScaFinding, repo: Path, *, major_jumps: str = "allow") -> 
             "under this tenant's policy"
         )
     from autosp import relock  # here: relock imports this module
+    from autosp.testplan import DEFAULT_PYTHON
 
     if relock.is_lock(sca.manifest):
-        new = relock.relock(repo, sca.manifest, sca.package, sca.current_version, target)
+        tool_python = python or DEFAULT_PYTHON
+        relock.require_tool_image(tool_python)
+        new = relock.relock(
+            repo, sca.manifest, sca.package, sca.current_version, target, python=tool_python
+        )
         return _plan(sca, target, jump, new.text, new.record)
 
     hits = 0

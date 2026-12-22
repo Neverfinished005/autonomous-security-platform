@@ -19,13 +19,14 @@ from autosp.github.service import ServiceConfig, WebhookService
 from autosp.models import FindingStatus, VerificationOutcome
 from autosp.pipeline import PipelineConfig, PipelineDeps, run_pipeline_osv
 from autosp.state_machine import State
-from autosp.testplan import TestPlan, build_uv_image
+from autosp.testplan import TestPlan, build_image, build_uv_image, uv_image
 from tests.fake_github import fake_github
 from tests.osv_support import TEST_OSV
 
 ROOT = Path(__file__).resolve().parents[1]
 SCA_APP = ROOT / "testapps" / "sca_app"
 UV_APP = ROOT / "testapps" / "uv_upgrade_app"
+UV313_APP = ROOT / "testapps" / "uv_upgrade_py313_app"
 OSV = ROOT / "tests" / "fixtures" / "osv" / "osv_sca.json"
 SECRET = "whsec-sca"
 PRICES = PriceTable("t", {("fake", "fake-model"): ModelPrice(2.0, 10.0, 0.1)}, 0.04, 60.0)
@@ -256,3 +257,38 @@ def test_uv_lock_upgrade_installs_and_tests_the_new_version(
     assert tree[0]["path"] == "uv.lock" and 'version = "70.0.0"' in tree[0]["content"]
     assert "Regression installed and ran setuptools 70.0.0 from the patched lock" in body
     assert "rewritten by uv 0.11.8" in body and "setuptools: 65.5.0 -> 70.0.0" in body
+
+
+def test_uv_lock_upgrade_on_a_newer_python_with_the_original_wheels(
+    postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    """requires-python >=3.13, on a test image without setuptools. Two bugs this would have caught:
+    the re-lock ran on the default 3.11 uv image ("No interpreter found"), and the unpatched
+    baseline ran without the repo's wheels (ModuleNotFoundError), so nothing could be judged."""
+    build_image("3.13")
+    build_uv_image("3.13")
+    osv = json.loads(OSV.read_text("utf-8"))
+    osv["results"][0]["source"]["path"] = "uv.lock"
+    osv["results"][0]["packages"][0]["package"]["version"] = "69.5.1"  # 65.5.0 fails on 3.12+
+    cfg = config(
+        tenant,
+        tmp_path,
+        repo=UV313_APP,
+        authorized_paths=("uv.lock", "app/*"),
+        github_repo=None,
+        test_plan=TestPlan(dependencies=("auto",), python="3.13"),
+    )
+    (run,) = run_pipeline_osv(
+        json.dumps(osv).encode(), cfg, PipelineDeps(postgres_dsn, no_models)
+    ).runs
+    assert run.verification is not None, run.notes
+    assert run.verification.outcome is VerificationOutcome.VERIFIED_FIXED, run.verification.gates
+    upgrade = run.verification.upgrade or {}
+    assert upgrade["lock"]["image"] == uv_image("3.13")
+    assert upgrade["lock"]["changes"] == [
+        {"package": "setuptools", "from": "69.5.1", "to": "70.0.0"}
+    ]
+    assert [w["file"] for w in upgrade["installed"]["wheels"]] == [
+        "setuptools-70.0.0-py3-none-any.whl"
+    ]
+    assert not any("baseline" in note for note in run.notes), run.notes
