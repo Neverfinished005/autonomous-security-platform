@@ -177,6 +177,44 @@ no new autosp dependency. Item 7 (language-pack refactor) is untouched; it waits
   image for the tests' Python, and setup-test-images.sh builds one per version; (c) optional dependencies of NAME count as "needed"
   (over-approximation, noted in code); (d) the guard patches poetry internals, so a poetry upgrade
   must re-run the docopt test (the entry point refuses to start if a patched name is gone).
+**pip-tools (2026-12-22).** `relock_pip_tools` and `rehash_from_pypi` in
+`src/autosp/relock.py`, image `docker/pip-tools/` (pip-tools 7.7.0, pip 26.3.1, hash-pinned for
+every Python), wired in `plan_upgrade` for any requirements file with `--hash=` pins.
+- Which path: `X.txt` with `X.in` beside it and a pip-compile header goes to pip-compile; a hashed
+  file without them gets its hashes from PyPI; an unhashed file keeps the Task 017 pin edit.
+- Command, fixed in code: `pip-compile --no-config --no-emit-options --quiet --pip-args
+  --only-binary=:all: --index-url https://pypi.org/simple [old flags] --upgrade-package NAME==Y
+  --output-file X.txt X.in`, env `HOME=/tmp`, `PIP_CONFIG_FILE=/dev/null` and
+  `CUSTOM_COMPILE_COMMAND` = the old header's command. The workspace holds only X.in and X.txt.
+- Before any network run: the old header must say `pip-compile ... --generate-hashes` with only
+  flags autosp passes on (`--allow-unsafe`, `--strip-extras`, `--no-strip-extras`,
+  `--resolver=backtracking`, the output file and X.in); its Python must have an image; X.in must
+  hold plain requirements only (no `-r`, `-c`, `-e`, options or URLs); Y must be inside X.in's
+  range for NAME (else NEEDS_HUMAN_REVIEW); the old file must pin NAME at the finding's version.
+- The new file: same header; versions compared first (only NAME and what its `# via` lines say
+  it pulls in may change; a removal is refused); then hashes as in D-052; the strict hashed
+  requirements parser reads both files (no options, no URLs, every pin hashed).
+- Hashed requirements with no .in: NAME's pin and hashes are replaced with Y and every file PyPI
+  lists; nothing else moves. Y's own requirements (those with no marker) must already be pinned
+  inside their ranges, else NEEDS_HUMAN_REVIEW ("regenerate it with its tool"). The record says
+  `PyPI's JSON API` and the GET it made.
+- The PR body and the evidence pack (markdown and HTML) say: "Hashes for NAME Y: every file PyPI
+  lists, taken from PyPI's JSON API (...) when the update ran, <time>."
+- Gate 1 now reads a hashed pin's version correctly (`name==1.0 \` and markers).
+- Tests: tests/test_relock_pip_tools.py (an upgrade that changes nothing else passes and keeps
+  every other pin and hash byte for byte; a new dependency of NAME may be added; refused: an
+  unrelated change, a removal, an unchanged package hashed with a new file, a changed one hashed
+  with a file PyPI doesn't list, a changed header, an unhashed pin, an option line, a file off
+  PyPI, a yanked release, header flags autosp doesn't pass on, a non-plain X.in; Y outside the
+  range goes to a human with no run; the PyPI-only path; real pip-compile against PyPI), and
+  tests/test_pipeline_sca.py (the end-to-end lock test runs for uv, poetry and pip-tools).
+  testapps/pip_tools_upgrade_app.
+- Differs from the brief: (a) `CUSTOM_COMPILE_COMMAND` instead of the flag (same effect); (b)
+  pip-compile runs on the header's Python, not the tests' one, since that is what the file was
+  compiled for; (c) the PyPI-only path checks only Y's requirements with no marker (a shortcut,
+  noted in code); (d) a hashed X.txt with an X.in but no pip-compile header takes the PyPI-only
+  path; (e) a requirements line with a `--hash` option in X.in is refused like any option.
+
 ## 9. Fixed after testing on real repos (2026-12-21, branch fix/relock-python-and-baseline)
 Found by running uv.lock upgrades on two public MIT repositories, eiger and vibe-playground
 (D:\autosp-validation\pr-061\RESULTS.md). The testapp passed only because it allows Python

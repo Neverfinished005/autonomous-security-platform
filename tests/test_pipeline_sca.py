@@ -28,6 +28,7 @@ SCA_APP = ROOT / "testapps" / "sca_app"
 UV_APP = ROOT / "testapps" / "uv_upgrade_app"
 UV313_APP = ROOT / "testapps" / "uv_upgrade_py313_app"
 POETRY_APP = ROOT / "testapps" / "poetry_upgrade_app"
+PIP_TOOLS_APP = ROOT / "testapps" / "pip_tools_upgrade_app"
 OSV = ROOT / "tests" / "fixtures" / "osv" / "osv_sca.json"
 SECRET = "whsec-sca"
 PRICES = PriceTable("t", {("fake", "fake-model"): ModelPrice(2.0, 10.0, 0.1)}, 0.04, 60.0)
@@ -230,7 +231,11 @@ def test_range_pinned_manifest_closes_inconclusive(
 
 @pytest.mark.parametrize(
     ("app", "lock", "tool"),
-    [(UV_APP, "uv.lock", "uv 0.11.8"), (POETRY_APP, "poetry.lock", "poetry 2.5.3")],
+    [
+        (UV_APP, "uv.lock", "uv 0.11.8"),
+        (POETRY_APP, "poetry.lock", "poetry 2.5.3"),
+        (PIP_TOOLS_APP, "requirements.txt", "pip-tools 7.7.0"),
+    ],
 )
 def test_lock_upgrade_installs_and_tests_the_new_version(
     app: Path, lock: str, tool: str, postgres_dsn: str, tenant: uuid.UUID, tmp_path: Path
@@ -258,10 +263,12 @@ def test_lock_upgrade_installs_and_tests_the_new_version(
         {"package": "setuptools", "from": "65.5.0", "to": "70.0.0"}
     ]
     wheels = [w["file"] for w in upgrade["installed"]["wheels"]]
-    assert wheels == ["setuptools-70.0.0-py3-none-any.whl"]  # the regression run had Y
-    assert tree[0]["path"] == lock and 'version = "70.0.0"' in tree[0]["content"]
+    assert "setuptools-70.0.0-py3-none-any.whl" in wheels  # the regression run had Y
+    assert tree[0]["path"] == lock and "70.0.0" in tree[0]["content"]
     assert "Regression installed and ran setuptools 70.0.0 from the patched lock" in body
     assert f"rewritten by {tool}" in body and "setuptools: 65.5.0 -> 70.0.0" in body
+    if lock == "requirements.txt":  # D-052: changed packages' hashes come from PyPI, said so
+        assert "Hashes for setuptools 70.0.0: every file PyPI lists, taken from PyPI's" in body
 
 
 def test_uv_lock_upgrade_on_a_newer_python_with_the_original_wheels(

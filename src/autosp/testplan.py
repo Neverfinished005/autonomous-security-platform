@@ -35,6 +35,7 @@ IMAGE_REPO = "autosp-python"  # local only: the sandbox runs autosp-* images wit
 TOOLS = {
     "uv": ("uv", "--version"),  # Task 054
     "poetry": ("python", "/opt/autosp/autosp_poetry.py", "--version"),  # Task 061, D-052
+    "pip-tools": ("pip-compile", "--version"),  # Task 061, D-052
 }
 RUNNERS = frozenset({"unittest", "pytest"})
 SETTING_RUNNERS = RUNNERS | {"auto"}

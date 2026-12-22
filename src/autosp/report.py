@@ -50,6 +50,11 @@ def lock_lines(upgrade: dict[str, Any] | None) -> list[str]:
             f"{len(lock['changes'])} package(s) changed:",
             *(f"  - {c['package']}: {c['from'] or 'added'} -> {c['to']}" for c in lock["changes"]),
         ]
+    if lock and (source := lock.get("hashes_from")):
+        lines.append(
+            f"- Hashes for {', '.join(source['packages'])}: every file PyPI lists, taken from "
+            f"PyPI's JSON API ({source['api']}) when the update ran, {source['at']}."
+        )
     if installed:
         lines.append(
             f"- The regression run installed {len(installed['wheels'])} hash-checked wheel(s) "

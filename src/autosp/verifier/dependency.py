@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -70,7 +71,7 @@ def _pinned_version(text: str, package: str) -> str | None:
     for line in text.splitlines():
         body = line.split("#", 1)[0].strip()
         if "==" in body and body.split("==")[0].strip().lower().replace("_", "-") == norm:
-            return body.split("==", 1)[1].strip()
+            return re.split(r"[\s;\\]", body.split("==", 1)[1].strip(), maxsplit=1)[0]
     return None
 
 

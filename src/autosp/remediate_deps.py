@@ -130,6 +130,11 @@ def plan_upgrade(
                     "this tenant's policy"
                 )
         return _plan(sca, new.version, jump, new.text, new.record)
+    if "--hash=" in "".join(lines):  # D-052: pip-compile from the .in, else PyPI's own hashes
+        pip = relock.pip_tools_input(repo, sca.manifest)
+        rewrite = relock.relock_pip_tools if pip else relock.rehash_from_pypi
+        new = rewrite(repo, sca.manifest, sca.package, sca.current_version, target)
+        return _plan(sca, target, jump, new.text, new.record)
 
     hits = 0
     new_lines: list[str] = []

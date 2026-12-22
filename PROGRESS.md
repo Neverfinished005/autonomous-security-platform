@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 061 pip-tools (2026-12-22, D-052): a finding in a hashed requirements.txt with a
+  requirements.in is upgraded with `pip-compile --pip-args --only-binary=:all: --no-emit-options
+  --upgrade-package NAME==Y` in the run_relock sandbox (only the .in and .txt), header kept with
+  CUSTOM_COMPILE_COMMAND. Versions are checked first (only NAME and what it pulls in); unchanged
+  packages keep their old hashes, changed ones get every file from PyPI's JSON API. Hashed files
+  with no .in get Y's hashes from PyPI. testapps/pip_tools_upgrade_app.
 - Task 061 poetry (2026-12-21, D-052): a poetry.lock finding is upgraded with `poetry update NAME
   --lock --no-plugins` in the run_relock sandbox, run only through docker/poetry/autosp_poetry.py,
   which replaces poetry's sdist builder with one that refuses (poetry has no no-build switch), and

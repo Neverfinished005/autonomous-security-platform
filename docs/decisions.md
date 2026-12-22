@@ -44,7 +44,15 @@ the new lock checked in code (amends D-048).
     wheels (fetched and unpacked again from the patched tree under D-048's rules); the baseline
     keeps the original wheels. With dependencies off the regression run is as before.
   - *Order:* uv, then poetry, then pip-tools, three pushes. Built: uv (2026-12-21); poetry
-    (2026-12-21).
+    (2026-12-21); pip-tools (2026-12-22).
+  - *pip-tools (as built, the founder's answers of 2026-12-22):* pip-compile runs with
+    `--pip-args --only-binary=:all:`, `--no-emit-options` (so that option never lands in the
+    file) and the old header kept through `CUSTOM_COMPILE_COMMAND` (pip-compile 7.7 has no
+    `--custom-compile-command` flag; the environment variable is the same setting). With
+    only-binary, pip-compile hashes wheels only, so: a package whose version didn't change keeps
+    its old hashes, after checking pip-compile's are among them; a package that changed gets every
+    file PyPI's JSON API lists for it, after checking pip-compile's are among those. The versions
+    are compared before any hash is fetched. pip-compile runs on the Python its header names.
   - *Poetry (as built):* poetry has no switch that turns source builds off: when PyPI gives no
     metadata for a package that has no wheel, its resolver builds the sdist to read it
     (`PackageInfo.get_pep517_metadata`). autosp runs poetry only through its own entry point
