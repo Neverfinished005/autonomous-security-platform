@@ -16,9 +16,9 @@
   --t2: #c4c7ce;
   --t3: #acb0b8;
   --accent: #4c9ef0;
-  --ok: #4cc38a;
-  --bad: #e5484d;
-  --wait: #d9a441;
+  --ok: #7fb69a;
+  --bad: #d07a7c;
+  --wait: #c9a66b;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --fast: 160ms;
   --menu: 200ms;
@@ -38,7 +38,7 @@
   --bg: #f3f3f1; --deep: #e9e9e6; --card: #ffffff; --raised: #e6e6e3;
   --line: rgba(24, 24, 27, 0.1); --line-strong: rgba(24, 24, 27, 0.18);
   --t1: #17171a; --tip-bg: #ffffff; --t2: #45454d; --t3: #5c5c65;
-  --accent: #1f6fd1; --ok: #17834f; --bad: #c62a30; --wait: #8f5c05;
+  --accent: #1f6fd1; --ok: #3f7a5d; --bad: #a4494c; --wait: #85652f;
   --ink: 24 24 27;
   --node: 255 255 255; --node-on: 232 236 244;
   --above: #f6f6f4; --below: #ebebe8;
@@ -333,11 +333,11 @@ kbd {
 .finding-head .title { font-size: 20px; line-height: 28px; text-wrap: pretty; }
 .head-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; line-height: 16px; color: var(--t2); }
 .sev-badge {
-  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tone);
-  background: color-mix(in srgb, var(--tone) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 32%, transparent);
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--t2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-.sev-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.sev-badge:is(.is-critical, .is-high) { color: var(--t1); background: rgb(var(--ink) / 0.08); }
 .section-label { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--t3); }
 .facts { margin: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 .facts > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -346,26 +346,35 @@ kbd {
 .facts dt { font-size: 12px; line-height: 20px; color: var(--t3); }
 .facts dd { margin: 0; font-size: 13px; line-height: 20px; color: var(--t1); overflow-wrap: anywhere; text-wrap: pretty; }
 .facts dd.mono { font-size: 12px; }
+/* one status box: neutral; only something waiting on a person gets the accent edge */
 .status-banner {
   position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px 19px; border-radius: 12px; overflow: hidden;
-  background: color-mix(in srgb, var(--tone) 8%, transparent); border: 1px solid color-mix(in srgb, var(--tone) 26%, transparent);
+  background: rgb(var(--ink) / 0.05); border: 1px solid var(--line);
 }
-.status-banner::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--tone); }
-.status-kicker { display: flex; align-items: center; gap: 8px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tone); }
+.status-banner::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: rgb(var(--ink) / 0.2); }
+.status-banner.needs-you::before { background: var(--accent); }
+.status-kicker { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--t2); }
 .status-text { font-size: 14px; line-height: 20px; color: var(--t1); text-wrap: pretty; }
 .status-action { align-self: flex-start; }
 .status-banner .copy-id { margin-top: -4px; }
-.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* a card that folds: the header is the toggle */
+.section { gap: 0; padding: 0; }
+.section-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: none; color: var(--t3); text-align: left; }
+.section-chev { flex: none; transition: transform var(--fast) var(--ease); transform: rotate(-90deg); }
+.section.is-open .section-chev { transform: none; }
+@media (hover: hover) { .section-head:hover { color: var(--t1); } .section-head:hover .section-label { color: var(--t2); } }
+.section-body { padding: 0 16px 14px; display: flex; flex-direction: column; gap: 12px; }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 .checks li + li { border-top: 1px solid var(--line); }
 .check {
-  position: relative; width: calc(100% + 16px); margin: 0 -8px; padding: 10px 8px; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: start; gap: 10px; border: 0; border-radius: 8px; background: none; color: var(--t1); text-align: left; font-size: 13px; line-height: 20px;
+  position: relative; width: calc(100% + 16px); margin: 0 -8px; padding: 10px 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start; gap: 12px; border: 0; border-radius: 8px; background: none; color: var(--t1); text-align: left; font-size: 13px; line-height: 20px;
 }
-.check-icon { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; color: var(--tone); background: color-mix(in srgb, var(--tone) 16%, transparent); }
 .check-body { display: flex; flex-direction: column; min-width: 0; }
 .check-name { font-weight: 500; }
 .check-note { font-size: 12px; line-height: 16px; color: var(--t3); text-wrap: pretty; }
-.check-result { font-size: 12px; line-height: 20px; color: var(--tone); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.check-result { font-size: 12px; line-height: 20px; color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.check-result.is-flag { color: var(--t1); font-weight: 500; }
 .check .term { position: static; }
 .check .term-tip { left: 0; max-width: 220px; }
 @media (hover: hover) { button.check:hover { background: rgb(var(--ink) / 0.05); } }

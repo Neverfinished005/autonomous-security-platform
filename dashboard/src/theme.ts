@@ -33,9 +33,9 @@ export const accent = () => pick('#4C9EF0', '#1F6FD1');
 
 /** Semantic colours, toned to sit inside each theme's ramp. They only ever mean a result. */
 export const TONE: Record<Tone, string> = {
-  get ok() { return pick('#4CC38A', '#17834F'); },
-  get bad() { return pick('#E5484D', '#C62A30'); },
-  get wait() { return pick('#D9A441', '#8F5C05'); },
+  get ok() { return pick('#7FB69A', '#3F7A5D'); },
+  get bad() { return pick('#D07A7C', '#A4494C'); },
+  get wait() { return pick('#C9A66B', '#85652F'); },
   get idle() { return pick('#85858B', '#73737B'); },
 };
 

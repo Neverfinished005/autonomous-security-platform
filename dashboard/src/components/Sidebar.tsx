@@ -13,7 +13,7 @@ interface Props {
 }
 
 const ITEMS: { view: View; label: string; d: string }[] = [
-  { view: 'overview', label: 'Overview', d: 'M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M18.4 5.6l-2.1 2.1 M7.7 16.3l-2.1 2.1 M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0' },
+  { view: 'overview', label: 'Overview', d: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z' },
   { view: 'proof', label: 'Proof', d: 'M4 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M16 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M16 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M8 12h3l5-5.2 M11 12l5 5.2' },
   { view: 'audit', label: 'Audit log', d: 'M5 6.5h14 M5 12h14 M5 17.5h9' }
 ];

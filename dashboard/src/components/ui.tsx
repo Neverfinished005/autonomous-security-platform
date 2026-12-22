@@ -1,6 +1,6 @@
 import { useId, useSyncExternalStore, type ReactNode } from 'react';
 import type { Finding } from '../api';
-import { TONE, accent } from '../theme';
+import { accent } from '../theme';
 
 export type View = 'overview' | 'proof' | 'audit';
 
@@ -56,7 +56,7 @@ function stateOf(f: Finding): string {
   }
 }
 export function StateIcon({ finding }: { finding: Finding }) {
-  const color = !finding.outcome.needs_you ? undefined : finding.outcome.key === 'review' ? accent() : TONE[finding.outcome.tone];
+  const color = finding.outcome.needs_you ? accent() : undefined;  /* one colour: blue means it waits on you */
   return (
     <svg className="state-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}
       strokeLinecap="round" strokeLinejoin="round" style={color ? { color } : undefined} aria-hidden="true">

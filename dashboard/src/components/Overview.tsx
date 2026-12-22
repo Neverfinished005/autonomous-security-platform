@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import type { AssessmentView, Finding, Tone } from '../api';
-import { accent, GATE_TONE, TONE, shortHash, toneOf, variantItems } from '../theme';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { AssessmentView, Finding } from '../api';
+import { shortHash, variantItems } from '../theme';
 import { ReviewAction } from './ReviewAction';
 import { MergedAction } from './MergedAction';
 import { SelectionPill } from './SelectionPill';
 import { explainPlain, gateWords, kindOf, plainDetail, riskWord, statusWords, verdict, verdictDetail } from '../plain';
-import { StateIcon, StatusDot, Term } from './ui';
+import { StateIcon, Term } from './ui';
 
 export function headline(view: AssessmentView): string {
   const review = view.summary.by_outcome.review ?? 0;
@@ -116,16 +116,30 @@ export function VariantBars({ finding, selected, onSelect }: { finding: Finding;
  * and the remediation card carries only the change and the next step.
  */
 
-const SEVERITY: Record<string, { word: string; tone: Tone }> = {
-  critical: { word: 'Critical', tone: 'bad' },
-  high: { word: 'High', tone: 'bad' },
-  medium: { word: 'Medium', tone: 'wait' },
-  low: { word: 'Low', tone: 'idle' },
-};
+const SEVERITY: Record<string, string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
 
+/** Severity as a plain outlined label: the word carries it, not a colour. */
 function SeverityBadge({ severity }: { severity: string }) {
-  const s = SEVERITY[severity.toLowerCase()] ?? { word: 'Unrated', tone: 'idle' as Tone };
-  return <span className="sev-badge" style={{ ['--tone' as string]: TONE[s.tone] }} title={riskWord(severity)}>{s.word}</span>;
+  const word = SEVERITY[severity.toLowerCase()] ?? 'Unrated';
+  return <span className={`sev-badge is-${severity.toLowerCase()}`} title={riskWord(severity)}>{word}</span>;
+}
+
+/** A card whose body can be folded away; the choice is remembered per section in this browser. */
+function Section({ id, label, aside, children }: { id: string; label: string; aside?: ReactNode; children: ReactNode }) {
+  const key = `autosp.section.${id}`;
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(key) !== '0'; } catch { return true; } });
+  const toggle = () => setOpen((o) => { try { localStorage.setItem(key, o ? '0' : '1'); } catch { /* remembered for this visit only */ } return !o; });
+  return (
+    <section className={`card section${open ? ' is-open' : ''}`} aria-label={label}>
+      <button type="button" className="section-head tap" aria-expanded={open} onClick={toggle}>
+        <span className="section-label">{label}</span>
+        <span className="grow" />
+        {aside}
+        <svg className="section-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && <div className="section-body">{children}</div>}
+    </section>
+  );
 }
 
 export function FindingHead({ finding }: { finding: Finding }) {
@@ -148,8 +162,6 @@ export function FindingHead({ finding }: { finding: Finding }) {
 
 export { verdict };
 
-const ARROW = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14 M13 6l6 6-6 6" /></svg>;
-
 export function OutcomeCard({ finding, onProof, onCopied }: { finding: Finding; onProof: () => void; onCopied: (msg: string) => void }) {
   const o = finding.outcome;
   const pr = finding.pull_request;
@@ -165,10 +177,9 @@ export function OutcomeCard({ finding, onProof, onCopied }: { finding: Finding; 
       timer.current = window.setTimeout(() => setCopied(false), 1600);
     } catch { onCopied('Copying was blocked by the browser'); }
   };
-  const tone = o.key === 'review' ? accent() : toneOf(finding);
   return (
-    <section className="status-banner" style={{ ['--tone' as string]: tone }} aria-label="Status">
-      <p className="status-kicker"><StatusDot color={tone} />{statusWords(finding)}</p>
+    <section className={`status-banner${o.needs_you ? ' needs-you' : ''}`} aria-label="Status">
+      <p className="status-kicker">{statusWords(finding)}</p>
       <p className="status-text">{verdictDetail(finding)}</p>
       {o.key === 'review' && pr ? (
         <ReviewAction key={finding.id} pr={pr} title={finding.title} />
@@ -176,7 +187,7 @@ export function OutcomeCard({ finding, onProof, onCopied }: { finding: Finding; 
         <MergedAction key={finding.id} findingId={finding.id} pr={pr} title={finding.title} by={finding.approvals[0]?.approver} />
       ) : (
         <button type="button" className="button tap status-action" onClick={onProof}>
-          {o.key === 'inconclusive' ? 'See what was not tested' : 'View the evidence'}{ARROW}
+          {o.key === 'inconclusive' ? 'See what was not tested' : 'View the evidence'}
         </button>
       )}
       {finding.patch_sha256 && (
@@ -189,22 +200,13 @@ export function OutcomeCard({ finding, onProof, onCopied }: { finding: Finding; 
   );
 }
 
-/** A small mark per check result, drawn in a -6..6 box: tick, cross, exclamation, dash, or an open dot for "waiting on you". */
-const MARK = {
-  pass: 'M-3.4 0.2 L-1 2.6 L3.6 -2.4',
-  fail: 'M-2.8 -2.8 L2.8 2.8 M2.8 -2.8 L-2.8 2.8',
-  inconclusive: 'M0 -3.4 V0.6 M0 3 V3.1',
-  'n/a': 'M-2.8 0 H2.8',
-  you: 'M-1.8 0 a1.8 1.8 0 1 0 3.6 0 a1.8 1.8 0 1 0 -3.6 0',
-} as const;
-const markOf = (status: string): string => (MARK as Record<string, string>)[status] ?? MARK['n/a'];
-
 /** One row of the verification list: a gate that can be opened, or the merge step, which cannot. */
-interface Check { key: string; name: string; tip: string; mark: string; color: string; result: string; note?: string; openable: boolean }
+interface Check { key: string; name: string; tip: string; result: string; flag: boolean; note?: string; openable: boolean }
 
 /*
- * Every gate and the merge step as one checklist: a result mark, the check with one line of evidence under
- * it, and the result. A row whose evidence is the sentence the status banner already shows leaves it out.
+ * Every gate and the merge step as one checklist: the check with one line of evidence under it, and its
+ * result in words. No icons and no traffic-light colours: a result that did not pass is set in full ink,
+ * a pass stays quiet. A row whose evidence is the sentence the status banner already shows leaves it out.
  */
 export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key: string) => void }) {
   const banner = verdict(finding);
@@ -213,47 +215,39 @@ export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key:
     const note = g.details.map(plainDetail).find((d) => !/^Judged by the rule/.test(d) && !banner.includes(d));
     return {
       key: g.key, name: w.name, tip: `${w.checks}. Technical name: ${g.name}, ${(g.title || g.key).toLowerCase()}.`,
-      mark: markOf(g.status), color: GATE_TONE[g.status] ?? TONE.idle, result: w.result, note, openable: true,
+      result: w.result, flag: g.status === 'fail' || g.status === 'inconclusive', note, openable: true,
     };
   });
   const passed = finding.gates.filter((g) => g.status === 'pass').length;
   const merge = finding.outcome.key === 'merged'
-    ? { result: 'merged', note: `By ${finding.approvals[0]?.approver ?? 'a person'}, on GitHub`, mark: MARK.pass, color: TONE.ok }
+    ? { result: 'merged', note: `By ${finding.approvals[0]?.approver ?? 'a person'}, on GitHub`, flag: false }
     : finding.outcome.key === 'review'
-      ? { result: 'your call', note: 'Review and merge on GitHub', mark: MARK.you, color: accent() }
-      : { result: 'not offered', note: undefined, mark: MARK['n/a'], color: TONE.idle };
+      ? { result: 'your call', note: 'Review and merge on GitHub', flag: true }
+      : { result: 'not offered', note: undefined, flag: false };
   const rows: Check[] = [...gates, { key: 'merge', name: 'Merge', tip: 'A person merges the fix on GitHub. AUTOSP never merges.', openable: false, ...merge }];
   return (
-    <section className="card" aria-label="Verification">
-      <div className="card-head">
-        <span className="section-label">Verification</span>
-        {gates.length > 0 && <span className="meta-text tabular">{passed} of {gates.length} passed</span>}
-      </div>
+    <Section id="verification" label="Verification" aside={gates.length > 0 && <span className="meta-text tabular">{passed} of {gates.length} passed</span>}>
       <ul className="checks">
         {rows.map((r) => {
           const body = (
             <>
-              <span className="check-icon" aria-hidden="true">
-                <svg width="12" height="12" viewBox="-6 -6 12 12" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d={r.mark} /></svg>
-              </span>
               <span className="check-body">
                 {onOpen ? <span className="check-name">{r.name}</span> : <Term tip={r.tip} className="check-name">{r.name}</Term>}
                 {r.note && <span className="check-note">{r.note}</span>}
               </span>
-              <span className="check-result">{r.result}</span>
+              <span className={`check-result${r.flag ? ' is-flag' : ''}`}>{r.result}</span>
             </>
           );
-          const style = { ['--tone' as string]: r.color };
           return (
             <li key={r.key}>
               {onOpen && r.openable
-                ? <button type="button" className="check tap" style={style} onClick={() => onOpen(r.key)} title={r.tip}>{body}</button>
-                : <span className="check" style={style} title={onOpen ? r.tip : undefined}>{body}</span>}
+                ? <button type="button" className="check tap" onClick={() => onOpen(r.key)} title={r.tip}>{body}</button>
+                : <span className="check" title={onOpen ? r.tip : undefined}>{body}</span>}
             </li>
           );
         })}
       </ul>
-    </section>
+    </Section>
   );
 }
 
@@ -262,8 +256,7 @@ export function Explain({ finding }: { finding: Finding }) {
   const plain = explainPlain(finding);
   const record = (['why', 'changed', 'next'] as const).map((k) => finding.explain[k]).filter(Boolean);
   return (
-    <section className="card" aria-label="Remediation">
-      <span className="section-label">Remediation</span>
+    <Section id="remediation" label="Remediation">
       <dl className="facts is-flush">
         <div><dt>Change</dt><dd>{plain.changed}</dd></div>
         <div><dt>Next step</dt><dd>{plain.next}</dd></div>
@@ -274,6 +267,6 @@ export function Explain({ finding }: { finding: Finding }) {
           {record.map((t) => <p key={t} className="mono">{t}</p>)}
         </details>
       )}
-    </section>
+    </Section>
   );
 }
