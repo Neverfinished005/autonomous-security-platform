@@ -21,12 +21,41 @@ D-053 (2026-12-17) CodeQL discovery for autosp's own outreach on public open-sou
 D-039's rules); D-055 (2026-12-22) CWE-78 Gate 2 rule cmdi-argv-v1, opt-in class (amends D-012 for
 CWE-78).
 From D-100 on, numbers are ranges per owner (AGENTS.md "Language ownership"): D-100 (2026-12-22)
-one shared Node base, owned by the JavaScript pack, that the TypeScript pack builds on.
+one shared Node base, owned by the JavaScript pack, that the TypeScript pack builds on; D-101 to
+D-105 (2026-12-22, with the Task 100 brief) Node images and runners, npm dependencies, E2 for
+Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-101 to D-105: the JavaScript pack (DECIDED 2026-12-22, founder, approving the Task 100 brief
+  with the answers below; built in Task 100's pushes 1-5).** Details are in tasks/100.
+  - **D-101 Node images and runners (amends D-047 for Node).** Node 22, 24 and 26, each a
+    digest-pinned `node:<major>-bookworm-slim` (config/node_images.toml) plus autosp's files, built
+    by scripts/setup-test-images.sh, run with `--pull never`; default 24. Version: operator
+    setting, `.nvmrc`, `engines.node`; a repo whose `.nvmrc` or engines allows none of these is
+    refused, saying so. Runner (`node`, `jest`, `vitest`, `mocha`) and language are operator
+    settings, never read from repo files. RED's tests are CommonJS node:test files run with
+    `node --test` whatever the repo's runner. If the vulnerable code can't be loaded that way, the
+    result is INCONCLUSIVE with the reason stated; check-repo warns early where it can.
+  - **D-102 npm dependencies (follows D-048).** package-lock.json (v2/v3), npm registry only,
+    sha512 integrity required, a separate fetch step, tests offline. Install scripts never run.
+    A package with one is refused by name, and the refusal prints the setting to add. The operator
+    may list exact `name@version` entries in tenant policy (never repo files); a listed package is
+    only unpacked, its script still never runs. If it then fails to load because it needed its
+    script, the report says exactly that. The evidence pack records which packages were installed
+    this way. Limits: 3000 packages, 1 GiB unpacked, a 10-minute fetch.
+  - **D-103 E2 for Node (applies D-050 to Node).** The target is the finding's line (no JavaScript
+    parser in Python); a line with no code is never E2. The trace run uses V8 block coverage; code
+    after an early return is its own block, so "returned before the line" is refused.
+  - **D-104 SQLi Gate 2 for Node drivers (amends D-042).** Rule `sqli-queryshape-node-v1`: Python
+    v2's invariant, with captured pg, mysql2, better-sqlite3 and sqlite3. sqlite3 needs its install
+    script, so repos that use it are refused; its capture is tested on a stand-in module only (a
+    known gap, in docs/product-gaps-and-roadmap.md L5).
+  - **D-105 MySQL service (amends D-051).** MySQL 8.4, pinned by digest, with Postgres's controls
+    and the same isolation tests: its own internal network per run, data on tmpfs, non-root,
+    limits; operator setting only.
 - **D-100 One shared Node base for JavaScript and TypeScript; language owners and number ranges
   (DECIDED 2026-12-22, founder).**
   - *Node base, owned by the JavaScript pack (founder):* Node sandbox images, npm dependency

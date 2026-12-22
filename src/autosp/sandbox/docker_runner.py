@@ -54,6 +54,20 @@ COPY_WRAPPER = (
     f"ignore=lambda d,n:[x for x in n if d=={SRC_TARGET!r} and x in skip]);"
     "os.execvp(sys.argv[1],sys.argv[1:])",
 )  # fmt: skip
+# Task 100: the same copy for images without Python (autosp-node): links stay links, modes and
+# times kept, autosp's own dirs skipped (they are mounted read-only on top), then the command.
+NODE_IMAGE_PREFIX = "autosp-node:"
+COPY_WRAPPER_SH = (
+    "sh", "-c",
+    f"cd {SRC_TARGET} || exit 125\n"
+    'for f in * .[!.]* ..?*; do\n'
+    '  [ -e "$f" ] || [ -L "$f" ] || continue\n'
+    f'  case "$f" in {"|".join(PROTECTED_DIRS)}) continue ;; esac\n'
+    '  cp -R -P --preserve=mode,timestamps "$f" /workspace/ || exit 125\n'
+    "done\n"
+    'cd /workspace && exec "$@"',
+    "autosp-copy",
+)  # fmt: skip
 
 # Sources that must never be mounted into a job, matched on path components.
 _FORBIDDEN_NAMES = (
@@ -180,7 +194,8 @@ def build_run_args(spec: SandboxSpec, name: str, *, detach: bool = False) -> lis
         for d in PROTECTED_DIRS:  # not `name`: that is the container's name
             if (ws / d).is_dir():
                 ws_args += ["--mount", f"type=bind,src={ws / d},dst=/workspace/{d},readonly"]
-        command = (*COPY_WRAPPER, *command)
+        node = spec.image.startswith(NODE_IMAGE_PREFIX)
+        command = (*(COPY_WRAPPER_SH if node else COPY_WRAPPER), *command)
     else:
         ws_mode = "" if spec.workspace_writable else ",readonly"
         ws_args = ["--mount", f"type=bind,src={ws},dst=/workspace{ws_mode}"]

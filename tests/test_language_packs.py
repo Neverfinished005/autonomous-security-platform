@@ -137,8 +137,9 @@ def finding() -> Finding:
 # ---------- registry and Python unchanged ----------
 
 
-def test_only_python_is_registered() -> None:
+def test_registered_languages() -> None:
     assert get_pack("python") is PYTHON and checks_for("python") is PYTHON_CHECKS
+    assert get_pack("javascript").id == "javascript"  # Task 100; its verifier checks come later
     for lookup in (get_pack, checks_for):
         with pytest.raises(ValueError, match="fakelang"):
             lookup("fakelang")

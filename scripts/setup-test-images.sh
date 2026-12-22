@@ -3,9 +3,21 @@
 # 061): each a digest-pinned python base from config/python_images.toml plus hash-pinned packages.
 # A re-lock (Task 061) runs on the Python the repo's tests use, so each version gets each tool.
 # Needs network; no customer code is involved.
-# Usage: bash scripts/setup-test-images.sh [3.10 3.11 ...]   (no arguments: every version)
+# Node (Task 100, D-101): one autosp-node image per line in config/node_images.toml.
+# Usage: bash scripts/setup-test-images.sh [3.10 3.11 ...]   (no arguments: every version, Node too)
+#        bash scripts/setup-test-images.sh node [22 24 ...]  (Node images only)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = "node" ]; then
+  shift
+  uv run python -c '
+import sys
+from autosp.node.images import build_node_image, load_node_images
+for major in sys.argv[1:] or list(load_node_images()):
+    print("setup-test-images: node", major, "ready as", build_node_image(major), flush=True)
+' "$@"
+  exit 0
+fi
 uv run python -c '
 import sys
 from autosp.testplan import DEFAULT_PYTHON, TOOLS, build_image, build_tool_image, load_images
@@ -22,3 +34,4 @@ pg = service_image("postgres")  # D-051: pulled here only; test runs use --pull 
 subprocess.run(["docker", "pull", pg], check=True, capture_output=True)
 print("setup-test-images: postgres service ready as", pg, flush=True)
 ' "$@"
+if [ $# -eq 0 ]; then bash scripts/setup-test-images.sh node; fi

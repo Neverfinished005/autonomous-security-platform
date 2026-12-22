@@ -1,9 +1,65 @@
 # Task 100: the JavaScript pack and the shared Node base
 
-Status: PROPOSED 2026-12-22, waiting for the founder's approval. Nothing is built. Owner: founder
-(D-100). Decisions proposed here, recorded when approved: D-101 (Node images and runners), D-102
-(npm dependencies), D-103 (E2 for Node), D-104 (SQLi Gate 2 rule for Node drivers), D-105 (MySQL
-service). No migration. No new Python dependency.
+Status: APPROVED 2026-12-22 with the founder's answers (below); push 1 BUILT. Owner: founder
+(D-100). Decisions D-101 (Node images and runners), D-102 (npm dependencies), D-103 (E2 for Node),
+D-104 (SQLi Gate 2 rule for Node drivers), D-105 (MySQL service) are recorded in docs/decisions.md.
+No migration. No new Python dependency.
+
+## Founder's answers (2026-12-22); they override the proposal below where they differ
+1. RED's test format: CommonJS node:test files run with node --test, as recommended. If the
+   vulnerable code can't be loaded that way, the result is INCONCLUSIVE with the reason stated;
+   check-repo warns early where it can. Tested: RED loads plain ES module code on Node 22, 24, 26.
+2. Install scripts: refused by default, plus an operator-only allow list of exact `name@version`
+   entries in tenant policy (never repo files), because refusing all would block core-js and
+   esbuild (Vite, many Vitest setups). The script still never runs: a listed package is only
+   unpacked. The refusal names every such package and prints the setting to add. A listed package
+   that then fails to load because it needed its script is reported as exactly that. The
+   evidence pack records which packages were installed this way.
+3. sqlite3: option (a). Stand-in tests; repos using the real package are refused; in the gaps doc
+   (docs/product-gaps-and-roadmap.md L5). No sixth push.
+4. MySQL 8.4: yes, pinned by digest, Postgres's controls and isolation tests; D-105 amends D-051.
+5. Node 22, 24, 26, default 24; 3000 packages, 1 GiB, 10 minutes. engines or .nvmrc allowing none
+   of these: refused, saying so.
+Build pushes 1-5 in order. Python's behaviour must not change.
+
+## As built
+
+### Push 1 (2026-12-22): the Node base. What TypeScript can use now
+Everything below is on main and tested (tests/test_node_base.py). Names are as built.
+- **Images:** `config/node_images.toml` (22.24.0, 24.24.0, 26.15.1, digest-pinned);
+  `docker/node-test/` (Dockerfile; autosp's files land in `/opt/autosp/node/`, constant
+  `autosp.node.images.AUTOSP_DIR`). Build: `bash scripts/setup-test-images.sh node [22 24 26]`.
+- **`src/autosp/node/images.py`:** `load_node_images() -> dict[str, NodeImage]`,
+  `node_image_tag(img) -> str` (`autosp-node:<major>-<hash>`), `build_node_image(major) -> str`,
+  `repo_node(repo) -> str` (`.nvmrc`, then `engines.node`, then 24; refusals as D-101),
+  `satisfies_range(version, spec) -> bool` (npm ranges: `>= > <= < =`, `^`, `~`, x/*, `||`,
+  hyphen; anything else refused).
+- **`src/autosp/node/runners.py`:** `RUNNERS` (`node`, `jest`, `vitest`, `mocha`),
+  `command(runner, args, target=None, node_flags=()) -> argv` (with `target`: autosp's own
+  `<target>/**/*.test.cjs` under node --test, whatever the runner; `node_flags` go right after
+  `node`, for a pack's loader or type stripping), `parse(result) -> UnitTestRun`. jest, vitest and
+  mocha are refused until push 2 (they come from the lock).
+- **`docker/node-test/autosp/reporter-node.mjs`:** the node --test reporter. One `AUTOSP-TEST`
+  line per test (`passed|failed|errors|skipped`; failure only for an assertion error), an
+  `AUTOSP-SKIP <reason>` line per skip reason, one `AUTOSP-SUMMARY`. Test output is echoed
+  prefixed (`| `, `! `) with "autosp-" defused, so a test can't forge a line.
+- **`src/autosp/testplan.py`:** `NODE_LANGUAGES` (add `"typescript"` there to run on the Node
+  base), `DEFAULT_NODE`, `NODE_ENV_RESERVED`; `TestPlan.node`, `.on_node`, `.version`; `image`,
+  `label`, `env`, `command`, `parse` and the checks (`_check_node`) branch on `on_node`.
+  `resolve` / `plan_for` take `language` and `node`; settings `language` and `node` in
+  tenant_policies.toml (`tenant_policy.TEST_KEYS`); CLI `--language`, `--node`.
+- **`src/autosp/sandbox/docker_runner.py`:** `COPY_WRAPPER_SH` and `NODE_IMAGE_PREFIX`: any
+  `autosp-node:` image copies the workspace with `sh`/`cp` (the Node image has no Python).
+- **`src/autosp/lang/javascript.py`:** `JavaScriptPack` / `JAVASCRIPT`, registered in
+  `get_pack`. File rule, test kind, `red_note`, PAYLOAD line, `target_lines` are final; the
+  tracer is a fail-closed stub until push 3 (`executed` is always "unknown": never E2).
+- **Not yet:** npm dependencies (push 2), check-repo's JavaScript parts (push 2), the tracer
+  (push 3), Gate 2 and 3 for JavaScript (pushes 4, 5). Until push 4 registers JavaScript's
+  verifier checks, `run` refuses JavaScript before any model call (pipeline `_check_test_image`).
+- **Differences from the brief:** the copy wrapper (a shared sandbox change the brief missed);
+  `JavaScriptPack` registered in push 1, not 3 (`TestPlan` needs a pack); the reporter uses no
+  nonce: under node --test, test output reaches stdout only through the reporter, which defuses
+  it; check-repo's JavaScript parts stay in push 2 as planned.
 
 No spending: no paid model call, service or tool. Tests use scripted model responses, as the Python
 tests do. The `node` and `mysql` images (Docker Hub) and the npm registry are free. A success rate

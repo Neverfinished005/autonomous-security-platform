@@ -1,0 +1,8 @@
+{
+  "name": "autosp-node-plain-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 100): a plain Node app with no dependencies",
+  "main": "src/words.js",
+  "engines": { "node": ">=22" }
+}

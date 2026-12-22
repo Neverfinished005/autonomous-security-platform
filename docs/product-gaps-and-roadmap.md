@@ -123,6 +123,12 @@ think it's worth doing. Section 3 ranks them.
   pass a bad fix. Each language's Gate 2 rules need known-bad fix tables, as 031/033 have.
 - **Worth it:** yes, eventually, but only after L2 and L4. Building JS/TS before we know Python
   works on real repos risks doing the expensive thing twice.
+- **Update 2026-12-22 (Task 100, D-100 to D-105):** JavaScript is being built (founder), on a Node
+  base TypeScript reuses. Known gap, by decision: **the npm `sqlite3` package is not supported.**
+  It needs its install script (`prebuild-install -r napi || node-gyp rebuild`: a binary download
+  from GitHub, or a compile), and autosp never runs install scripts. Repos whose lock holds it are
+  refused at the dependency step, by name. Its SQL capture is tested on a stand-in module only.
+  better-sqlite3 13 and later ships its binaries in the npm tarball and is supported.
 
 ### L6. Python version pinned to 3.11.9
 - **Where:** testing.py:27 and the same image elsewhere.

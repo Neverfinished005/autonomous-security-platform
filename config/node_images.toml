@@ -1,0 +1,16 @@
+# Node versions autosp runs a JavaScript repo's tests on (Task 100, D-101). One digest-pinned base
+# per major line; scripts/setup-test-images.sh builds the autosp-node image (base + autosp's own
+# reporter and hooks, docker/node-test/) and checks `version` against it. A repo asking for a line
+# not listed here is refused, never run on another one. Lines nodejs.org supported on 2026-12-22:
+# 22 and 24 (maintenance), 26 (active LTS); 20 ended 2026-04-30.
+[images."22"]
+base = "node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
+version = "22.24.0"
+
+[images."24"]
+base = "node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+version = "24.24.0"
+
+[images."26"]
+base = "node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214"
+version = "26.15.1"

@@ -20,6 +20,7 @@ from autosp.agents.providers import KEY_VARS, MODEL_VARS
 from autosp.agents.transports import TRANSPORTS
 from autosp.github.app_auth import make_app_jwt
 from autosp.github.client import GitHubClient, GitHubError
+from autosp.node.images import load_node_images, node_image_tag
 from autosp.tenant_policy import DEFAULT_PATH as TENANT_POLICIES
 from autosp.testplan import TOOLS, image_tag, load_images, tool_image
 from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
@@ -189,6 +190,22 @@ def check_local_tools(docker: Docker = _docker, osv: OsvConfig | None = None) ->
             f"missing {', '.join(missing)} (run scripts/setup-test-images.sh)"
             if missing
             else f"Python {', '.join(images)} built",
+        )
+    )
+    nodes = load_node_images()  # Task 100: needed only for JavaScript repos, so never a FAIL here
+    absent = [
+        m
+        for m, img in nodes.items()
+        if docker(["image", "inspect", node_image_tag(img)]).returncode
+    ]
+    checks.append(
+        Check(
+            "node test images",
+            "SKIP" if absent else "PASS",
+            f"missing Node {', '.join(absent)}; needed only for JavaScript repos "
+            "(run scripts/setup-test-images.sh node)"
+            if absent
+            else f"Node {', '.join(nodes)} built",
         )
     )
     return checks

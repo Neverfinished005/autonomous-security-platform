@@ -81,10 +81,17 @@ from autosp.testing import (
     measure_baseline,
     run_regression,
 )
-from autosp.testplan import TestPlan, check_workspace_size, plan_for, require_image
+from autosp.testplan import (
+    TestPlan,
+    TestSetupError,
+    check_workspace_size,
+    plan_for,
+    require_image,
+)
 from autosp.triage import TriagePolicy, TriageResult, triage
 from autosp.usage import LlmUsage, UsageEvent, UsageLog
 from autosp.verifier import VerificationResult, verify
+from autosp.verifier.checks import checks_for
 from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
 
@@ -446,6 +453,10 @@ def _check_test_image(cfg: PipelineConfig, deps: PipelineDeps) -> None:
     if deps.runner is sandbox_run:  # injected runners (tests) don't use Docker images
         require_image(cfg.tests)
     check_workspace_size(cfg.repo)
+    try:  # Task 100: a language whose gates aren't built is refused before any model call
+        checks_for(cfg.tests.language)
+    except ValueError as exc:
+        raise TestSetupError(f"{exc}: autosp can't verify fixes in this language yet") from exc
 
 
 # ---------- Task 040: recommendation mode ----------

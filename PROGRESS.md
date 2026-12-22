@@ -3,9 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
-- 2026-12-22, Task 100 PROPOSED (brief only, nothing built): the JavaScript pack and the shared
-  Node base, five pushes (P1 Node base first, so Rudra's TypeScript can start after it). Proposes
-  D-101 to D-105; five questions for the founder in its section 10. WAITING FOR APPROVAL.
+- 2026-12-22, Task 100 push 1 of 5 (D-101): the shared Node base. Node 22/24/26 images,
+  version from `.nvmrc`/engines, the node --test runner and reporter, `language`/`node` settings,
+  JavaScriptPack registered (tracer fail-closed until push 3). TypeScript can start: tasks/100
+  "As built, push 1" lists what it can use. Next: push 2, npm dependencies and check-repo.
+- 2026-12-22, Task 100 APPROVED with the founder's answers (tasks/100); D-101 to D-105 recorded.
 - 2026-12-22, D-100: three language owners on one repo. AGENTS.md "Language ownership": the
   founder's JavaScript pack owns the shared Node base, Rudra's TypeScript pack builds on it, Yug's
   Java pack is separate; task and D- numbers are ranges per owner (100s, 200s, 300s). Next: Task

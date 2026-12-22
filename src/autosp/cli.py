@@ -62,6 +62,7 @@ from autosp.github.service import (
     run_in_thread,
     run_until_stopped,
 )
+from autosp.node.runners import RUNNERS as NODE_RUNNERS
 from autosp.pipeline import (
     PipelineConfig,
     PipelineDeps,
@@ -88,13 +89,15 @@ def _codeql_flag(p: argparse.ArgumentParser) -> None:
 
 def _test_flags(p: argparse.ArgumentParser) -> None:
     """Task 053: one-off test settings; they win over config/tenant_policies.toml."""
-    p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS))
+    p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS | NODE_RUNNERS))
     p.add_argument(
         "--test-arg",
         action="append",
         help="argument for the suite's test command (repeatable; --test-arg=-k for dashes)",
     )
     p.add_argument("--python", help="Python minor version for the tests, e.g. 3.12")
+    p.add_argument("--language", help="the repo's language: python (default) or javascript")
+    p.add_argument("--node", help="Node major version for JavaScript tests, e.g. 24")
     p.add_argument(
         "--dependencies",
         action="append",
@@ -131,6 +134,8 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         dependencies=tuple(args.dependencies) if args.dependencies else None,
         services=tuple(args.service) if args.service else None,
         postgres_url_env=args.postgres_url_env,
+        language=args.language,
+        node=args.node,
     )
 
 
