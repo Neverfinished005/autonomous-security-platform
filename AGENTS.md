@@ -47,6 +47,20 @@
 | Onboarding a design partner (partner + operator steps) | docs/onboarding-runbook.md |
 | Verifying work | scripts/verify.sh |
 
+## Language ownership (D-100)
+Three people work on this repo at once, each with Claude. Before starting on a language, read D-100.
+- **JavaScript (founder):** owns the shared Node base: Node sandbox images, npm dependency installs,
+  Node test runners, SQL and command capture, and E2 tracing.
+- **TypeScript (Rudra):** builds on the Node base and adds only TypeScript parts (compiling,
+  tsconfig, type checks). Don't build separate Node parts. If something is missing from the base,
+  ask the founder.
+- **Java (Yug):** separate pack.
+- **Number ranges:** founder tasks 100-199 and D-100 to D-199; Rudra 200-299 and D-200 to D-299;
+  Yug 300-399 and D-300 to D-399. Existing numbers stay. No script or test needs consecutive
+  numbers (checked 2026-12-22).
+- **Shared code** (the pipeline, `lang/` interfaces, verifier policy): fetch first, keep changes
+  small, and name the affected owners in the commit message.
+
 ## Hard rules (never)
 - Never let verification alone merge a patch. Human approval is required in v1, non-configurable.
 - Never put policy (scope, budgets, merge gate) in a prompt; enforce it in code outside the LLM.

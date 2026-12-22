@@ -20,11 +20,29 @@ D-053 (2026-12-17) CodeQL discovery for autosp's own outreach on public open-sou
 (amends D-031 for that use only); D-054 (2026-12-18) Gate 3 re-scan rules in taint mode (amends
 D-039's rules); D-055 (2026-12-22) CWE-78 Gate 2 rule cmdi-argv-v1, opt-in class (amends D-012 for
 CWE-78).
+From D-100 on, numbers are ranges per owner (AGENTS.md "Language ownership"): D-100 (2026-12-22)
+one shared Node base, owned by the JavaScript pack, that the TypeScript pack builds on.
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-100 One shared Node base for JavaScript and TypeScript; language owners and number ranges
+  (DECIDED 2026-12-22, founder).**
+  - *Node base, owned by the JavaScript pack (founder):* Node sandbox images, npm dependency
+    installs, Node test runners, SQL and command capture, and E2 tracing. Specified in Task 100.
+  - *TypeScript (Rudra)* builds on that base and adds only TypeScript parts: compiling, tsconfig,
+    type checks. It builds no Node parts of its own; a piece missing from the base is asked of the
+    founder, who adds it to the base. *Java (Yug)* is a separate pack.
+  - *Why one base:* TypeScript runs on Node. Two copies of the image, the npm install path and the
+    driver capture would drift, and the npm path is security-critical (D-048 rules), so it is built
+    and reviewed once.
+  - *Numbers:* founder tasks 100-199 and D-100 to D-199; Rudra 200-299 and D-200 to D-299; Yug
+    300-399 and D-300 to D-399. Existing numbers (up to Task 067 and D-055) stay. Checked first: no
+    script or test needs consecutive numbers (scripts/docs-only.sh matches `tasks/*.md` by glob;
+    tests/test_push.py uses made-up names).
+  - *Shared code* (the pipeline, `lang/` interfaces, verifier policy): fetch first, keep changes
+    small, and name the affected owners in the commit message. Python's behaviour stays the same.
 - **D-055 Command injection (CWE-78) Gate 2 rule, opt-in class (DECIDED 2026-12-22, founder,
   with the Task 067 brief; amends D-012 for CWE-78).** Gate 1 is unchanged (RED's test). Gate 2 is
   the code-owned rule `cmdi-argv-v1` (verifier/cmdi_oracle.py), reached through

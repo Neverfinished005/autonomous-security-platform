@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-22, D-100: three language owners on one repo. AGENTS.md "Language ownership": the
+  founder's JavaScript pack owns the shared Node base, Rudra's TypeScript pack builds on it, Yug's
+  Java pack is separate; task and D- numbers are ranges per owner (100s, 200s, 300s). Next: Task
+  100, the JavaScript brief, waits for the founder's approval before any build.
 - Task 067 (2026-12-22, D-055): command injection (CWE-78) is a fixable class, opt-in
   (`--cwes CWE-78`; the default stays CWE-89). Gate 2 is the code-owned rule `cmdi-argv-v1`
   through Task 064's LanguageChecks, now recording asyncio process starts too; no process for the
