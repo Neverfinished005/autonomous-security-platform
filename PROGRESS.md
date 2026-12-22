@@ -3,6 +3,10 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-22, Task 100 push 3 of 5 (D-103): RED for JavaScript. V8 block-coverage tracer
+  (every process and worker), E2 checked on Node 22/24/26 for CommonJS and ES modules; code
+  node --test can't load closes INCONCLUSIVE with the reason; write_test schema per language;
+  JavaScript protected paths; check-repo warns early. Next: push 4, SQLi Gate 2 and MySQL.
 - 2026-12-22, Task 100 push 2 of 5 (D-102): npm dependencies from package-lock.json (sha512,
   registry only, fetch/unpack/test, install scripts never run; operator allow list
   `npm_skip_install_scripts`), jest/vitest/mocha from the lock with autosp reporters, check-repo

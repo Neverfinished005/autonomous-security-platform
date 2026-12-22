@@ -6,14 +6,38 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 from pathlib import Path
 
 from autosp.lang import Env
+from autosp.node.images import AUTOSP_DIR
 
 # RED's attack input: exactly one top-level line `const PAYLOAD = "<JSON string>";`
 _PAYLOAD_LINE = re.compile(r'^const PAYLOAD = ("(?:[^"\\\n]|\\.)*");[ \t]*$', re.M)
 _PAYLOAD_NAME = re.compile(r"\bPAYLOAD\b")
 _COMMENT_ONLY = ("//", "/*", "*")
+CONTAINER_ROOT = "/workspace"
+# Why node --test could not load the code under test (D-101): (pattern, reason). Read only from
+# a failing run's output, to say why RED's result is INCONCLUSIVE.
+_LOAD_PROBLEMS = (
+    (
+        re.compile(r"ERR_UNKNOWN_FILE_EXTENSION[^\n]*?(\.[A-Za-z0-9]+)\b"),
+        "Node can't load {0} files",
+    ),
+    (
+        re.compile(r"Unexpected token '<'"),
+        "JSX or similar syntax that only a build step (babel, esbuild) turns into JavaScript",
+    ),
+    (
+        re.compile(r"Cannot use import statement outside a module|Unexpected token 'export'"),
+        'ES module syntax in a file Node loads as CommonJS (package.json has no "type": '
+        '"module" for it)',
+    ),
+    (
+        re.compile(r"Cannot find (?:module|package) '([@~#][^'/]*/[^']*)'"),
+        "an import path only the repo's bundler or runner resolves ({0})",
+    ),
+)
 
 
 class JavaScriptPack:
@@ -26,8 +50,10 @@ class JavaScriptPack:
         note = (
             " Write CommonJS: `const test = require('node:test');` and "
             "`const assert = require('node:assert/strict');`, no other test library and no runner "
-            "globals; load the app with require(). Put the attack input on one top-level line, "
-            'exactly `const PAYLOAD = "...";` (a JSON string).'
+            "globals; load the app with require() (it also loads ES modules), or with "
+            "`await import()` inside an async test for a module that uses top-level await. Put "
+            'the attack input on one top-level line, exactly `const PAYLOAD = "...";` (a JSON '
+            "string)."
         )
         if runner != "node":
             note += (
@@ -77,15 +103,33 @@ class JavaScriptPack:
     def install_tracer(
         self, ws: Path, target: str, lines: frozenset[int], env: Env
     ) -> tuple[Env, str]:
-        # shortcut: the V8-coverage tracer lands in Task 100 push 3; until then no marker is ever
-        # printed, so `executed` says unknown and nothing reaches E2 (fail closed).
-        return env, "AUTOSP-TRACE-not-built"
+        """D-103: docker/node-test/autosp/trace.cjs, preloaded in every Node process and worker
+        of the run through NODE_OPTIONS (reserved: a repo's test_env can't set it). Nothing is
+        written to the workspace. The marker has no "autosp-" in it, because the node --test
+        reporter defuses that spelling in a test's own output."""
+        marker = f"AUTOSPTRACE{secrets.token_hex(8)}"
+        traced = {
+            "NODE_OPTIONS": f"--require {AUTOSP_DIR}/trace.cjs",
+            "AUTOSP_TRACE_FILE": f"{CONTAINER_ROOT}/{target}",
+            "AUTOSP_TRACE_LINES": json.dumps(sorted(lines)),
+            "AUTOSP_TRACE_MARKER": marker,
+        }
+        return (*((k, v) for k, v in env if k not in traced), *traced.items()), marker
 
     def remove_tracer(self, ws: Path) -> None:
-        return None
+        return None  # nothing was written
 
     def executed(self, output: str, marker: str) -> str:
-        return "unknown"
+        """yes | no | unknown. Every process prints its own line: any 'yes' counts."""
+        seen = set(re.findall(re.escape(marker) + r" executed=([01])\b", output))
+        return "yes" if "1" in seen else "no" if seen else "unknown"
+
+    def load_problem(self, output: str) -> str | None:
+        """Why node --test could not load the code, from a failing run's output; None if none."""
+        for pattern, reason in _LOAD_PROBLEMS:
+            if m := pattern.search(output):
+                return reason.format(*m.groups())
+        return None
 
 
 JAVASCRIPT = JavaScriptPack()

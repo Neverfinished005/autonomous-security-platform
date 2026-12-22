@@ -48,7 +48,11 @@ Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051).
     this way. Limits: 3000 packages, 1 GiB unpacked, a 10-minute fetch.
   - **D-103 E2 for Node (applies D-050 to Node).** The target is the finding's line (no JavaScript
     parser in Python); a line with no code is never E2. The trace run uses V8 block coverage; code
-    after an early return is its own block, so "returned before the line" is refused.
+    after an early return is its own block, so "returned before the line" is refused. As built
+    (push 3): `docker/node-test/autosp/trace.cjs`, preloaded with NODE_OPTIONS in every process
+    and worker thread of the run; each prints its own nonce marker at exit. Checked on Node 22,
+    24 and 26 for CommonJS, require() of an ES module, import() with top-level await and a
+    worker thread.
   - **D-104 SQLi Gate 2 for Node drivers (amends D-042).** Rule `sqli-queryshape-node-v1`: Python
     v2's invariant, with captured pg, mysql2, better-sqlite3 and sqlite3. sqlite3 needs its install
     script, so repos that use it are refused; its capture is tested on a stand-in module only (a

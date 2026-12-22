@@ -278,7 +278,9 @@ def _worst_call_usd(price: ModelPrice, request: ModelRequest) -> float:
     # shortcut: 2 characters per token over-counts every tokenizer we use; replace with the
     # provider's token counter if the estimate stops runs that would have fitted.
     chars = len(request.system) + sum(len(m.content) for m in request.messages)
-    chars += sum(len(json.dumps(schema_for(request.stage, t))) for t in request.tools)
+    chars += sum(
+        len(json.dumps(schema_for(request.stage, t, request.language))) for t in request.tools
+    )
     tokens_in = chars // 2 + 1
     return (tokens_in * price.input_per_m + MAX_OUTPUT_TOKENS * price.output_per_m) / 1_000_000
 

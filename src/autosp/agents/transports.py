@@ -155,7 +155,8 @@ class GeminiTransport:
                 gt.Tool(
                     function_declarations=[
                         gt.FunctionDeclaration(
-                            name=n, parameters_json_schema=schema_for(request.stage, n)
+                            name=n,
+                            parameters_json_schema=schema_for(request.stage, n, request.language),
                         )
                         for n in request.tools
                     ]
@@ -254,7 +255,11 @@ class AnthropicTransport:
 
     def send(self, request: ModelRequest) -> TransportResult:
         tools: list[ToolParam] = [
-            {"name": n, "description": n, "input_schema": schema_for(request.stage, n)}
+            {
+                "name": n,
+                "description": n,
+                "input_schema": schema_for(request.stage, n, request.language),
+            }
             for n in request.tools
         ]
         choice: ToolChoiceAnyParam = {"type": "any", "disable_parallel_tool_use": True}

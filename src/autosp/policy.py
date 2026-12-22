@@ -40,6 +40,22 @@ PROTECTED_GLOBS = (
     ".semgrep/*",
     ".snyk",
     ".autosp.yml",
+    # Task 100 (JavaScript): tests, test runner and Node settings. One shared list (Task 064): a
+    # Python repo is affected only if it holds such files.
+    "*.test.*",
+    "*.spec.*",
+    "__tests__/*",
+    "*/__tests__/*",
+    "package.json",
+    ".nvmrc",
+    ".npmrc",
+    "jest.config.*",
+    "vitest.config.*",
+    "vitest.workspace.*",
+    "vite.config.*",
+    ".mocharc*",
+    "babel.config.*",
+    ".babelrc*",
 )
 SUPPRESSION_MARKERS = re.compile(r"nosemgrep|nosec|semgrep-ignore|snyk-ignore|codeql\[", re.I)
 
@@ -52,7 +68,10 @@ def is_protected(rel: str) -> bool:
 
 # Task 054: the locks autosp installs from. A code fix (BLUE) must never change them; dependency
 # upgrades (remediate_deps) do, through their own checks, so these are not PROTECTED_GLOBS.
-DEPENDENCY_NAMES = frozenset({"uv.lock", "poetry.lock", "pipfile", "pipfile.lock"})
+DEPENDENCY_NAMES = frozenset(
+    {"uv.lock", "poetry.lock", "pipfile", "pipfile.lock"}
+    | {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"}  # Task 100
+)
 
 
 def is_dependency_file(rel: str) -> bool:

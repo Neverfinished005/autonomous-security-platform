@@ -31,6 +31,7 @@ class ModelRequest:
     system: str
     messages: tuple[Message, ...]
     tools: tuple[str, ...]
+    language: str = "python"  # Task 100: picks RED's write_test schema (tool_schemas.schema_for)
 
 
 @dataclass(frozen=True)

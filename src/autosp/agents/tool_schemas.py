@@ -101,6 +101,22 @@ TOOL_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
 }
 
 
-def schema_for(stage: str, tool: str) -> dict[str, Any]:
-    """Schema for a tool in a stage; unknown pairs get a closed empty object (no free-form args)."""
+def schema_for(stage: str, tool: str, language: str = "python") -> dict[str, Any]:
+    """Schema for a tool in a stage; unknown pairs get a closed empty object (no free-form args).
+    RED's write_test names the language's test file and kind (Task 100); Python's is as above."""
+    if stage == "red" and tool == "write_test" and language != "python":
+        from autosp.lang import get_pack
+
+        pack = get_pack(language)
+        return _obj(
+            {
+                "filename": {
+                    "type": "string",
+                    "pattern": pack.test_name.pattern,
+                    "description": f"Test file name, e.g. {pack.test_file('repro')}",
+                },
+                "content": {"type": "string", "description": f"Full {pack.red_test_kind} source"},
+            },
+            ["filename", "content"],
+        )
     return TOOL_SCHEMAS.get(stage, {}).get(tool, _NO_ARGS)

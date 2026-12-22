@@ -95,6 +95,30 @@ from the npm registry and run its jest, vitest and mocha suites). TypeScript can
   check-repo warning for code RED can't load moves to push 3, with RED's loading;
   `services = ["postgres"]` stays refused for JavaScript until push 4.
 
+### Push 3 (2026-12-22): RED and E2 for JavaScript
+Tested in tests/test_node_red.py (Docker: RED with a scripted model on testapps/node_sqli_app,
+on Node 22, 24 and 26).
+- **Tracer (D-103):** `docker/node-test/autosp/trace.cjs`, set up by
+  `JavaScriptPack.install_tracer` through `NODE_OPTIONS=--require` and `AUTOSP_TRACE_*`
+  variables (nothing is written to the workspace). V8 block coverage at exit; one
+  `AUTOSPTRACE<nonce> executed=0|1` line per process, worker threads included. TypeScript can
+  reuse it as is when its code runs as JavaScript under Node.
+- **Build-time checks the brief left open:** worker threads are covered (the preload runs in
+  each worker); the runners' reporter interfaces were checked in push 2. Neither changed the
+  design.
+- **Loading:** RED's CommonJS test loads ES modules with require() (no top-level await) or
+  `await import()`, on all three versions. When it can't load the code, `pack.load_problem`
+  names why (JSX, an unknown extension, ES syntax in a CommonJS file, a bundler-only path) and
+  RED's observed result says "the code could not be loaded by ...", so the finding closes
+  INCONCLUSIVE with the reason. check-repo's new `red loading` step (`autosp.node.loading`)
+  warns early (WARN; readiness unchanged).
+- **Shared code (Rudra's TypeScript pack affected):** `LanguagePack.load_problem` (Python:
+  None); `ModelRequest.language` and `schema_for(stage, tool, language)` (Python's schema
+  unchanged, golden-tested); policy.py gains the JavaScript protected globs and npm locks, as
+  the brief's row 9 says.
+- **Differences from the brief:** the tracer is a static file configured by environment, not
+  a generated file; check-repo's loading warning landed here instead of push 2.
+
 No spending: no paid model call, service or tool. Tests use scripted model responses, as the Python
 tests do. The `node` and `mysql` images (Docker Hub) and the npm registry are free. A success rate
 on real JavaScript repos waits for the paid key (as P5 does); until then no document claims one.

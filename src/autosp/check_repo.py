@@ -73,7 +73,7 @@ _NODE_NATIVE = re.compile(
 @dataclass
 class Step:
     name: str
-    status: str  # PASS, FAIL or SKIP
+    status: str  # PASS, FAIL, SKIP, or WARN (Task 100: noted, readiness unchanged)
     detail: str
 
 
@@ -321,6 +321,12 @@ def check(
         report.workspace_mib = round(size / 2**20, 1)
         used = f"{report.workspace_mib} MiB of {WORKSPACE_MIB} MiB"
         report.steps.append(Step(stage, "PASS", used))
+        if plan.on_node:  # Task 100: code RED's node --test files can't load, said before any run
+            from autosp.node.loading import repo_warnings
+
+            found = repo_warnings(repo)
+            detail = "; ".join(found) + "; findings there close INCONCLUSIVE" if found else "ok"
+            report.steps.append(Step("red loading", "WARN" if found else "PASS", detail))
         stage = "dependencies"
         with prepared(repo, plan, runner=runner, fetcher=fetcher) as (ready, record):
             detail = "off" if record is None else installed(record)

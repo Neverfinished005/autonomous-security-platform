@@ -265,7 +265,7 @@ def reproduce(
 
         for _ in range(max_steps):
             response = client.complete(
-                ModelRequest(STAGE, system_prompt(plan), tuple(messages), RED_TOOLS)
+                ModelRequest(STAGE, system_prompt(plan), tuple(messages), RED_TOOLS, plan.language)
             )
             usage.record(
                 LlmUsage(
@@ -377,6 +377,10 @@ def reproduce(
                 report.observed_result += "; target code could not be located"
             elif _reproduces(final):
                 reached, traced = trace()
+            elif problem := plan.pack.load_problem(final.output):  # Task 100: say why
+                report.observed_result += (
+                    f"; the code could not be loaded by {plan.pack.red_test_kind}: {problem}"
+                )
             run.tool_log.append(
                 f"independent run: {report.observed_result}; executed target: {reached}"
             )

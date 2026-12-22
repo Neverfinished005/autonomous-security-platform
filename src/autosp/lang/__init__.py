@@ -58,6 +58,10 @@ class LanguagePack(Protocol):
     def executed(self, output: str, marker: str) -> str:
         """Did the traced run reach those lines? yes | no | unknown."""
 
+    def load_problem(self, output: str) -> str | None:
+        """Why the test runner could not load the code under test, read from a failing run's
+        output (Task 100); None when the output shows no such problem."""
+
 
 def get_pack(language: str) -> LanguagePack:
     from autosp.lang.javascript import JAVASCRIPT

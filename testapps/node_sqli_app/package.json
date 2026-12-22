@@ -1,0 +1,8 @@
+{
+  "name": "node-sqli-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 100): SQL built from user input, in CommonJS, ES module and JSX files",
+  "main": "src/users.js",
+  "engines": { "node": ">=22" }
+}

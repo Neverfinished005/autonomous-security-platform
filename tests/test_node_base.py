@@ -371,5 +371,3 @@ def test_javascript_pack_target_line_fails_closed() -> None:
     assert pack.target_lines(src, 5) == frozenset({5})
     for line in (0, 2, 3, 4, 99):
         assert pack.target_lines(src, line) is None
-    # no tracer until push 3: never "yes", so nothing reaches E2
-    assert pack.executed("AUTOSP-TRACE-x executed=1", "AUTOSP-TRACE-x") == "unknown"

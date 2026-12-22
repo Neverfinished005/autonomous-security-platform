@@ -55,5 +55,8 @@ class PythonPack:
     def executed(self, output: str, marker: str) -> str:
         return red_trace.executed(output, marker)
 
+    def load_problem(self, output: str) -> str | None:
+        return None  # Python's import errors reach RED as they are (Task 100 adds this for Node)
+
 
 PYTHON = PythonPack()
