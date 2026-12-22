@@ -18,11 +18,21 @@ const ITEMS: { view: View; label: string; d: string }[] = [
   { view: 'audit', label: 'Audit log', d: 'M5 6.5h14 M5 12h14 M5 17.5h9' }
 ];
 const INFO = 'M12 8v.01 M11 12h1v4h1 M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0';
-const PIN_KEY = 'autosp.sidebar.pinned';
+/* a new key: the old one was set by clicking the logo, often by accident, and kept the menu open for good */
+const PIN_KEY = 'autosp.sidebar.pin.v2';
 const OPEN_DELAY = 140, CLOSE_DELAY = 240;
 
 function readPinned(): boolean {
   try { return localStorage.getItem(PIN_KEY) === '1'; } catch { return false; }
+}
+
+/**
+ * True when focus arrived from the keyboard. A click also focuses the button it lands on, and that focus
+ * comes back whenever the window is focused again: opening the menu on it left the menu open with no
+ * pointer over it to close it.
+ */
+function keyboardFocus(t: EventTarget): boolean {
+  try { return t instanceof HTMLElement && t.matches(':focus-visible'); } catch { return false; }
 }
 
 function Icon({ d }: { d: string }) {
@@ -54,6 +64,13 @@ export function Sidebar({ view, onView, needsYou, project, limitations }: Props)
   useEffect(() => {
     try { localStorage.setItem(PIN_KEY, pinned ? '1' : '0'); } catch { /* storage unavailable: pin lasts this visit */ }
   }, [pinned]);
+  /* "What this covers" stays open while it is being read, and closes on any press outside the sidebar */
+  useEffect(() => {
+    if (!about) return undefined;
+    const onDown = (e: PointerEvent) => { if (!nav.current?.contains(e.target as Node)) { setAbout(false); hold(false, 0); } };
+    addEventListener('pointerdown', onDown);
+    return () => removeEventListener('pointerdown', onDown);
+  }, [about]);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => {
@@ -67,23 +84,26 @@ export function Sidebar({ view, onView, needsYou, project, limitations }: Props)
 
   return (
     <nav ref={nav} className={`sidebar${open ? ' is-open' : ''}${pinned ? ' is-pinned' : ''}`} aria-label="Views"
-      onPointerEnter={() => hold(true, OPEN_DELAY)} onPointerLeave={() => hold(false, CLOSE_DELAY)}
-      onFocus={() => hold(true, 0)}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold(false, 0); }}>
+      onPointerEnter={(e) => { if (e.pointerType !== 'touch') hold(true, OPEN_DELAY); }}
+      onPointerLeave={(e) => { if (e.pointerType !== 'touch') { hold(false, CLOSE_DELAY); setAbout(false); } }}
+      onFocus={(e) => { if (keyboardFocus(e.target)) hold(true, 0); }}
+      onBlur={(e) => { const to = e.relatedTarget as Node | null; if (to && !e.currentTarget.contains(to)) { hold(false, 0); setAbout(false); } }}
+      onClick={(e) => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur?.(); }}>
       <div className="side-top">
-        <button type="button" className="side-brand tap" onClick={() => setPinned((p) => !p)}
-          aria-pressed={pinned} aria-label={pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'}>
+        <button type="button" className="side-brand tap" onClick={() => onView('overview')} aria-label="autosp, go to the overview">
           <span className="side-mark" aria-hidden="true"><LogoMark size={24} /></span>
           <span className="side-words" style={{ ['--i' as string]: 0 }}>
             <span className="side-wordmark">autosp</span>
             <span className="side-byline">by Nexarise</span>
           </span>
         </button>
-        <span className="side-pin" aria-hidden="true" style={{ ['--i' as string]: 0 }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
-            {pinned ? <path d="M15 6l-6 6l6 6" /> : <path d="M9 6l6 6l-6 6" />}
+        <button type="button" className={`side-pin tap${pinned ? ' is-on' : ''}`} style={{ ['--i' as string]: 0 }}
+          onClick={() => setPinned((p) => !p)} aria-pressed={pinned} title={pinned ? 'Unpin: open on hover only' : 'Keep the menu open'}
+          aria-label={pinned ? 'Unpin the sidebar' : 'Keep the sidebar open'} tabIndex={open ? 0 : -1}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={pinned ? 'M9 4h6l-1 6l3 3H7l3-3z M12 16v5' : 'M9 4h6l-1 6l3 3H7l3-3z M12 16v5 M4 4l16 16'} />
           </svg>
-        </span>
+        </button>
       </div>
 
       <span className="side-rule" aria-hidden="true" />

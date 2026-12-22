@@ -110,6 +110,16 @@ export function verdict(f: Finding): string {
   }
 }
 
+/**
+ * The verdict without its opening words ("Needs your check.", "Ready for your review."), which repeat the
+ * status label shown just above it. A one-sentence verdict is returned whole.
+ */
+export function verdictDetail(f: Finding): string {
+  const v = verdict(f);
+  const i = v.indexOf('. ');
+  return i > 0 && i < v.length - 2 ? v.slice(i + 2) : v;
+}
+
 /** Plain answers for the Why, What changed and Next step tabs, built from the gates and the record. */
 export function explainPlain(f: Finding): { why: string; changed: string; next: string } {
   const lines = f.gates.map((g) => {

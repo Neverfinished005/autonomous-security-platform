@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AssessmentView, Finding } from '../api';
+import type { AssessmentView, Finding, Tone } from '../api';
 import { accent, GATE_TONE, TONE, shortHash, toneOf, variantItems } from '../theme';
 import { ReviewAction } from './ReviewAction';
 import { MergedAction } from './MergedAction';
 import { SelectionPill } from './SelectionPill';
-import { explainPlain, gateWords, kindOf, riskWord, statusWords, verdict } from '../plain';
+import { explainPlain, gateWords, kindOf, plainDetail, riskWord, statusWords, verdict, verdictDetail } from '../plain';
 import { StateIcon, StatusDot, Term } from './ui';
 
 export function headline(view: AssessmentView): string {
@@ -109,72 +109,46 @@ export function VariantBars({ finding, selected, onSelect }: { finding: Finding;
     </div>
   );
 }
-
-/** One row of the verification list: a gate that can be opened, or the merge step, which cannot. */
-interface Step { key: string; name: string; tip: string; color: string; result: string; openable: boolean }
-
 /*
- * Every gate and the merge step as one compact list: a status dot, the step, and its result.
- *
- * All rows are written the same way, including merge. Merge has no gate record behind it, so it never
- * becomes a button, but it must not be the one row carrying a dotted underline and a help cursor while
- * its neighbours are plain: in a list of four steps that reads as a defect, not as an affordance.
+ * The finding panel reads top to bottom like an incident record: what and where (FindingHead), where it
+ * stands (OutcomeCard, the one status banner), how that was decided (GateList), and what to do about it
+ * (Explain). Each fact appears once: the verification rows leave out the detail the banner already states,
+ * and the remediation card carries only the change and the next step.
  */
-export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key: string) => void }) {
-  const gates: Step[] = finding.gates.map((g) => {
-    const w = gateWords(g, finding);
-    return { key: g.key, name: w.name, tip: `${w.checks}. Technical name: ${g.name}, ${(g.title || g.key).toLowerCase()}.`, color: GATE_TONE[g.status] ?? TONE.idle, result: w.result, openable: true };
-  });
-  const merge = finding.outcome.key === 'merged'
-    ? { result: `done by ${finding.approvals[0]?.approver ?? 'a person'}`, color: TONE.ok }
-    : finding.outcome.key === 'review' ? { result: 'your call, on GitHub', color: accent() } : { result: 'not offered', color: TONE.idle };
-  const steps: Step[] = [...gates, {
-    key: 'merge', name: 'Merge', tip: 'A person merges the fix on GitHub. AUTOSP never merges.',
-    color: merge.color, result: merge.result, openable: false
-  }];
-  return (
-    <div className="card">
-      <span className="card-title">Verification</span>
-      <ul className="steps">
-        {steps.map((r) => (
-          <li key={r.key}>
-            {onOpen ? (
-              r.openable ? (
-                <button type="button" className="step tap" onClick={() => onOpen(r.key)} title={r.tip}>
-                  <StatusDot color={r.color} /><span className="step-name">{r.name}</span><span className="step-result">{r.result}</span>
-                </button>
-              ) : (
-                <span className="step" title={r.tip}>
-                  <StatusDot color={r.color} /><span className="step-name">{r.name}</span><span className="step-result">{r.result}</span>
-                </span>
-              )
-            ) : (
-              <span className="step"><StatusDot color={r.color} /><Term tip={r.tip} className="step-name">{r.name}</Term><span className="step-result">{r.result}</span></span>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+
+const SEVERITY: Record<string, { word: string; tone: Tone }> = {
+  critical: { word: 'Critical', tone: 'bad' },
+  high: { word: 'High', tone: 'bad' },
+  medium: { word: 'Medium', tone: 'wait' },
+  low: { word: 'Low', tone: 'idle' },
+};
+
+function SeverityBadge({ severity }: { severity: string }) {
+  const s = SEVERITY[severity.toLowerCase()] ?? { word: 'Unrated', tone: 'idle' as Tone };
+  return <span className="sev-badge" style={{ ['--tone' as string]: TONE[s.tone] }} title={riskWord(severity)}>{s.word}</span>;
 }
 
 export function FindingHead({ finding }: { finding: Finding }) {
+  const kind = kindOf(finding);
   return (
-    <div className="finding-head">
-      <p className="meta-text"><Term tip={`${finding.class_name} · ${finding.category}`}>{kindOf(finding).name}</Term> · {riskWord(finding.severity)}</p>
+    <header className="finding-head">
+      <div className="head-tags">
+        <SeverityBadge severity={finding.severity} />
+        <Term tip={`${finding.class_name} · ${finding.category}`}>{kind.name}</Term>
+      </div>
       <h2 className="title">{finding.title}</h2>
-      <p className="secondary">{where(finding.location)} Found by {finding.source_tool}.</p>
-    </div>
+      <dl className="facts">
+        <div><dt>Location</dt><dd className="mono">{finding.location}</dd></div>
+        <div><dt>Detected by</dt><dd>{finding.source_tool}</dd></div>
+        <div><dt>{finding.outcome.key === 'merged' ? 'Impact, before' : 'Impact'}</dt><dd>{kind.risk}</dd></div>
+      </dl>
+    </header>
   );
 }
 
-/** "app/db.py:15" as "In app/db.py, line 15." with the path kept in monospace. */
-function where(loc: string) {
-  const m = loc.match(/^(.*?):(\d+)$/);
-  return m ? <>In <span className="mono">{m[1]}</span>, line {m[2]}.</> : <>In <span className="mono">{loc}</span>.</>;
-}
-
 export { verdict };
+
+const ARROW = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14 M13 6l6 6-6 6" /></svg>;
 
 export function OutcomeCard({ finding, onProof, onCopied }: { finding: Finding; onProof: () => void; onCopied: (msg: string) => void }) {
   const o = finding.outcome;
@@ -191,17 +165,19 @@ export function OutcomeCard({ finding, onProof, onCopied }: { finding: Finding; 
       timer.current = window.setTimeout(() => setCopied(false), 1600);
     } catch { onCopied('Copying was blocked by the browser'); }
   };
+  const tone = o.key === 'review' ? accent() : toneOf(finding);
   return (
-    <div className="card outcome">
-      <span className="outcome-label is-small"><StatusDot color={toneOf(finding)} />{statusWords(finding)}</span>
-      <p className="verdict">{verdict(finding)}</p>
-      <p className="risk"><span className="risk-label">{o.key === 'merged' ? 'What it could have done' : 'If left unfixed'}</span>{kindOf(finding).risk}</p>
+    <section className="status-banner" style={{ ['--tone' as string]: tone }} aria-label="Status">
+      <p className="status-kicker"><StatusDot color={tone} />{statusWords(finding)}</p>
+      <p className="status-text">{verdictDetail(finding)}</p>
       {o.key === 'review' && pr ? (
         <ReviewAction key={finding.id} pr={pr} title={finding.title} />
       ) : o.key === 'merged' && pr ? (
         <MergedAction key={finding.id} findingId={finding.id} pr={pr} title={finding.title} by={finding.approvals[0]?.approver} />
       ) : (
-        <button type="button" className="button is-primary tap" onClick={onProof}>{o.key === 'inconclusive' ? 'See what was not tested' : 'See why this needs you'}</button>
+        <button type="button" className="button tap status-action" onClick={onProof}>
+          {o.key === 'inconclusive' ? 'See what was not tested' : 'View the evidence'}{ARROW}
+        </button>
       )}
       {finding.patch_sha256 && (
         <button type="button" className="copy-id tap" onClick={copy} aria-label={`Copy patch id ${finding.patch_sha256}`}>
@@ -209,35 +185,95 @@ export function OutcomeCard({ finding, onProof, onCopied }: { finding: Finding; 
           <span className="copy-word" aria-hidden="true">{copied ? 'Copied' : 'Copy'}</span>
         </button>
       )}
-    </div>
+    </section>
   );
 }
 
-type Ask = 'why' | 'changed' | 'next';
-const ASKS: [Ask, string][] = [['why', 'Why'], ['changed', 'What changed'], ['next', 'Next step']];
+/** A small mark per check result, drawn in a -6..6 box: tick, cross, exclamation, dash, or an open dot for "waiting on you". */
+const MARK = {
+  pass: 'M-3.4 0.2 L-1 2.6 L3.6 -2.4',
+  fail: 'M-2.8 -2.8 L2.8 2.8 M2.8 -2.8 L-2.8 2.8',
+  inconclusive: 'M0 -3.4 V0.6 M0 3 V3.1',
+  'n/a': 'M-2.8 0 H2.8',
+  you: 'M-1.8 0 a1.8 1.8 0 1 0 3.6 0 a1.8 1.8 0 1 0 -3.6 0',
+} as const;
+const markOf = (status: string): string => (MARK as Record<string, string>)[status] ?? MARK['n/a'];
 
-/** Plain answers assembled by the server from this job's recorded evidence. Nothing is generated. */
-export function Explain({ finding }: { finding: Finding }) {
-  const [ask, setAsk] = useState<Ask>('why');
-  const [shown, setShown] = useState(finding.id);
-  if (shown !== finding.id) { setShown(finding.id); setAsk('why'); }
+/** One row of the verification list: a gate that can be opened, or the merge step, which cannot. */
+interface Check { key: string; name: string; tip: string; mark: string; color: string; result: string; note?: string; openable: boolean }
+
+/*
+ * Every gate and the merge step as one checklist: a result mark, the check with one line of evidence under
+ * it, and the result. A row whose evidence is the sentence the status banner already shows leaves it out.
+ */
+export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key: string) => void }) {
+  const banner = verdict(finding);
+  const gates: Check[] = finding.gates.map((g) => {
+    const w = gateWords(g, finding);
+    const note = g.details.map(plainDetail).find((d) => !/^Judged by the rule/.test(d) && !banner.includes(d));
+    return {
+      key: g.key, name: w.name, tip: `${w.checks}. Technical name: ${g.name}, ${(g.title || g.key).toLowerCase()}.`,
+      mark: markOf(g.status), color: GATE_TONE[g.status] ?? TONE.idle, result: w.result, note, openable: true,
+    };
+  });
+  const passed = finding.gates.filter((g) => g.status === 'pass').length;
+  const merge = finding.outcome.key === 'merged'
+    ? { result: 'merged', note: `By ${finding.approvals[0]?.approver ?? 'a person'}, on GitHub`, mark: MARK.pass, color: TONE.ok }
+    : finding.outcome.key === 'review'
+      ? { result: 'your call', note: 'Review and merge on GitHub', mark: MARK.you, color: accent() }
+      : { result: 'not offered', note: undefined, mark: MARK['n/a'], color: TONE.idle };
+  const rows: Check[] = [...gates, { key: 'merge', name: 'Merge', tip: 'A person merges the fix on GitHub. AUTOSP never merges.', openable: false, ...merge }];
   return (
-    <div className="card explain">
-      <div className="tabs" role="tablist" aria-label="Explain this finding">
-        {ASKS.map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={ask === k} className={`tab${ask === k ? ' is-on' : ''}`} onClick={() => setAsk(k)}>{label}</button>
-        ))}
-        <SelectionPill items=".tab" active=".tab.is-on" shape="capsule" />
+    <section className="card" aria-label="Verification">
+      <div className="card-head">
+        <span className="section-label">Verification</span>
+        {gates.length > 0 && <span className="meta-text tabular">{passed} of {gates.length} passed</span>}
       </div>
-      <div role="tabpanel" key={`${finding.id}-${ask}`}>
-        <p className="answer">{explainPlain(finding)[ask]}</p>
-        {finding.explain[ask] && (
-          <details className="tech">
-            <summary>Technical details</summary>
-            <p className="mono">{finding.explain[ask]}</p>
-          </details>
-        )}
-      </div>
-    </div>
+      <ul className="checks">
+        {rows.map((r) => {
+          const body = (
+            <>
+              <span className="check-icon" aria-hidden="true">
+                <svg width="12" height="12" viewBox="-6 -6 12 12" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d={r.mark} /></svg>
+              </span>
+              <span className="check-body">
+                {onOpen ? <span className="check-name">{r.name}</span> : <Term tip={r.tip} className="check-name">{r.name}</Term>}
+                {r.note && <span className="check-note">{r.note}</span>}
+              </span>
+              <span className="check-result">{r.result}</span>
+            </>
+          );
+          const style = { ['--tone' as string]: r.color };
+          return (
+            <li key={r.key}>
+              {onOpen && r.openable
+                ? <button type="button" className="check tap" style={style} onClick={() => onOpen(r.key)} title={r.tip}>{body}</button>
+                : <span className="check" style={style} title={onOpen ? r.tip : undefined}>{body}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** What the fix changes and what a person should do next, with the stored record for engineers. */
+export function Explain({ finding }: { finding: Finding }) {
+  const plain = explainPlain(finding);
+  const record = (['why', 'changed', 'next'] as const).map((k) => finding.explain[k]).filter(Boolean);
+  return (
+    <section className="card" aria-label="Remediation">
+      <span className="section-label">Remediation</span>
+      <dl className="facts is-flush">
+        <div><dt>Change</dt><dd>{plain.changed}</dd></div>
+        <div><dt>Next step</dt><dd>{plain.next}</dd></div>
+      </dl>
+      {record.length > 0 && (
+        <details className="tech">
+          <summary>Technical record</summary>
+          {record.map((t) => <p key={t} className="mono">{t}</p>)}
+        </details>
+      )}
+    </section>
   );
 }
