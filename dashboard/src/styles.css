@@ -357,13 +357,19 @@ kbd {
 .status-text { font-size: 14px; line-height: 20px; color: var(--t1); text-wrap: pretty; }
 .status-action { align-self: flex-start; }
 .status-banner .copy-id { margin-top: -4px; }
-/* a card that folds: the header is the toggle */
-.section { gap: 0; padding: 0; }
-.section-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: none; color: var(--t3); text-align: left; }
-.section-chev { flex: none; transition: transform var(--fast) var(--ease); transform: rotate(-90deg); }
-.section.is-open .section-chev { transform: none; }
-@media (hover: hover) { .section-head:hover { color: var(--t1); } .section-head:hover .section-label { color: var(--t2); } }
-.section-body { padding: 0 16px 14px; display: flex; flex-direction: column; gap: 12px; }
+/* the detail panel slides off to the right and back; one button, at the panel's corner or the screen's edge */
+.right.panel { transition: translate var(--enter) var(--ease), opacity var(--enter) var(--ease); }
+.panel-tucked .right.panel { translate: calc(100% + 32px) 0; opacity: 0; pointer-events: none; }
+.panel-toggle {
+  position: absolute; z-index: 7; top: 92px; right: 28px; display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--t3); font-size: 12px;
+  transition: right var(--enter) var(--ease), top var(--enter) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.panel-toggle .panel-toggle-word { display: none; }
+.panel-tucked .panel-toggle { top: 80px; right: 16px; padding: 0 12px; height: 40px; border-radius: 10px; background: var(--card); border-color: var(--line); color: var(--t1); }
+.panel-tucked .panel-toggle .panel-toggle-word { display: inline; }
+@media (hover: hover) { .panel-toggle:hover { color: var(--t1); background: rgb(var(--ink) / 0.08); } }
+.right.panel .finding-head .head-tags { padding-right: 40px; }
 .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 .checks li + li { border-top: 1px solid var(--line); }
 .check {

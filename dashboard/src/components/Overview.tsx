@@ -124,20 +124,12 @@ function SeverityBadge({ severity }: { severity: string }) {
   return <span className={`sev-badge is-${severity.toLowerCase()}`} title={riskWord(severity)}>{word}</span>;
 }
 
-/** A card whose body can be folded away; the choice is remembered per section in this browser. */
-function Section({ id, label, aside, children }: { id: string; label: string; aside?: ReactNode; children: ReactNode }) {
-  const key = `autosp.section.${id}`;
-  const [open, setOpen] = useState(() => { try { return localStorage.getItem(key) !== '0'; } catch { return true; } });
-  const toggle = () => setOpen((o) => { try { localStorage.setItem(key, o ? '0' : '1'); } catch { /* remembered for this visit only */ } return !o; });
+/** A titled card in the finding panel. The panel as a whole slides aside; its cards do not fold. */
+function Section({ label, aside, children }: { label: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className={`card section${open ? ' is-open' : ''}`} aria-label={label}>
-      <button type="button" className="section-head tap" aria-expanded={open} onClick={toggle}>
-        <span className="section-label">{label}</span>
-        <span className="grow" />
-        {aside}
-        <svg className="section-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-      </button>
-      {open && <div className="section-body">{children}</div>}
+    <section className="card" aria-label={label}>
+      <div className="card-head"><span className="section-label">{label}</span>{aside}</div>
+      {children}
     </section>
   );
 }
@@ -226,7 +218,7 @@ export function GateList({ finding, onOpen }: { finding: Finding; onOpen?: (key:
       : { result: 'not offered', note: undefined, flag: false };
   const rows: Check[] = [...gates, { key: 'merge', name: 'Merge', tip: 'A person merges the fix on GitHub. AUTOSP never merges.', openable: false, ...merge }];
   return (
-    <Section id="verification" label="Verification" aside={gates.length > 0 && <span className="meta-text tabular">{passed} of {gates.length} passed</span>}>
+    <Section label="Verification" aside={gates.length > 0 && <span className="meta-text tabular">{passed} of {gates.length} passed</span>}>
       <ul className="checks">
         {rows.map((r) => {
           const body = (
@@ -256,7 +248,7 @@ export function Explain({ finding }: { finding: Finding }) {
   const plain = explainPlain(finding);
   const record = (['why', 'changed', 'next'] as const).map((k) => finding.explain[k]).filter(Boolean);
   return (
-    <Section id="remediation" label="Remediation">
+    <Section label="Remediation">
       <dl className="facts is-flush">
         <div><dt>Change</dt><dd>{plain.changed}</dd></div>
         <div><dt>Next step</dt><dd>{plain.next}</dd></div>

@@ -43,6 +43,9 @@ export function App() {
   const [replay, setReplay] = useState(0);
   const [said, setSaid] = useState('');
   const [theme, setTheme] = useState<ThemeName>(themeName);
+  /* the detail panel can slide aside to clear the view; remembered in this browser */
+  const [tucked, setTucked] = useState(() => { try { return localStorage.getItem('autosp.panel.tucked') === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('autosp.panel.tucked', tucked ? '1' : '0'); } catch { /* this visit only */ } }, [tucked]);
   const [searching, setSearching] = useState(false);
   const toggleTheme = useCallback(() => {
     setTheme((t) => { const next: ThemeName = t === 'light' ? 'dark' : 'light'; applyTheme(next, true); return next; });
@@ -113,6 +116,7 @@ export function App() {
       if (e.key === 'Escape' && t === searchRef.current && query) { e.preventDefault(); setQuery(''); return; }
       if (typing) return;
       if (e.key === '/') { e.preventDefault(); searchRef.current?.focus(); return; }
+      if (e.key === ']') { setTucked((v) => !v); return; }
       const views: View[] = ['overview', 'proof', 'audit'];
       if (e.key === '1' || e.key === '2' || e.key === '3') { go({ view: views[Number(e.key) - 1] }); return; }
       if ((e.key === 'j' || e.key === 'k') && route.view === 'overview' && finding && shown.length) {
@@ -290,7 +294,18 @@ export function App() {
     <div className={`page is-${layout}`}>
       {!phone && <Backdrop mode={route.view === 'proof' ? 'plain' : 'land'} />}
       {shell}
-      <main className="main">{body}</main>
+      <main className={`main${tucked && !phone ? ' panel-tucked' : ''}`}>
+        {body}
+        {!phone && finding && route.view !== 'audit' && (
+          <button type="button" className="panel-toggle tap" onClick={() => setTucked((v) => !v)} aria-expanded={!tucked}
+            aria-label={tucked ? 'Show the details panel' : 'Hide the details panel'} title={`${tucked ? 'Show' : 'Hide'} details  ]`}>
+            <span className="panel-toggle-word">Details</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d={tucked ? 'M4 5h16v14H4z M15 5v14 M11 10l-2 2 2 2' : 'M4 5h16v14H4z M15 5v14 M8 10l2 2-2 2'} />
+            </svg>
+          </button>
+        )}
+      </main>
       {phone && (
         <div className="m-dock">
           <LimitStrip limitations={data?.limitations ?? []} />
