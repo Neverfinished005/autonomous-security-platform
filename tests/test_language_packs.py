@@ -212,7 +212,7 @@ def run_verify(
     art = tmp_path / "art"
     art.mkdir()
     digest = hashlib.sha256(CHECK.encode()).hexdigest()
-    (art / digest).write_text(CHECK)
+    (art / digest).write_bytes(CHECK.encode())  # the stored bytes must hash to the digest
     seen: list[list[str]] = []
 
     def runner(spec: SandboxSpec) -> SandboxResult:
