@@ -5,7 +5,11 @@ Source: blueprint Part C.5-C.11.
 ## Implemented so far (2026-10-15, Tasks 001-031)
 - **Ingest and triage:** SARIF (Semgrep, CodeQL, Snyk Code) and osv-scanner adapters (`ingest/`),
   deterministic triage with logged suppressions (`triage.py`). Dependency findings come one per
-  package with every advisory (030).
+  package with every advisory (030). Paths in other scanners' SARIF are normalised before the
+  finding id is computed (Task 300): `uriBaseId` chains resolved, `file:` URIs, Windows paths, `%`-escapes
+  and `./` handled, and absolute paths made relative to the repository being fixed (a warning
+  names each change, and a path not in the repository is kept as reported). A rule tagged with
+  several CWEs is classed by the first enabled one.
 - **Agents:** RED reproduction and BLUE patching (`agents/`), using a swappable provider layer
   (Gemini free tier for development, Anthropic mocked until a paid key; D-036, D-038) and per-tool
   argument schemas.

@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- Task 300 (2026-12-23; first built as Task 068, renumbered to Yug's range under D-100):
+  increment 1 of the ingestion plan (D:\autosp-validation\bench\INGESTION-PLAN.md), paths and CWE
+  only. SARIF paths are normalised before the finding id (uriBaseId chains, file: URIs, Windows
+  paths, %-escapes, ./), and absolute paths are made repository-relative from
+  `workspace.repo_paths`. A rule with several CWEs is classed by the first enabled one (CodeQL tags
+  CWE-116 before CWE-79). Every committed fixture keeps its ids (golden test). Next increments:
+  cross-scanner duplicates, the shared findings row, then GitHub code-scanning alerts.
 - 2026-12-23, Task 100 push 4 of 5 (D-104, D-105): SQLi Gate 2 for Node. Rule
   `sqli-queryshape-node-v1` captures pg, mysql2, better-sqlite3 and sqlite3; known-bad fixes
   rejected on real databases; client-side escaping falls back to RED's assertions and says so;

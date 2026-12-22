@@ -54,6 +54,7 @@ from autosp.github.client import GitHubClient, GitHubError
 from autosp.github.pr_flow import GROUP_PREFIX, PullRequestRecord, open_fix_pr, open_group_pr
 from autosp.grouping import PlanItem
 from autosp.ingest import parse_sarif
+from autosp.ingest.sarif import IngestResult
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
 from autosp.notify import Event, Notification, dispatch
@@ -94,6 +95,7 @@ from autosp.verifier import VerificationResult, verify
 from autosp.verifier.checks import checks_for
 from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
+from autosp.workspace import repo_paths
 
 PROMPT_VERSIONS = {"red": "red-v3", "blue": "blue-v2", "advisor": "advisor-v1"}
 BREAKER_LIMIT = 3  # Task 048: findings failing on the provider in a row before calls stop
@@ -419,7 +421,7 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
 
     _check_provider_scope(cfg, deps)
     with _dependencies(cfg, deps) as cfg:
-        ingest = parse_sarif(sarif, cfg.assessment_id)
+        ingest = _ingest(sarif, cfg)
         result = _record_assessment(
             cfg, deps, ingest.raw_sha256, len(sarif), ingest.findings, ingest.warnings
         )
@@ -427,6 +429,14 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
         if cfg.advise:
             _recommend_unsupported(cfg, deps, result)
     return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
+
+
+def _ingest(sarif: bytes, cfg: PipelineConfig) -> IngestResult:
+    """Task 300: a rule tagged with several CWEs is classed by the first enabled one, and a
+    scanner's absolute paths are made relative to the repository being fixed."""
+    return parse_sarif(
+        sarif, cfg.assessment_id, prefer_cwes=cfg.enabled_cwes, repo_files=repo_paths(cfg.repo)
+    )
 
 
 @contextmanager

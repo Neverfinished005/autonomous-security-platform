@@ -83,6 +83,41 @@ def test_scope_without_authorization_is_rejected(tmp_path: Path) -> None:
         run_pipeline(FIXTURE.read_bytes(), cfg, deps)
 
 
+def codeql_xss(uri: str) -> bytes:
+    rule = {"id": "py/reflective-xss", "properties": {"tags": ["external/cwe/cwe-116", "cwe-079"]}}
+    loc = {"physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": 4}}}
+    result = {"ruleId": "py/reflective-xss", "message": {"text": "m"}, "locations": [loc]}
+    run = {"tool": {"driver": {"name": "CodeQL", "rules": [rule]}}, "results": [result]}
+    return json.dumps({"version": "2.1.0", "runs": [run]}).encode()
+
+
+def test_ingest_classes_by_the_enabled_cwe_and_makes_paths_relative(tmp_path: Path) -> None:
+    """Task 300: CodeQL tags CWE-116 before CWE-79; with CWE-79 enabled the finding is CWE-79,
+    and the CI runner's absolute path becomes the repository's own."""
+    sarif = codeql_xss("file:///home/runner/work/r/r/app/server.py")
+    cfg = config(uuid.uuid4(), tmp_path, enabled_cwes=("CWE-79",))
+    (finding,) = pipeline._ingest(sarif, cfg).findings
+    assert (finding.category, finding.location) == ("CWE-79", "app/server.py:4")
+    default = config(uuid.uuid4(), tmp_path)  # CWE-89 only: the first tag, as before
+    assert pipeline._ingest(sarif, default).findings[0].category == "CWE-116"
+
+
+def test_repo_paths_skips_excluded_folders_and_links(tmp_path: Path) -> None:
+    from autosp.workspace import repo_paths
+
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "db.py").write_text("x = 1\n", "utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref\n", "utf-8")
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "__pycache__" / "db.pyc").write_bytes(b"\0")
+    try:
+        (tmp_path / "link.py").symlink_to(tmp_path / "app" / "db.py")
+    except OSError:  # Windows without the symlink privilege: the link case can't be made
+        pass
+    assert repo_paths(tmp_path) == frozenset({"app/db.py"})
+
+
 def _declared(provider: str, model: str) -> Callable[[str], ModelClient]:
     def make(stage: str) -> ModelClient:
         return FakeModelClient([])

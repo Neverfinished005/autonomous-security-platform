@@ -157,3 +157,150 @@ def test_oversized_input_rejected_before_parsing() -> None:
 def test_empty_runs_yield_no_findings() -> None:
     result = parse_sarif(json.dumps({"version": "2.1.0", "runs": []}).encode(), "a")
     assert result.findings == []
+
+
+# ---------- Task 300: other scanners' paths and CWE tags ----------
+
+# sha256 of each fixture's finding ids (newline-joined, first 16 hex), taken before Task 300.
+FIXTURE_IDS = {
+    "codeql_2.27.7_real.sarif": "67bec3ef3121bb66",
+    "codeql_sqli.sarif": "8077fb12d3602b1f",
+    "injection_payloads.sarif": "6c9d15dde05f2f61",
+    "semgrep_cmdi.sarif": "6efd10f9b36af24e",
+    "semgrep_idor.sarif": "fdd58fc413ed483b",
+    "semgrep_sqli.sarif": "e5e04c27306eae8c",
+    "semgrep_sqli_group.sarif": "e4336ee5a039cea7",
+    "semgrep_sqli_real.sarif": "c9f3bb29df38cb8f",
+    "semgrep_xss.sarif": "97b2b13fd686a5f2",
+    "snyk_code_sqli.sarif": "ff9730bdc660b5d3",
+}
+
+
+def test_every_fixture_keeps_its_finding_ids() -> None:
+    assert sorted(p.name for p in FIXTURES.glob("*.sarif")) == sorted(FIXTURE_IDS)
+    for name, expected in FIXTURE_IDS.items():
+        found = parse_sarif(load(name), "a1").findings
+        digest = hashlib.sha256("\n".join(f.finding_id for f in found).encode()).hexdigest()
+        assert digest[:16] == expected, name
+
+
+def one_run(
+    uri: str,
+    base: str | None = None,
+    bases: dict[str, dict[str, str]] | None = None,
+    tags: list[str] | None = None,
+) -> bytes:
+    art: dict[str, object] = {"uri": uri}
+    if base is not None:
+        art["uriBaseId"] = base
+    run: dict[str, object] = {
+        "tool": {
+            "driver": {
+                "name": "CodeQL",
+                "rules": [{"id": "r1", "properties": {"tags": tags or ["external/cwe/cwe-089"]}}],
+            }
+        },
+        "results": [
+            {
+                "ruleId": "r1",
+                "message": {"text": "m"},
+                "locations": [
+                    {"physicalLocation": {"artifactLocation": art, "region": {"startLine": 7}}}
+                ],
+            }
+        ],
+    }
+    if bases is not None:
+        run["originalUriBaseIds"] = bases
+    return json.dumps({"version": "2.1.0", "runs": [run]}).encode()
+
+
+REPO = frozenset({"app/db.py", "app/my db.py", "db.py", "pkg/db.py", "src/app/db.py"})
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected"),
+    [
+        ("app\\db.py", "app/db.py:7"),
+        ("./app/db.py", "app/db.py:7"),
+        ("app/my%20db.py", "app/my db.py:7"),
+        ("file:///work/repo/app/db.py", "app/db.py:7"),
+        ("file:///C:/work/repo/app/db.py", "app/db.py:7"),
+        ("C:\\work\\repo\\app\\db.py", "app/db.py:7"),
+        ("/work/repo/app/db.py", "app/db.py:7"),
+    ],
+)
+def test_paths_are_made_repository_relative(uri: str, expected: str) -> None:
+    result = parse_sarif(one_run(uri), "a", repo_files=REPO)
+    assert result.findings[0].location == expected
+
+
+def test_the_longest_repository_path_wins_on_a_folder_boundary() -> None:
+    assert parse_sarif(one_run("/w/app/db.py"), "a", repo_files=REPO).findings[0].location == (
+        "app/db.py:7"
+    )
+    # "/w/myapp/db.py" ends with "app/db.py" only inside a folder name, so only db.py matches
+    loc = parse_sarif(one_run("/w/myapp/db.py"), "a", repo_files=REPO).findings[0].location
+    assert loc == "db.py:7"
+
+
+def test_an_absolute_path_outside_the_repository_is_kept_with_a_warning() -> None:
+    result = parse_sarif(one_run("/elsewhere/tool.py"), "a", repo_files=REPO)
+    assert result.findings[0].location == "/elsewhere/tool.py:7"
+    assert any("not in the repository" in w for w in result.warnings)
+
+
+def test_a_path_made_relative_is_reported_as_a_warning() -> None:
+    result = parse_sarif(one_run("/work/repo/app/db.py"), "a", repo_files=REPO)
+    assert any("/work/repo/app/db.py" in w and "app/db.py" in w for w in result.warnings)
+
+
+def test_without_a_file_list_an_absolute_path_is_kept_silently() -> None:
+    result = parse_sarif(one_run("/work/repo/app/db.py"), "a")
+    assert result.findings[0].location == "/work/repo/app/db.py:7"
+    assert result.warnings == []
+
+
+def test_a_relative_base_is_put_in_front_of_the_uri() -> None:
+    raw = one_run("app/db.py", base="SRC", bases={"SRC": {"uri": "src/"}})
+    assert parse_sarif(raw, "a").findings[0].location == "src/app/db.py:7"
+
+
+def test_a_chain_of_bases_ending_in_a_file_uri_is_followed() -> None:
+    bases = {"PKG": {"uri": "pkg", "uriBaseId": "ROOT"}, "ROOT": {"uri": "file:///w/repo/"}}
+    raw = one_run("db.py", base="PKG", bases=bases)
+    assert parse_sarif(raw, "a", repo_files=REPO).findings[0].location == "pkg/db.py:7"
+
+
+def test_an_undefined_base_means_the_repository_root() -> None:
+    raw = one_run("app/db.py", base="%SRCROOT%")
+    assert parse_sarif(raw, "a").findings[0].location == "app/db.py:7"
+
+
+def test_a_loop_of_bases_is_a_warning_and_the_uri_is_used_as_written() -> None:
+    bases = {"A": {"uri": "x/", "uriBaseId": "B"}, "B": {"uri": "y/", "uriBaseId": "A"}}
+    result = parse_sarif(one_run("app/db.py", base="A", bases=bases), "a")
+    assert result.findings[0].location == "app/db.py:7"
+    assert any("uriBaseId" in w for w in result.warnings)
+
+
+def test_the_same_file_written_two_ways_gets_one_id() -> None:
+    a = parse_sarif(one_run("./app/db.py"), "a").findings[0].finding_id
+    b = parse_sarif(one_run("app\\db.py"), "a").findings[0].finding_id
+    assert a == b == parse_sarif(one_run("app/db.py"), "a").findings[0].finding_id
+
+
+XSS_TAGS = ["security", "external/cwe/cwe-116", "external/cwe/cwe-079"]
+
+
+def test_the_class_is_the_first_preferred_cwe_in_the_tags() -> None:
+    def category(prefer: tuple[str, ...]) -> str:
+        return (
+            parse_sarif(one_run("a.py", tags=XSS_TAGS), "a", prefer_cwes=prefer)
+            .findings[0]
+            .category
+        )
+
+    assert category(()) == "CWE-116"  # no preference: the first tag, as before
+    assert category(("CWE-79",)) == "CWE-79"
+    assert category(("CWE-89",)) == "CWE-116"  # nothing preferred is tagged: the first
