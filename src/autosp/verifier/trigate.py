@@ -38,7 +38,7 @@ from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
 from autosp.verifier import cmdi_oracle, sqli_oracle
 from autosp.verifier.checks import checks_for
-from autosp.verifier.rescan import ScannerConfig
+from autosp.verifier.rescan import Scan, ScannerConfig, load_scanner, rules_for, scan_tree
 from autosp.verifier.rescan import rescan as scanner_rescan
 from autosp.verifier.xss_oracle import ORACLE_VERSION
 from autosp.workspace import EXCLUDED
@@ -340,11 +340,21 @@ def verify(
             gates.append(GateResult("gate2", "pass", VO.VERIFIED_FIXED, detail))
 
     # Gate 3
-    problems = checks.audit_diff(original, patch, finding.category)
+    scanner = scanner or load_scanner()
+    rules = rules_for(plan.language)
+
+    def scan_with(build: Callable[[Path], None], rule_dir: Path) -> Scan:
+        return scan_tree(
+            build, runner=runner, usage=usage, job_id=job.job_id,
+            finding_id=finding.finding_id, scanner=scanner, rules=rule_dir,
+        )  # fmt: skip
+
+    problems = checks.audit_diff(original, patch, finding.category, scan_with)
     reg = regression.outcome
     scan = scanner_rescan(
-        finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner
-    )
+        finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,
+        rules=rules,
+    )  # fmt: skip
     g3_details = [
         f"regression={reg.value}",
         *regression.reasons,

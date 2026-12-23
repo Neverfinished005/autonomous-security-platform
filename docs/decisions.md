@@ -63,6 +63,11 @@ Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051).
     *As built (push 4):* D-104's capture skips drivers the repo doesn't install, and mysql2's own
     internal `format` calls don't count as client-side escaping. D-105's MySQL needs up to 120 s
     to start on a busy host (`MYSQL_READY_S`); the four isolation tests run for both services.
+  - *Gate 3 for JavaScript (the brief's section 6, approved with it; as built in push 5):* the
+    re-scan runs `rules/javascript/cwe89.yml`, chosen by language (Python's rules and hash
+    unchanged); the code audit applies Task 062's rules to an inventory the pinned Semgrep takes of
+    the changed files (`LanguageChecks.audit_diff` gains an optional scanner, which Python's
+    ignores). Retention offers no regression-test PR for JavaScript yet.
 - **D-100 One shared Node base for JavaScript and TypeScript; language owners and number ranges
   (DECIDED 2026-12-22, founder).**
   - *Node base, owned by the JavaScript pack (founder):* Node sandbox images, npm dependency

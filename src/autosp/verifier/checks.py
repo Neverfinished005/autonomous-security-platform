@@ -5,11 +5,19 @@ Kept out of autosp.lang so that RED and BLUE never import the code that judges t
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from autosp.agents.blue import BluePatch
 from autosp.models import VerificationOutcome
+
+if TYPE_CHECKING:
+    from autosp.verifier.rescan import Scan
+
+# Runs the pinned Semgrep on a tree the first argument builds, with the rules in the second; it
+# counts in usage like the re-scan (Task 100: JavaScript's audit reads code through Semgrep).
+Scanner = Callable[[Callable[[Path], None], Path], "Scan"]
 
 
 class LanguageChecks(Protocol):
@@ -30,9 +38,9 @@ class LanguageChecks(Protocol):
         """The same for the argv-shape command-injection rule (D-055)."""
 
     def audit_diff(
-        self, original: Path, patch: BluePatch, category: str
+        self, original: Path, patch: BluePatch, category: str, scan: Scanner | None = None
     ) -> list[tuple[VerificationOutcome, str]]:
-        """Gate 3: problems found by reading the patch."""
+        """Gate 3: problems found by reading the patch (Python's needs no scanner)."""
 
 
 def checks_for(language: str) -> LanguageChecks:

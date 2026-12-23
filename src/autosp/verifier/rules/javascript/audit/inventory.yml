@@ -1,0 +1,78 @@
+# JavaScript's Gate 3 code audit inventory (Task 100 push 5): what the audit reads in the original
+# and the patched files, never a finding. Each rule's message is the name it found ($F).
+#   function: a named function, method, arrow or function expression, with its line range
+#   sql-built: a query call whose first argument is SQL built by `+` or a template literal
+#   stub: a function whose first statement returns a constant or nothing, or throws, or that is
+#   empty (Python's audit: a constant first statement)
+#   export: a name the module exports (CommonJS or ES module)
+# Not part of the re-scan: copy_rules() never copies this folder with rules/javascript.
+rules:
+  - id: autosp.audit.function
+    message: $F
+    severity: INFO
+    languages: [javascript]
+    pattern-either:
+      - pattern: function $F(...) { ... }
+      - pattern: $F = function (...) { ... }
+      - pattern: $F = (...) => $BODY
+  - id: autosp.audit.sql-built
+    message: sql
+    severity: INFO
+    languages: [javascript]
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$M(`...${$X}...`, ...)
+          - pattern: $DB.$M("..." + $X, ...)
+          - pattern: $DB.$M($X + "...", ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $V = `...${$X}...`;
+                      ...
+                  - pattern-inside: |
+                      $V = "..." + $X;
+                      ...
+                  - pattern-inside: |
+                      $V = $X + "...";
+                      ...
+              - pattern: $DB.$M($V, ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(query|execute|run|get|all|each|exec|prepare|raw)$
+  - id: autosp.audit.stub
+    message: $F
+    severity: INFO
+    languages: [javascript]
+    pattern-either:
+      - pattern: function $F(...) { return; ... }
+      - pattern: function $F(...) { throw $E; ... }
+      - pattern: function $F(...) { }
+      - pattern: $F = function (...) { return; ... }
+      - pattern: $F = function (...) { throw $E; ... }
+      - pattern: $F = function (...) { }
+      - pattern: $F = (...) => { return; ... }
+      - pattern: $F = (...) => { throw $E; ... }
+      - pattern: $F = (...) => { }
+      - patterns:
+          - pattern-either:
+              - pattern: function $F(...) { return $C; ... }
+              - pattern: $F = function (...) { return $C; ... }
+              - pattern: $F = (...) => { return $C; ... }
+              - pattern: $F = (...) => $C
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(null|undefined|true|false|-?[0-9][0-9.]*|"[^"]*"|'[^']*'|`[^`$]*`|\[\s*\]|\{\s*\})$
+  - id: autosp.audit.export
+    message: $F
+    severity: INFO
+    languages: [javascript]
+    pattern-either:
+      - pattern: exports.$F = $X
+      - pattern: module.exports.$F = $X
+      - pattern: export function $F(...) { ... }
+      - pattern: export const $F = $X
+      - pattern: |
+          module.exports = {..., $F, ...}
+      - pattern: |
+          module.exports = {..., $K: $F, ...}
+      - pattern: module.exports = $F

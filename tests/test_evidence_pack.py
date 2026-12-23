@@ -250,7 +250,11 @@ def test_fallback_audit_status_and_cost_are_honest(pack) -> None:  # type: ignor
     assert "sample too small" in md and "Not yet audited" in md
     assert data["cost"]["jobs_with_unpriced_usage"] == [ids["merged"]]
     assert "(dev model, not for pricing)" in md and "never counted as $0" in md
-    assert "Python repositories only" in md and "not a guarantee" in md
+    assert (
+        "Python repositories (3.10-3.14" in md
+        and "JavaScript repositories" in md
+        and "not a guarantee" in md
+    )
 
 
 def test_no_file_contents_or_payloads(pack) -> None:  # type: ignore[no-untyped-def]

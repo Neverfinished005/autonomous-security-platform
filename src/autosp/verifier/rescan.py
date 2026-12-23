@@ -58,6 +58,22 @@ def load_scanner(path: Path = SCANNERS) -> ScannerConfig:
     return ScannerConfig(s["image"], s["version"], float(s["timeout_s"]), s["memory"])
 
 
+def rules_for(language: str) -> Path:
+    """A language's own rules are in RULES_DIR/<language>/ (Task 100); the rest are top level."""
+    own = RULES_DIR / language
+    return own if own.is_dir() else RULES_DIR
+
+
+def copy_rules(rules: Path, dst: Path, *skip: str) -> None:
+    """One folder's rules only: never its notes or the language folders below it."""
+
+    def ignore(folder: str, names: list[str]) -> list[str]:
+        patterns = shutil.ignore_patterns("*.md", *skip)(folder, names)
+        return [n for n in names if n in patterns or (Path(folder) / n).is_dir()]
+
+    shutil.copytree(rules, dst, ignore=ignore)
+
+
 def rules_hash(directory: Path = RULES_DIR) -> str:
     h = hashlib.sha256()
     for path in sorted(directory.glob("*.yml")):
@@ -73,6 +89,8 @@ class Hit:
     severity: str
     cwe: str
     function: str | None
+    end_line: int = 0
+    message: str = ""  # the rule's message, with metavariables filled in
 
     @property
     def key(self) -> tuple[str, str, str]:
@@ -133,6 +151,8 @@ def parse_output(result: SandboxResult, src_root: Path) -> Scan:
                 str(extra.get("severity", "")),
                 str((extra.get("metadata") or {}).get("cwe", "")),
                 _enclosing_function(source, line) if rel.endswith(".py") else None,
+                int(r.get("end", {}).get("line", line)),
+                str(extra.get("message", "")),
             )
         )
     return Scan(True, hits)
@@ -146,12 +166,13 @@ def scan_tree(
     job_id: str,
     finding_id: str,
     scanner: ScannerConfig,
+    rules: Path = RULES_DIR,
 ) -> Scan:
     with job_workspace(prefix="autosp-scan-") as ws:
         src = ws / "src"
         src.mkdir()
         tree_builder(src)
-        shutil.copytree(RULES_DIR, ws / "rules", ignore=shutil.ignore_patterns("*.md"))
+        copy_rules(rules, ws / "rules")
         readable_by_sandbox(ws)
         spec = SandboxSpec(
             image=scanner.image,
@@ -194,11 +215,17 @@ def _location(finding: Finding) -> tuple[str, int]:
     return (path, int(line)) if line.isdigit() else (finding.location, 0)
 
 
-def compare(finding: Finding, original: Scan, patched: Scan, scanner: ScannerConfig) -> Rescan:
+def compare(
+    finding: Finding,
+    original: Scan,
+    patched: Scan,
+    scanner: ScannerConfig,
+    rules: Path = RULES_DIR,
+) -> Rescan:
     record: dict[str, Any] = {
         "scanner": f"semgrep {scanner.version}",
         "image": scanner.image,
-        "rules_sha256": rules_hash(),
+        "rules_sha256": rules_hash(rules),
     }
     if not original.ok or not patched.ok:
         error = original.error or patched.error
@@ -268,6 +295,7 @@ def rescan(
     usage: UsageLog,
     job_id: str,
     scanner: ScannerConfig | None = None,
+    rules: Path = RULES_DIR,
 ) -> Rescan:
     cfg = scanner or load_scanner()
 
@@ -283,7 +311,8 @@ def rescan(
         "job_id": job_id,
         "finding_id": finding.finding_id,
         "scanner": cfg,
+        "rules": rules,
     }
     before = scan_tree(copy_original, **common)
     after = scan_tree(build_patched, **common) if before.ok else Scan(False, error=before.error)
-    return compare(finding, before, after, cfg)
+    return compare(finding, before, after, cfg, rules)

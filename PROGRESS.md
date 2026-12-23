@@ -10,6 +10,11 @@ Resume from: AGENTS.md, then this file.
   `workspace.repo_paths`. A rule with several CWEs is classed by the first enabled one (CodeQL tags
   CWE-116 before CWE-79). Every committed fixture keeps its ids (golden test). Next increments:
   cross-scanner duplicates, the shared findings row, then GitHub code-scanning alerts.
+- 2026-12-23, Task 100 push 5 of 5: Gate 3 for JavaScript. Taint re-scan rule
+  `rules/javascript/cwe89.yml` (chosen by language; Python's rules hash unchanged); code audit
+  through a Semgrep inventory (stubs, removed exports, string-built SQL); the whole pipeline on
+  node_sqli_app with scripted models (verified fix and PR; a stub is never verified); retention
+  not offered for JavaScript yet. Task 100 is built; tasks/100 "As built" lists what's not covered.
 - 2026-12-23, Task 100 push 4 of 5 (D-104, D-105): SQLi Gate 2 for Node. Rule
   `sqli-queryshape-node-v1` captures pg, mysql2, better-sqlite3 and sqlite3; known-bad fixes
   rejected on real databases; client-side escaping falls back to RED's assertions and says so;

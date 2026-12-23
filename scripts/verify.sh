@@ -37,7 +37,10 @@ workers=8
 if [ "${CI:-}" = "true" ] || [ -n "${AUTOSP_TEST_DATABASE_URL:-}" ]; then
   workers=0
 fi
-step "tests (pytest, workers: $workers)"; AUTOSP_REQUIRE_DOCKER=1 uv run pytest -q -n "$workers"
+# Fail fast (founder, 2026-12-23): stop at the first failing test and name it with a short reason,
+# instead of finishing a 20-minute run first. Running workers finish their current test only.
+step "tests (pytest, workers: $workers, stops at the first failure)"
+AUTOSP_REQUIRE_DOCKER=1 uv run pytest -q -n "$workers" -x -rf --tb=short
 step "build check (byte-compile src)"; uv run python -m compileall -q src
 
 if [ -n "$pass_file" ] && [ -n "$start_sha" ] && [ "$(bash scripts/clean-sha.sh)" = "$start_sha" ]; then

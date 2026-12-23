@@ -345,6 +345,8 @@ def prepare_group(
             files[f"{TEST_DIR}/__init__.py"] = ""
         try:
             plan = plan_for(ws, tenant_id, first.repo) if tenant_id else TestPlan()
+            if plan.language != "python":  # Task 100: the test file it writes is Python's
+                return None, None, f"not offered for {plan.language} yet", left_out
             if runner is sandbox_run:
                 require_image(plan)
             plan, _ = stack.enter_context(prepared(ws, plan, runner=runner))  # Task 054
