@@ -36,11 +36,10 @@ from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tr
 from autosp.testplan import TestPlan
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
-from autosp.verifier import cmdi_oracle, sqli_oracle
+from autosp.verifier import sqli_oracle
 from autosp.verifier.checks import checks_for
 from autosp.verifier.rescan import Scan, ScannerConfig, load_scanner, rules_for, scan_tree
 from autosp.verifier.rescan import rescan as scanner_rescan
-from autosp.verifier.xss_oracle import ORACLE_VERSION
 from autosp.workspace import EXCLUDED
 
 STAGE = "verifier"
@@ -62,6 +61,13 @@ NO_PROCESS = (
     "argv-shape rule: the input reaches no process start. The fix may have replaced the command "
     "with plain code that starts no process (a good fix), but Gate 2 can't prove that by itself; a "
     "human reviews it"
+)
+# Task 101 (D-107): a markup-structure rule that observes output (not Python's, which judges what
+# its entry points return) skips when none was seen for the input; never a pass.
+NO_OUTPUT = (
+    "markup-structure rule: no HTML output was observed for the input (nothing returned by the "
+    "code RED's test calls with it, no HTTP response body). The fix may have removed the output "
+    "(a good fix), but Gate 2 can't prove that by itself; a human reviews it"
 )
 
 Runner = Callable[[SandboxSpec], SandboxResult]
@@ -244,13 +250,13 @@ def verify(
     gate2_rule = "red-assertions"
     if red_src is not None and finding.category == "CWE-79" and corpus:
         # D-041: XSS variants are judged by the code-owned, context-aware rule, not RED's asserts.
-        gate2_rule = ORACLE_VERSION
+        gate2_rule = checks.xss_rule
         built = checks.xss_test(red_src, corpus)
         if built is not None:
             variants[plan.pack.test_file("gate2_oracle")], expected = built
     elif red_src is not None and finding.category == "CWE-78" and corpus:
         # D-055: judged by which processes would start and with what, not RED's assertions.
-        gate2_rule = cmdi_oracle.ORACLE_VERSION
+        gate2_rule = checks.cmdi_rule
         built = checks.cmdi_test(red_src, corpus)
         if built is not None:
             variants[plan.pack.test_file("gate2_cmdi")], expected = built
@@ -296,12 +302,14 @@ def verify(
             run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id, plan)
         fallback: list[str] = []
         unreachable = False
-        if gate2_rule == cmdi_oracle.ORACLE_VERSION and run.skipped:
+        if gate2_rule in (checks.cmdi_rule, checks.xss_rule) and run.skipped:
+            cmdi = gate2_rule == checks.cmdi_rule
             if run.skipped == expected and not (run.failures or run.errors):
-                unreachable = True  # no process started for the harmless marker either
-                fallback = [NO_PROCESS]
+                unreachable = True  # nothing observed for the harmless marker either
+                fallback = [NO_PROCESS if cmdi else NO_OUTPUT]
             else:
-                fallback = ["some variants skipped by the argv-shape rule; cannot judge"]
+                shape = "argv-shape" if cmdi else "markup-structure"
+                fallback = [f"some variants skipped by the {shape} rule; cannot judge"]
         elif gate2_rule == checks.sql_rule and run.skipped:
             reason = _unobservable_reason(run.output)
             if reason is None or run.skipped != expected or run.failures or run.errors:
@@ -330,7 +338,7 @@ def verify(
         code_rule = not gate2_rule.startswith("red-assertions")
         if unreachable:
             gates.append(GateResult("gate2", "n/a", VO.NEEDS_HUMAN_REVIEW, detail))
-        elif fallback and gate2_rule in (checks.sql_rule, cmdi_oracle.ORACLE_VERSION):
+        elif fallback and gate2_rule in (checks.sql_rule, checks.cmdi_rule, checks.xss_rule):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
         elif run.timed_out or run.ran < expected or (code_rule and run.errors):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))

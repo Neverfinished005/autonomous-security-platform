@@ -22,6 +22,8 @@ Scanner = Callable[[Callable[[Path], None], Path], "Scan"]
 
 class LanguageChecks(Protocol):
     sql_rule: str  # Gate 2's query-shape rule id for this language (Task 100)
+    xss_rule: str  # Gate 2's markup-structure rule id (D-041; Task 101)
+    cmdi_rule: str  # Gate 2's argv-shape rule id (D-055; Task 101)
     corpus_extra: str  # payloads/<cwe><corpus_extra>.txt is read after <cwe>.txt; "" for none
 
     def mutate_test(self, source: str, payload: str, category: str) -> str | None:

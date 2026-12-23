@@ -7,8 +7,7 @@
 // when its statements are the baseline's (same texts, same order), its payload is in none of
 // them, and the database raised no error for any. Captured at the driver's call, before any
 // network: pg (Client), mysql2 (query, execute), better-sqlite3 (prepare, exec) and sqlite3.
-const Module = require("node:module");
-const path = require("node:path");
+const driver = require("./red-driver.cjs");
 const nodeTest = require("node:test");
 
 const MARK = "autospmark7";
@@ -200,116 +199,11 @@ function capture() {
   captureSqlite3(load("sqlite3"));
 }
 
-// ---------- RED's test, with nothing that can fail ----------
-
-function inertAssert() {
-  const calls = (fn) => {
-    if (typeof fn !== "function") return undefined;
-    try {
-      const out = fn();
-      if (out && typeof out.then === "function") return out.then(() => undefined, () => undefined);
-    } catch {
-      // assert.throws: the call still runs; its outcome is ignored
-    }
-    return undefined;
-  };
-  const awaits = async (fn) => {
-    try {
-      await (typeof fn === "function" ? fn() : fn);
-    } catch {
-      // assert.rejects
-    }
-  };
-  const special = { throws: calls, doesNotThrow: calls, rejects: awaits, doesNotReject: awaits };
-  const target = function () {};
-  const proxy = new Proxy(target, {
-    apply: () => undefined,
-    get: (_, key) => {
-      if (key === "strict" || key === "default") return proxy;
-      if (key === "AssertionError") return require("node:assert").AssertionError;
-      return special[key] || (() => undefined);
-    },
-  });
-  return proxy;
-}
-
-function fakeTest() {
-  const tests = [];
-  const hooks = { before: [], after: [], beforeEach: [], afterEach: [] };
-  const ctx = () => {
-    const t = {
-      name: "autosp",
-      signal: new AbortController().signal,
-      skip() {},
-      todo() {},
-      diagnostic() {},
-      plan() {},
-      runOnly() {},
-      mock: nodeTest.mock,
-      assert: inertAssert(),
-      before: (fn) => hooks.before.push(fn),
-      after: (fn) => hooks.after.push(fn),
-      beforeEach: (fn) => hooks.beforeEach.push(fn),
-      afterEach: (fn) => hooks.afterEach.push(fn),
-      test: (...args) => define(...args),
-    };
-    return t;
-  };
-  const define = (...args) => {
-    const fn = args.find((a) => typeof a === "function");
-    const opts = args.find((a) => a && typeof a === "object") || {};
-    if (fn && !opts.skip && !opts.todo) tests.push(fn);
-    return Promise.resolve();
-  };
-  const suite = (...args) => {
-    const fn = args.find((a) => typeof a === "function");
-    if (fn) fn(ctx());
-    return Promise.resolve();
-  };
-  const api = Object.assign(define, {
-    test: define, it: define, describe: suite, suite,
-    before: (fn) => hooks.before.push(fn), after: (fn) => hooks.after.push(fn),
-    beforeEach: (fn) => hooks.beforeEach.push(fn), afterEach: (fn) => hooks.afterEach.push(fn),
-    mock: nodeTest.mock,
-  });
-  api.default = api;
-  api.it.skip = api.test.skip = () => Promise.resolve();
-  api.it.todo = api.test.todo = () => Promise.resolve();
-  api.it.only = api.test.only = define;
-  api.describe.skip = () => Promise.resolve();
-  return { api, tests, hooks, ctx };
-}
-
-const quiet = async (fn, ...args) => {
-  try {
-    await fn(...args);
-  } catch {
-    // RED's own failures don't decide anything here
-  }
-};
+// ---------- RED's test: red-driver.cjs ----------
 
 async function drive(source, file) {
-  const { api, tests, hooks, ctx } = fakeTest();
-  const assert = inertAssert();
-  const mod = new Module(file, module);
-  mod.filename = file;
-  mod.paths = Module._nodeModulePaths(path.dirname(file));
-  const realRequire = mod.require.bind(mod);
-  mod.require = (id) => {
-    if (id === "node:test" || id === "test") return api;
-    if (/^(node:)?assert(\/strict)?$/.test(id)) return assert;
-    return realRequire(id);
-  };
   LOG.length = 0; // CLIENT_SIDE stays: once seen, the rule can't judge (as Python's v2)
-  await quiet(async () => mod._compile(source, file));
-  for (const fn of hooks.before) await quiet(fn, ctx());
-  for (const fn of tests) {
-    for (const hook of hooks.beforeEach) await quiet(hook, ctx());
-    await quiet(fn, ctx());
-    for (const hook of hooks.afterEach) await quiet(hook, ctx());
-  }
-  for (const fn of hooks.after) await quiet(fn, ctx());
-  await new Promise((ok) => setTimeout(ok, 50)); // callbacks and promise rejections land
+  await driver.drive(source, file);
   return LOG.map((e) => ({ ...e }));
 }
 

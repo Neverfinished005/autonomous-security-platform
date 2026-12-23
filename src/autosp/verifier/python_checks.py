@@ -293,6 +293,8 @@ class PythonChecks:
     """autosp.verifier.checks.LanguageChecks for Python."""
 
     sql_rule = sqli_oracle.ORACLE_VERSION
+    xss_rule = xss_oracle.ORACLE_VERSION
+    cmdi_rule = cmdi_oracle.ORACLE_VERSION
     corpus_extra = ""
 
     def mutate_test(self, source: str, payload: str, category: str) -> str | None:

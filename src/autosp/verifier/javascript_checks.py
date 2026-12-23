@@ -24,6 +24,8 @@ from autosp.verifier.checks import Scanner
 from autosp.verifier.rescan import RULES_DIR, Hit
 
 SQL_RULE = "sqli-queryshape-node-v1"
+XSS_RULE = "xss-structure-node-v1"  # Task 101, D-107
+CMDI_RULE = "cmdi-argv-node-v1"  # Task 101, D-106
 # Where RED's source is compiled for the rule: beside autosp_red, so its relative requires resolve
 RED_FILE = f"{CONTAINER_ROOT}/autosp_verify/red.test.cjs"
 
@@ -121,6 +123,8 @@ def audit_diff(
 
 class JavaScriptChecks:
     sql_rule = SQL_RULE
+    xss_rule = XSS_RULE
+    cmdi_rule = CMDI_RULE
     corpus_extra = "_node"  # cwe89_node.txt: backslash and MySQL comment forms
 
     def mutate_test(self, source: str, payload: str, category: str) -> str | None:
