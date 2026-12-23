@@ -56,3 +56,6 @@ rules:
           - metavariable-regex:
               metavariable: $EXEC
               regex: ^(query|execute|run|get|all|each|exec|prepare|raw)$
+          - metavariable-regex:  # child_process.exec is a shell, not a database (cwe78.yml)
+              metavariable: $DB
+              regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)

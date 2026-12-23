@@ -23,12 +23,42 @@ CWE-78).
 From D-100 on, numbers are ranges per owner (AGENTS.md "Language ownership"): D-100 (2026-12-22)
 one shared Node base, owned by the JavaScript pack, that the TypeScript pack builds on; D-101 to
 D-105 (2026-12-22, with the Task 100 brief) Node images and runners, npm dependencies, E2 for
-Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051).
+Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051); D-106
+(2026-12-23) command injection for Node (amends D-055); D-107 (2026-12-23) XSS for Node server
+responses (amends D-041).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-106 and D-107: command injection and XSS for JavaScript (DECIDED 2026-12-23, founder, the
+  Task 101 request; built in Task 101).** Both classes are opt-in (`enabled_cwes`); the default
+  stays CWE-89. No success rate is claimed. Details are in tasks/101.
+  - **D-106 Command injection for Node (amends D-055 for Node).** Rule `cmdi-argv-node-v1`
+    (`docker/node-test/autosp/cmdi-oracle.cjs`) records every child_process start (exec, execSync,
+    execFile, execFileSync, spawn, spawnSync, fork, promisified, and through the ES module
+    namespace) and runs none. D-055's pass rules, unchanged: refusing the input passes; the same
+    processes in the same order, with the same shell use; in a shell command the input may appear
+    only as shlex.quote would quote it; in argv it is never the program, stays one whole
+    argument, and needs `--` before it to start with `-`. `shell: true` makes the command a shell
+    command. No process for the marker: NEEDS_HUMAN_REVIEW, never a pass.
+  - **D-107 XSS for Node server responses (amends D-041 for Node).** Rule
+    `xss-structure-node-v1` (`docker/node-test/autosp/xss-oracle.cjs`) holds D-041's markup checks
+    on the HTML the repo's own code returns for the input (functions in modules RED's test
+    requires; strings and Buffers) and on every node:http response body with an HTML content type
+    or none. Differences from Python's rule: an attribute value is decoded once, as a browser does
+    (Python's decodes twice and rejects correct fixes that leave `java&#x09;script:` as a harmless
+    relative link); a call that throws for an attack has rendered nothing and passes for that
+    call (Python's makes the run INCONCLUSIVE); no HTML output with the marker goes to a human
+    (`NO_OUTPUT`). `payloads/cwe79_node.txt` adds whole `javascript:`/`data:`/`vbscript:` URLs,
+    which HTML escaping leaves unchanged. Browser-only rendering (React in the browser, the DOM)
+    is out of scope (docs/product-gaps-and-roadmap.md L5).
+  - *Gate 3 for both:* taint re-scan rules `rules/javascript/cwe78.yml` and `cwe79.yml`; the code
+    audit's `shell-built` and `html-built` inventory (Python's `_shell_from_input` and
+    `_unescaped_html`; `html-built` also reads one field of a parameter). The JavaScript audit's
+    stub check now also asks Python's question, whether every return is a constant, so a harmless
+    line above `return []` no longer hides a stub. The SQL rule no longer reads
+    `child_process.exec` as a database call.
 - **D-101 to D-105: the JavaScript pack (DECIDED 2026-12-22, founder, approving the Task 100 brief
   with the answers below; built in Task 100's pushes 1-5).** Details are in tasks/100.
   - **D-101 Node images and runners (amends D-047 for Node).** Node 22, 24 and 26, each a

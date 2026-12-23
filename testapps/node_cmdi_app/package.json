@@ -1,0 +1,8 @@
+{
+  "name": "autosp-node-cmdi-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 101): a shell command built from user input (CWE-78)",
+  "main": "src/files.js",
+  "engines": { "node": ">=22" }
+}

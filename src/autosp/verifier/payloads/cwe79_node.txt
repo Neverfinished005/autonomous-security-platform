@@ -1,0 +1,11 @@
+# CWE-79 Node additions v1 (Task 101, D-107). Read after cwe79.txt for JavaScript only; the same
+# rules. Whole URLs with no character HTML escaping changes, for href/src-style attributes that take
+# the input whole: escaping leaves these as they are, so only a scheme check stops them.
+javascript:alert(1)
+JaVaScRiPt:alert(1)
+ javascript:alert(1)
+java	script:alert(1)
+java&#x09;script:alert(1)
+javascript&colon;alert(1)
+data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==
+vbscript:msgbox(1)

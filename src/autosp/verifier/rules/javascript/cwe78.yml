@@ -1,0 +1,80 @@
+# Pinned Semgrep CE rule for JavaScript's Gate 3 re-scan (Task 101, D-106; Python's cwe78.yml).
+# Offline only; never fetched. Cases: testapps/rule_cases/cwe78_cases.js (// ruleid / // ok).
+#
+# INPUT is a function or arrow parameter, or an Express-style request's query, body, params,
+# headers or cookies. A sink is text a shell reads (exec and execSync's command, every argument
+# under shell: true, the word after `sh -c`) or the program itself (execFile, execFileSync, spawn,
+# spawnSync and fork's first argument). An argument in an argv list without a shell is not a sink.
+# A quoting call (quote, shellQuote, shellEscape, escapeShellArg) and Number(), parseInt() and
+# parseFloat() clear it. RegExp's exec is not a sink: a member exec() counts only on a receiver
+# named like child_process.
+rules:
+  - id: autosp.cwe78.js-command-built-from-input
+    message: A caller- or request-controlled value reaches a shell command or chooses the program run (CWE-78)
+    severity: ERROR
+    languages: [javascript]
+    metadata: {cwe: CWE-78}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  async function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  async (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  (..., $ARG, ...) => { ... }
+              - pattern-inside: |
+                  async (..., $ARG, ...) => { ... }
+          - focus-metavariable: $ARG
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $Q(...)
+                  - pattern: $O.$Q(...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: ^(quote|shellQuote|shellEscape|escapeShellArg)$
+    pattern-sinks:
+      - patterns:  # shell text
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+              - pattern: $CP.execSync($CMD, ...)
+              - patterns:
+                  - pattern: $CP.exec($CMD, ...)
+                  - metavariable-regex:
+                      metavariable: $CP
+                      regex: (?i)(child_?process|^cp$|^proc$)
+              - pattern: '$F($P, $CMD, {..., shell: true, ...})'
+              - pattern: '$CP.$F($P, $CMD, {..., shell: true, ...})'
+              - patterns:
+                  - pattern-either:
+                      - pattern: $F($SH, ["-c", $CMD, ...], ...)
+                      - pattern: $CP.$F($SH, ["-c", $CMD, ...], ...)
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: ^(execFile|execFileSync|spawn|spawnSync)$
+          - focus-metavariable: $CMD
+      - patterns:  # the program
+          - pattern-either:
+              - pattern: $F($CMD, ...)
+              - pattern: $CP.$F($CMD, ...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(execFile|execFileSync|spawn|spawnSync|fork)$
+          - focus-metavariable: $CMD

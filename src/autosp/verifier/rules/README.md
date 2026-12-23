@@ -43,14 +43,27 @@ Python's rules hash is unchanged.
   parameter, or an Express-style request's `query`, `body`, `params`, `headers` or `cookies`; SQL is
   text built from it with `+` or a template literal, inline or through variables, reaching the
   first argument of `query`, `execute`, `run`, `get`, `all`, `each`, `exec`, `prepare` or `raw`.
-  `Number()`, `parseInt()` and `parseFloat()` clear it. Cases: `testapps/rule_cases/cwe89_cases.js`.
+  `Number()`, `parseInt()` and `parseFloat()` clear it; a call on a receiver named like
+  `child_process` is a shell, not a database. Cases: `testapps/rule_cases/cwe89_cases.js`.
+- `javascript/cwe78.yml` (Task 101, D-106): the same sources reaching text a shell reads (`exec`
+  and `execSync`'s command, every argument under `shell: true`, the word after `sh -c`) or choosing
+  the program (`execFile`, `execFileSync`, `spawn`, `spawnSync`, `fork`). An argv argument without
+  a shell is not a sink. A quoting call (`quote`, `shellQuote`, `shellEscape`, `escapeShellArg`)
+  and number conversions clear it. `RegExp`'s `exec` is not a sink: a member `exec()` counts only
+  on a receiver named like `child_process`. Cases: `testapps/rule_cases/cwe78_cases.js`.
+- `javascript/cwe79.yml` (Task 101, D-107): the same sources reaching HTML built with `+` or a
+  template literal whose text has an HTML element tag, or a response sent by `res.send()`,
+  `res.write()` or `res.end()`. An escaping or sanitizing call (`escape`, `escapeHtml`,
+  `htmlEscape`, `encode`, `sanitize`, ...), number conversions and `encodeURIComponent()` clear it;
+  `replace()` and `String()` do not. Cases: `testapps/rule_cases/cwe79_cases.js`.
 - `javascript/audit/inventory.yml` is not a re-scan rule: it is what Gate 3's code audit reads in
-  the changed files (functions and their ranges, string-built SQL at query calls, stubbed bodies,
-  exports), because autosp adds no JavaScript parser. Tested in tests/test_javascript_audit.py.
+  the changed files (functions and their ranges, string-built SQL at query calls, shell text and
+  HTML built from a parameter, stubbed bodies and every return, exports), because autosp adds no
+  JavaScript parser. Tested in tests/test_javascript_audit.py.
 
 Known limits for JavaScript, besides the ones above: taint is not followed through object
-properties set elsewhere or across modules; a stub is recognised only by its first statement, not
-by every return being a constant (Python's audit checks both).
+properties set elsewhere or across modules. Since Task 101 the audit's stub check reads every
+return, as Python's does.
 
 There is no CWE-639 (IDOR) rule on purpose: a missing ownership check is not a syntactic pattern,
 and a rule that pretended to find it would be noise. IDOR fixes therefore record the re-scan as

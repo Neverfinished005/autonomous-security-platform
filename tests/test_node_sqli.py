@@ -62,7 +62,9 @@ def test_mutate_test_replaces_only_the_payload_line() -> None:
     out = CHECKS.mutate_test(red, 'a"b\\c', "CWE-89")
     assert out == 'const a = "x";\nconst PAYLOAD = "a\\"b\\\\c";\nfind(PAYLOAD);\n'
     assert CHECKS.mutate_test("find('x');\n", "p", "CWE-89") is None
-    assert CHECKS.xss_test(red, ["p"]) is None and CHECKS.cmdi_test(red, ["p"]) is None
+    # Task 101: the XSS and command rules build their data-only files from the same line
+    assert CHECKS.xss_test(red, ["p"]) is not None and CHECKS.cmdi_test(red, ["p"]) is not None
+    assert CHECKS.xss_test("find('x');\n", ["p"]) is None
 
 
 def test_the_gate2_file_holds_only_data() -> None:

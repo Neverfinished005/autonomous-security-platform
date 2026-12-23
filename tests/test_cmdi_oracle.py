@@ -262,7 +262,8 @@ def test_the_rule_is_wired_and_cwe78_stays_opt_in() -> None:
 
     base = mutate_test(REPRO_TEST, MARK)
     assert base is not None and PYTHON_CHECKS.cmdi_test(base, ATTACKS) is not None
-    assert "cmdi_oracle.ORACLE_VERSION" in Path(trigate.__file__).read_text("utf-8")
+    assert PYTHON_CHECKS.cmdi_rule == ORACLE_VERSION  # trigate reads the rule from the checks
+    assert "checks.cmdi_rule" in Path(trigate.__file__).read_text("utf-8")
     payloads, version = load_corpus("CWE-78")
     assert payloads == ATTACKS and version.startswith("cwe78.txt:sha256:")
     assert ORACLE_VERSION == "cmdi-argv-v1"

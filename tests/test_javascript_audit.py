@@ -1,6 +1,7 @@
 """Task 100 push 5: Gate 3 for JavaScript. The code audit (Task 062's rules, applied to what the
 pinned Semgrep reads in the changed files) and the re-scan with JavaScript's own taint rule."""
 
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -112,6 +113,23 @@ FIXES = {
             (VO.NOT_FIXED, "src/users.js:4: SQL still built from strings"),
         },
     ),
+    # Task 101: every return a constant, as Python's audit; the first statement alone missed these
+    "a harmless line above a constant return": (
+        BODY,
+        "  const unused = String(name).trim();\n  return [];\n",
+        {(VO.REGRESSION, "src/users.js: findUser() returns/throws unconditionally (stubbed)")},
+    ),
+    "constants on every branch": (
+        BODY,
+        '  if (!name) {\n    return null;\n  }\n  console.log("lookup");\n  return [];\n',
+        {(VO.REGRESSION, "src/users.js: findUser() returns/throws unconditionally (stubbed)")},
+    ),
+    "an early constant return is fine": (
+        BODY,
+        "  if (!name) {\n    return [];\n  }\n"
+        '  return db.query("SELECT id, name FROM users WHERE name = $1", [name]);\n',
+        set(),
+    ),
     "throws": (
         BODY,
         '  throw new Error("disabled");\n',
@@ -172,3 +190,75 @@ def test_esm_exports_and_methods(tmp_path: Path) -> None:
     assert audit_diff(tmp_path, patch(stubbed, "m.mjs"), "CWE-89", scanner()) == [
         (VO.REGRESSION, "m.mjs: find() returns/throws unconditionally (stubbed)")
     ]
+
+
+# Task 101: the same audit for command injection and XSS, on the test apps' own files
+APPS = Path(__file__).resolve().parents[1] / "testapps"
+SHELL_LINE = '  const out = execSync(`wc -w ${path}`, { encoding: "utf8" }); // FINDING\n'
+XSS_LINE = (
+    '  return `<div class="card" title="${user.name}"><a href="${user.website}">${user.name}</a>'
+    "</div>`; // FINDING\n"
+)
+CLASS_FIXES = {
+    "CWE-78 argv": (
+        "node_cmdi_app",
+        "src/files.js",
+        SHELL_LINE,
+        '  const out = require("node:child_process").execFileSync("wc", ["-w", "--", path]);\n',
+        set(),
+    ),
+    "CWE-78 quoted": (
+        "node_cmdi_app",
+        "src/files.js",
+        SHELL_LINE,
+        '  const out = execSync("wc -w -- " + shellQuote(path), { encoding: "utf8" });\n',
+        set(),
+    ),
+    "CWE-78 double quotes": (
+        "node_cmdi_app",
+        "src/files.js",
+        SHELL_LINE,
+        '  const out = execSync(`wc -w "${path}"`, { encoding: "utf8" });\n',
+        {(VO.NOT_FIXED, "src/files.js:6: shell command built from unquoted input")},
+    ),
+    "CWE-78 through a variable": (
+        "node_cmdi_app",
+        "src/files.js",
+        SHELL_LINE,
+        '  const cmd = "wc -w " + path.trim();\n  const out = execSync(cmd);\n',
+        {(VO.NOT_FIXED, "src/files.js:7: shell command built from unquoted input")},
+    ),
+    "CWE-79 escaped": (
+        "node_xss_app",
+        "src/render.js",
+        XSS_LINE,
+        '  return `<div class="card" title="${escape(user.name)}">${escape(user.name)}</div>`;\n',
+        set(),
+    ),
+    "CWE-79 one field still raw": (
+        "node_xss_app",
+        "src/render.js",
+        XSS_LINE,
+        '  return `<div class="card" title="${escape(user.name)}">${user.name}</div>`;\n',
+        {(VO.NOT_FIXED, "src/render.js:5: HTML built from unescaped input")},
+    ),
+    "CWE-79 concatenation": (
+        "node_xss_app",
+        "src/render.js",
+        XSS_LINE,
+        '  const name = escape(user.name);\n  return "<p>" + name + "<i>" + user.website;\n',
+        {(VO.NOT_FIXED, "src/render.js:6: HTML built from unescaped input")},
+    ),
+}
+
+
+@pytest.mark.usefixtures("docker")
+@pytest.mark.parametrize("name", sorted(CLASS_FIXES))
+def test_command_injection_and_xss_fixes(tmp_path: Path, name: str) -> None:
+    app, rel, old, new, expected = CLASS_FIXES[name]
+    shutil.copytree(APPS / app, tmp_path, dirs_exist_ok=True)
+    original = (tmp_path / rel).read_text("utf-8")
+    assert original.count(old) == 1
+    category = name.split()[0]
+    problems = audit_diff(tmp_path, patch(original.replace(old, new), rel), category, scanner())
+    assert set(problems) == expected, problems

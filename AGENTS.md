@@ -93,6 +93,10 @@ Three people work on this repo at once, each with Claude. Before starting on a l
   verify.sh once on its final commit. "Done" on code work still needs real verify.sh output,
   even if a later push skips it. A test that fails only in parallel is a real problem: find the cause
   and report it; don't re-run until it passes, and don't remove `-n 8` to hide it.
+- **One task means one push** (founder, 2026-12-23). Briefs list commits, not pushes. Commit each
+  part locally; run push.sh once, at the end. An extra push needs a reason, such as a teammate
+  waiting on it. While building, run only the tests for the files you changed (plus ruff and mypy),
+  and before pushing every test that uses the behaviour you changed.
 - No new dependencies without stating why. No destructive actions without user approval.
 - Don't guess APIs; check docs or installed source.
 - Edit multi-line strings and any code containing `\n` with the Edit tool, never a heredoc, sed or

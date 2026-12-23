@@ -18,3 +18,9 @@
 - `semgrep_sqli_node.sarif`: **real** Semgrep CE 1.179.0 output (pinned image, `--sarif`) of
   autosp's own rule `rules/javascript/cwe89.yml` on testapps/node_sqli_app/src/db/sqlite.js
   (2026-12-23, Task 100 push 5), untouched. Used by tests/test_node_pipeline.py.
+- `semgrep_cmdi_node.sarif`: **real** Semgrep CE 1.179.0 output (pinned image, `--sarif`) of
+  autosp's own rule `rules/javascript/cwe78.yml` on testapps/node_cmdi_app/src/files.js
+  (2026-12-23, Task 101), untouched. Used by tests/test_node_cmdi.py.
+- `semgrep_xss_node.sarif`: **real** Semgrep CE 1.179.0 output (pinned image, `--sarif`) of
+  autosp's own rule `rules/javascript/cwe79.yml` on testapps/node_xss_app/src/render.js
+  (2026-12-23, Task 101), untouched. Used by tests/test_node_xss.py.

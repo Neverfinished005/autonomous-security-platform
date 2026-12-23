@@ -10,6 +10,14 @@ Resume from: AGENTS.md, then this file.
   `workspace.repo_paths`. A rule with several CWEs is classed by the first enabled one (CodeQL tags
   CWE-116 before CWE-79). Every committed fixture keeps its ids (golden test). Next increments:
   cross-scanner duplicates, the shared findings row, then GitHub code-scanning alerts.
+- 2026-12-23, Task 101 (D-106, D-107), one push: command injection and XSS for JavaScript, both
+  opt-in (default stays SQL injection). Gate 2 rules `cmdi-argv-node-v1` (records every
+  child_process start, runs none; D-055's pass rules) and `xss-structure-node-v1` (returned HTML
+  and node:http response bodies; D-041's structure checks, attributes decoded once). Gate 3:
+  `rules/javascript/cwe78.yml` and `cwe79.yml`, shell-built and html-built audit; the audit's stub
+  check now reads every return. Test apps node_cmdi_app and node_xss_app, known-bad and good fix
+  tables, real SARIF, the whole pipeline with scripted models. Browser-only XSS out of scope (L5).
+  Next: Task 102 brief (npm dependency upgrades), waiting for approval.
 - 2026-12-23, Task 100 push 5 of 5: Gate 3 for JavaScript. Taint re-scan rule
   `rules/javascript/cwe89.yml` (chosen by language; Python's rules hash unchanged); code audit
   through a Semgrep inventory (stubs, removed exports, string-built SQL); the whole pipeline on
