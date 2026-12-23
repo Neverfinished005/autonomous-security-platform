@@ -1,0 +1,13 @@
+# CWE-89 Node additions v1 (Task 100, D-104). Read after cwe89.txt for JavaScript only; the
+# same rules. Payloads aimed at MySQL's backslash escapes, Postgres dollar quoting and casts,
+# template literals, and the shapes JavaScript code builds (arrays, numbers, JSON).
+\' OR 1=1 -- -
+\\' OR '1'='1
+' OR 1=1 -- -
+$$ OR 1=1 --
+'::text OR '1'='1
+1 OR 1=1
+0) OR (1=1
+${1+1}' OR '1'='1
+' OR JSON_LENGTH('[1]')=1 --
+'||chr(39)||'

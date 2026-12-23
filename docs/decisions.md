@@ -60,6 +60,9 @@ Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051).
   - **D-105 MySQL service (amends D-051).** MySQL 8.4, pinned by digest, with Postgres's controls
     and the same isolation tests: its own internal network per run, data on tmpfs, non-root,
     limits; operator setting only.
+    *As built (push 4):* D-104's capture skips drivers the repo doesn't install, and mysql2's own
+    internal `format` calls don't count as client-side escaping. D-105's MySQL needs up to 120 s
+    to start on a busy host (`MYSQL_READY_S`); the four isolation tests run for both services.
 - **D-100 One shared Node base for JavaScript and TypeScript; language owners and number ranges
   (DECIDED 2026-12-22, founder).**
   - *Node base, owned by the JavaScript pack (founder):* Node sandbox images, npm dependency

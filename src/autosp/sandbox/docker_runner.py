@@ -37,9 +37,11 @@ NODE_MODULES_TARGET = "/workspace/node_modules"  # Task 100 (D-102): the unpacke
 FETCH_NETWORK = "bridge"  # D-048, D-052: only run_fetch / run_relock use it; never a SandboxSpec
 # D-051: services a test run may have, each on its own --internal network. Image pinned by digest.
 SERVICE_IMAGES = Path(__file__).resolve().parents[3] / "config" / "service_images.toml"
-SERVICES = frozenset({"postgres"})
+SERVICES = frozenset({"postgres", "mysql"})  # mysql: Task 100, D-105 (amends D-051)
 SERVICE_READY_S = 30.0
+MYSQL_READY_S = 120.0  # MySQL initialises its data directory first: about 30 s on a busy host
 POSTGRES_UID = "999:999"  # the official image's postgres user: no root, so no capability needed
+MYSQL_UID = "999:999"  # the official image's mysql user, likewise
 _ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
 _ENV_RESERVED = re.compile(r"PATH|HOME|PYTHON.*|LD_.*|AUTOSP_.*")
 # Task 057: a test run's writable copy. The host copy mounts read-only at /src and is copied into a
@@ -327,10 +329,33 @@ def _postgres_args(name: str, network: str, password: str) -> list[str]:
     ]  # fmt: skip
 
 
-def _service_ready(name: str) -> bool:
-    deadline = time.monotonic() + SERVICE_READY_S
+def _mysql_args(name: str, network: str, password: str) -> list[str]:
+    """D-105: MySQL with Postgres's controls. The root password is random and never used."""
+    uid, gid = MYSQL_UID.split(":")
+    return [
+        "docker", "run", "--detach", "--rm", "--name", name,
+        "--user", MYSQL_UID, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--read-only",
+        "--tmpfs", f"/var/lib/mysql:rw,nosuid,nodev,mode=0700,uid={uid},gid={gid},size=512m",
+        "--tmpfs", f"/var/run/mysqld:rw,nosuid,nodev,uid={uid},gid={gid},size=1m",
+        "--tmpfs", f"/var/lib/mysql-files:rw,nosuid,nodev,uid={uid},gid={gid},size=1m",
+        "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+        "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "256",
+        "--network", network, "--network-alias", "db",
+        "--env", "MYSQL_RANDOM_ROOT_PASSWORD=yes", "--env", "MYSQL_DATABASE=autosp",
+        "--env", "MYSQL_USER=autosp", "--env", f"MYSQL_PASSWORD={password}",
+        "--pull", "never", service_image("mysql"),
+    ]  # fmt: skip
+
+
+def _service_ready(name: str, service: str = "postgres", password: str = "") -> bool:
+    limit = MYSQL_READY_S if service == "mysql" else SERVICE_READY_S
+    deadline = time.monotonic() + limit
     while time.monotonic() < deadline:
         probe = ["docker", "exec", name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]
+        if service == "mysql":  # TCP: the entrypoint's first, socket-only server doesn't count
+            probe = ["docker", "exec", name, "mysql", "-h127.0.0.1", "-uautosp",
+                     f"-p{password}", "-e", "SELECT 1", "autosp"]  # fmt: skip
         if subprocess.run(probe, capture_output=True, check=False).returncode == 0:
             return True
         time.sleep(0.5)
@@ -339,9 +364,9 @@ def _service_ready(name: str) -> bool:
 
 def _run_with_service(spec: SandboxSpec) -> SandboxResult:
     """D-051: the one place a test run joins a network. A fresh `--internal` network for this run
-    alone, with only this run's Postgres on it (alias `db`, random password, data on a tmpfs);
-    both are removed afterwards, also on failure or timeout. Not ready in time: an error result,
-    never a pass."""
+    alone, with only this run's Postgres or MySQL on it (alias `db`, random password, data on a
+    tmpfs); both are removed afterwards, also on failure or timeout. Not ready in time: an error
+    result, never a pass."""
     validate(spec)
     tag = uuid.uuid4().hex[:12]
     name, db = f"autosp-job-{tag}", f"autosp-svc-{tag}"
@@ -349,14 +374,20 @@ def _run_with_service(spec: SandboxSpec) -> SandboxResult:
     with internal_network(f"svc-{tag}") as net:
         _assert_internal(net)
         try:
+            service = spec.service or "postgres"
+            make = _mysql_args if service == "mysql" else _postgres_args
             started = subprocess.run(
-                _postgres_args(db, net, password), capture_output=True, text=True, check=False
+                make(db, net, password), capture_output=True, text=True, check=False
             )
-            if started.returncode != 0 or not _service_ready(db):
-                why = started.stderr.strip()[-500:] or f"not ready within {SERVICE_READY_S:.0f} s"
-                return SandboxResult(125, "", f"autosp: the postgres service failed: {why}",
+            if started.returncode != 0 or not _service_ready(db, service, password):
+                why = started.stderr.strip()[-500:] or "not ready in time"
+                return SandboxResult(125, "", f"autosp: the {service} service failed: {why}",
                                      False, 0.0, name)  # fmt: skip
-            url = f"postgresql://postgres:{password}@db:5432/postgres"
+            url = (
+                f"mysql://autosp:{password}@db:3306/autosp"
+                if service == "mysql"
+                else f"postgresql://postgres:{password}@db:5432/postgres"
+            )
             test = replace(spec, env=(*spec.env, (spec.service_env, url)))
             args = build_run_args(test, name)
             args[args.index("--network") + 1] = net

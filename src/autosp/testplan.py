@@ -163,6 +163,7 @@ class TestPlan:
     test_env: tuple[tuple[str, str], ...] = ()  # test-only values for the suite's environment
     services: tuple[str, ...] = ()  # D-051: ("postgres",) gives every test run its own database
     postgres_url_env: str = "DATABASE_URL"  # the variable that gets that database's URL
+    mysql_url_env: str = "MYSQL_URL"  # D-105: likewise for ("mysql",); one service per run
     language: str = "python"  # Task 064: which language pack and verifier checks apply
     node: str = DEFAULT_NODE  # Task 100: Node major for NODE_LANGUAGES (config/node_images.toml)
     npm_skip_scripts: tuple[str, ...] = ()  # D-102: name@version unpacked with scripts not run
@@ -196,8 +197,8 @@ class TestPlan:
             extra_mounts=self.mounts,
             memory=TEST_MEMORY,
             timeout_s=timeout_s,
-            service="postgres" if "postgres" in self.services else None,
-            service_env=self.postgres_url_env,
+            service=self.services[0] if self.services else None,
+            service_env=self.mysql_url_env if "mysql" in self.services else self.postgres_url_env,
         )
 
     @property
@@ -232,11 +233,15 @@ class TestPlan:
                                      "LD_* and AUTOSP_* are autosp's)")  # fmt: skip
             if "\0" in v or len(v) > MAX_ENV_VALUE:
                 raise TestSetupError(f"test_env {k}: at most {MAX_ENV_VALUE} characters, no NUL")
-        if set(self.services) - SERVICES or len(set(self.services)) != len(self.services):
-            raise TestSetupError(f"services: a list of {sorted(SERVICES)} (got {self.services!r})")
-        url = self.postgres_url_env
-        if not ENV_NAME.fullmatch(url) or ENV_RESERVED.fullmatch(url) or url in dict(self.test_env):
-            raise TestSetupError(f"postgres_url_env: {url[:40]!r} is reserved or in test_env")
+        if set(self.services) - SERVICES or len(self.services) > 1:
+            raise TestSetupError(
+                f"services: one of {sorted(SERVICES)} per repo (got {self.services!r})"
+            )
+        for key, url in (("postgres_url_env", self.postgres_url_env),
+                         ("mysql_url_env", self.mysql_url_env)):  # fmt: skip
+            reserved = not ENV_NAME.fullmatch(url) or ENV_RESERVED.fullmatch(url)
+            if reserved or url in dict(self.test_env):
+                raise TestSetupError(f"{key}: {url[:40]!r} is reserved or in test_env")
 
     def _check_node(self) -> None:
         """Task 100, D-101: the runner, Node version and settings a Node-based language allows."""
@@ -267,8 +272,6 @@ class TestPlan:
             )
         if self.extras or self.groups:
             raise TestSetupError("dependency_extras / dependency_groups are for Python's uv.lock")
-        if "postgres" in self.services:  # shortcut: Postgres for Node arrives with push 4 (D-105)
-            raise TestSetupError("services for JavaScript arrive with Task 100 push 4")
         bad = [k for k, _ in self.test_env if NODE_ENV_RESERVED.fullmatch(k)]
         if bad:
             raise TestSetupError(
@@ -449,17 +452,19 @@ def plan_for(
     env = s.get("test_env", {})
     svc = list(services) if services is not None else s.get("services", [])
     url_env = postgres_url_env or s.get("postgres_url_env", "DATABASE_URL")
+    mysql_env = s.get("mysql_url_env", "MYSQL_URL")
     names = (extras, groups, svc)
     if (
         not all(isinstance(x, list) and all(isinstance(n, str) for n in x) for x in names)
         or not isinstance(env, dict)
         or not all(isinstance(v, str) for v in env.values())
         or not isinstance(url_env, str)
+        or not isinstance(mysql_env, str)
     ):
         raise TestSetupError(
             "tenant_policies.toml: dependency_extras, dependency_groups and services are lists of "
             'names, test_env a table of strings (test_env = { NAME = "value" }), '
-            "postgres_url_env a string"
+            "postgres_url_env and mysql_url_env strings"
         )
     plan = resolve(
         repo,
@@ -478,6 +483,7 @@ def plan_for(
         test_env=tuple(sorted(env.items())),
         services=tuple(svc),
         postgres_url_env=url_env,
+        mysql_url_env=mysql_env,
         npm_skip_scripts=tuple(skip),
     )
 

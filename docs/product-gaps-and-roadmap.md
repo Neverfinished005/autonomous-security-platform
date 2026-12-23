@@ -203,6 +203,8 @@ think it's worth doing. Section 3 ranks them.
 - **Rules out:** no one, but it weakens the SQLi promise for most of the ICP (labelled honestly).
 - **Effort:** M: psycopg 3 and SQLAlchemy `before_cursor_execute` capture. Needs L3 (a database to
   run against) for psycopg.
+- **Update 2026-12-23 (Task 100 push 4, D-104):** for JavaScript, Gate 2 observes pg, mysql2 and
+  better-sqlite3 in real runs against their databases. The Python gap above is unchanged.
 - **Risk added:** low, it strengthens a gate. The known-bad tables must pass for each driver.
 - **Worth it:** yes, together with L3.
 

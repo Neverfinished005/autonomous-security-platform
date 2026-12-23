@@ -119,6 +119,34 @@ on Node 22, 24 and 26).
 - **Differences from the brief:** the tracer is a static file configured by environment, not
   a generated file; check-repo's loading warning landed here instead of push 2.
 
+### Push 4 (2026-12-23): SQL injection Gate 2 for Node, and the MySQL service
+Tested in tests/test_node_sqli.py and tests/test_sandbox_service.py (Docker, real drivers).
+- **Rule (D-104):** `sqli-queryshape-node-v1` in `docker/node-test/autosp/sqli-oracle.cjs`,
+  chosen through `LanguageChecks.sql_rule` (Python keeps `sqli-queryshape-v2`). The Gate 2 file
+  autosp writes holds only data (`JavaScriptChecks.sql_test`); the oracle runs RED's source with a
+  stand-in node:test and an assert that never fails, so only captured SQL decides. Captured: pg
+  `Client.query`, mysql2 `query`/`execute`, better-sqlite3 `prepare`/`exec`, sqlite3 `Database`
+  methods. A driver the repo doesn't install is skipped.
+- **Payloads:** `cwe89.txt` plus `cwe89_node.txt` (backslash and MySQL comment forms), read by
+  `load_corpus(cwe, language)`; Python reads only `cwe89.txt`, so its corpus version is unchanged.
+- **Known-bad fixes rejected:** better-sqlite3 (denylist, concatenation, quote doubling, a
+  removed query is never a pass), pg (concatenation, quote doubling), mysql2 (concatenation);
+  parameterized fixes pass. Client-side escaping (pg `escapeLiteral`, mysql2 `query()` with
+  values, `format`, `escape`) is not judged by query shape: Gate 2 falls back to RED's
+  assertions and says why, as Python does (D-045). mysql2's own internal `format` calls don't
+  count.
+- **sqlite3:** refused at the dependency step by name (`npm.UNSUPPORTED`); its capture is tested
+  on a stand-in module. No sixth push, as decided.
+- **MySQL (D-105):** `mysql:8.4` pinned by digest in config/service_images.toml, run like
+  Postgres (non-root 999:999, cap-drop ALL, read-only root, tmpfs data, 1 GiB, 256 pids, its own
+  `--internal` network, alias `db`). URL in `MYSQL_URL` (setting `mysql_url_env`); one service
+  per repo. The four Postgres isolation tests now run for both.
+- **Shared code (Rudra's TypeScript pack affected; Yug's Java pack not):** `LanguageChecks`
+  gains `sql_rule`; `load_corpus` takes the language; trigate reads the rule from the checks;
+  `SERVICES` and `TestPlan.mysql_url_env`. Python's behaviour is unchanged.
+- **Differences from the brief:** none in design. Gate 3 for JavaScript still sends every
+  JavaScript fix to a human until push 5 (marked `shortcut:` in javascript_checks.py).
+
 No spending: no paid model call, service or tool. Tests use scripted model responses, as the Python
 tests do. The `node` and `mysql` images (Docker Hub) and the npm registry are free. A success rate
 on real JavaScript repos waits for the paid key (as P5 does); until then no document claims one.

@@ -30,8 +30,9 @@ if sys.argv[1:] and DEFAULT_PYTHON not in sys.argv[1:]:  # exports always use th
         print("setup-test-images:", tool, DEFAULT_PYTHON, "ready as", build_tool_image(tool), flush=True)
 import subprocess
 from autosp.sandbox.docker_runner import service_image
-pg = service_image("postgres")  # D-051: pulled here only; test runs use --pull never
-subprocess.run(["docker", "pull", pg], check=True, capture_output=True)
-print("setup-test-images: postgres service ready as", pg, flush=True)
+for svc in ("postgres", "mysql"):  # D-051, D-105: pulled here only; test runs use --pull never
+    ref = service_image(svc)
+    subprocess.run(["docker", "pull", ref], check=True, capture_output=True)
+    print("setup-test-images:", svc, "service ready as", ref, flush=True)
 ' "$@"
 if [ $# -eq 0 ]; then bash scripts/setup-test-images.sh node; fi

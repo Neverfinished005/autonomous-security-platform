@@ -3,6 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-23, Task 100 push 4 of 5 (D-104, D-105): SQLi Gate 2 for Node. Rule
+  `sqli-queryshape-node-v1` captures pg, mysql2, better-sqlite3 and sqlite3; known-bad fixes
+  rejected on real databases; client-side escaping falls back to RED's assertions and says so;
+  sqlite3 repos refused by name (stand-in tested). MySQL 8.4 service with Postgres's controls and
+  isolation tests. Next: push 5, Gate 3 for JavaScript and the whole pipeline.
 - 2026-12-22, Task 100 push 3 of 5 (D-103): RED for JavaScript. V8 block-coverage tracer
   (every process and worker), E2 checked on Node 22/24/26 for CommonJS and ES modules; code
   node --test can't load closes INCONCLUSIVE with the reason; write_test schema per language;

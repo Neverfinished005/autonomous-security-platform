@@ -42,6 +42,11 @@ MAX_PACKAGES = 3000
 MAX_BYTES = 1 << 30
 FETCH_TIMEOUT_S = 600.0
 SKIP_SETTING = "npm_skip_install_scripts"
+# D-104: packages refused even when listed, because they can't work without their script.
+UNSUPPORTED = {
+    "sqlite3": "it needs its install script (a native build), which autosp never runs; "
+    "better-sqlite3 13 or later ships its binary in the package",
+}
 LOCK_FIX = "regenerate the lock with npm 9 or later: npm install --package-lock-only"
 NAME = re.compile(r"(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
@@ -312,6 +317,12 @@ def prepared(
         raise DepsError(
             f"test runner {plan.runner}, but {plan.runner} is not in {lock.path}",
             f'add {plan.runner} to the repo\'s devDependencies, or set test_runner = "node"',
+        )
+    unsupported = sorted({p.spec for p in lock.packages if p.name in UNSUPPORTED})
+    if unsupported:
+        why = "; ".join(f"{s}: {UNSUPPORTED[s.rsplit('@', 1)[0]]}" for s in unsupported)
+        raise DepsError(
+            f"autosp can't test repos that use {why}", "see docs/product-gaps-and-roadmap.md L5"
         )
     from_lock = [
         (p.spec, "hasInstallScript in the lock") for p in lock.packages if p.install_script

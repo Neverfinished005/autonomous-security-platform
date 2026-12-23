@@ -60,7 +60,7 @@ _GATE_HINTS = {
 
 def secrets_for(pack: LanguagePack, category: str, red_source: str) -> tuple[str, ...]:
     """Strings that must never reach BLUE: RED's attack input and the class's corpus payloads."""
-    found = [pack.payload_value(red_source) or "", *load_corpus(category)[0]]
+    found = [pack.payload_value(red_source) or "", *load_corpus(category, pack.id)[0]]
     return tuple(dict.fromkeys(s for s in found if len(s) >= MIN_SECRET))
 
 

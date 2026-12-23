@@ -158,7 +158,10 @@ def _node_diagnose(run: UnitTestRun, plan: TestPlan, skipped: list[str]) -> tupl
     if _NODE_SERVICE.search(out):
         return (
             "the suite needs a service or the network (for example a database)",
-            "tests have no network; database services for JavaScript come with Task 100 push 4",
+            'tests have no network: for a database set services = ["postgres"] or ["mysql"] '
+            "(its URL is in $DATABASE_URL or $MYSQL_URL; postgres_url_env / mysql_url_env)"
+            if not plan.services
+            else "the suite still could not reach what it needs: tests have no internet",
             False,
         )
     if _NODE_SYNTAX.search(out):
@@ -309,7 +312,8 @@ def check(
     env = ", ".join(k for k, _ in plan.test_env) or "none"  # names only: values stay in config
     detail = f"{plan.label}, args {args}, dependencies {deps}, test_env {env}"
     if plan.services:
-        detail += f", services {', '.join(plan.services)} at ${plan.postgres_url_env}"
+        url_env = plan.mysql_url_env if "mysql" in plan.services else plan.postgres_url_env
+        detail += f", services {', '.join(plan.services)} at ${url_env}"
     report.steps.append(Step("test plan", "PASS", detail + (f" ({origin})" if origin else "")))
     stage = "test image"
     try:

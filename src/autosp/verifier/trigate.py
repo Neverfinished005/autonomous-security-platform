@@ -97,17 +97,26 @@ class VerificationResult:
     gate2_rule: str | None = None  # "red-assertions" or a code-owned rule version (D-041)
 
 
-def load_corpus(cwe: str) -> tuple[list[str], str]:
-    path = CORPUS_DIR / f"{cwe.lower().replace('-', '')}.txt"
+def load_corpus(cwe: str, language: str = "python") -> tuple[list[str], str]:
+    """The CWE's payload list; JavaScript also reads <cwe>_node.txt after it (Task 100, D-104)."""
+    name = cwe.lower().replace("-", "")
+    path = CORPUS_DIR / f"{name}.txt"
     if not path.is_file():
         return [], "none"
-    raw = path.read_bytes()
-    payloads = [
-        line
-        for line in raw.decode("utf-8").splitlines()
-        if line.strip() and not line.startswith("# ")
-    ]
-    return payloads, f"{path.name}:sha256:{hashlib.sha256(raw).hexdigest()[:16]}"
+    files = [path]
+    extra = CORPUS_DIR / f"{name}_node.txt"
+    if language != "python" and extra.is_file():
+        files.append(extra)
+    payloads, versions = [], []
+    for f in files:
+        raw = f.read_bytes()
+        payloads += [
+            line
+            for line in raw.decode("utf-8").splitlines()
+            if line.strip() and not line.startswith("# ")
+        ]
+        versions.append(f"{f.name}:sha256:{hashlib.sha256(raw).hexdigest()[:16]}")
+    return payloads, "+".join(versions)
 
 
 def _load_artifact(artifact_dir: Path, ref: str) -> tuple[str | None, str | None]:
@@ -229,7 +238,7 @@ def verify(
             gates.append(GateResult("gate1", "fail", VO.NOT_FIXED, detail))
 
     # Gate 2
-    corpus, corpus_version = load_corpus(finding.category)
+    corpus, corpus_version = load_corpus(finding.category, plan.language)
     variants: dict[str, str] = {}
     expected = 0  # how many variant tests must run
     gate2_rule = "red-assertions"
@@ -251,7 +260,7 @@ def verify(
         sql_base = checks.mutate_test(red_src, sqli_oracle.MARK, finding.category)
         if finding.category == "CWE-89" and variants and sql_base is not None:
             # D-042: SQLi variants are judged by query shape, not RED's assertions.
-            gate2_rule = sqli_oracle.ORACLE_VERSION
+            gate2_rule = checks.sql_rule
             pairs = [
                 (p, m)
                 for p in corpus
@@ -293,7 +302,7 @@ def verify(
                 fallback = [NO_PROCESS]
             else:
                 fallback = ["some variants skipped by the argv-shape rule; cannot judge"]
-        elif gate2_rule == sqli_oracle.ORACLE_VERSION and run.skipped:
+        elif gate2_rule == checks.sql_rule and run.skipped:
             reason = _unobservable_reason(run.output)
             if reason is None or run.skipped != expected or run.failures or run.errors:
                 fallback = ["some variants skipped by the query-shape rule; cannot judge"]
@@ -321,7 +330,7 @@ def verify(
         code_rule = not gate2_rule.startswith("red-assertions")
         if unreachable:
             gates.append(GateResult("gate2", "n/a", VO.NEEDS_HUMAN_REVIEW, detail))
-        elif fallback and gate2_rule in (sqli_oracle.ORACLE_VERSION, cmdi_oracle.ORACLE_VERSION):
+        elif fallback and gate2_rule in (checks.sql_rule, cmdi_oracle.ORACLE_VERSION):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
         elif run.timed_out or run.ran < expected or (code_rule and run.errors):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))

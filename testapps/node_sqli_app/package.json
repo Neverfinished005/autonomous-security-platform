@@ -2,7 +2,14 @@
   "name": "node-sqli-app",
   "version": "1.0.0",
   "private": true,
-  "description": "autosp test app (Task 100): SQL built from user input, in CommonJS, ES module and JSX files",
+  "description": "autosp test app (Task 100): SQL built from user input, with pg, mysql2 and better-sqlite3",
   "main": "src/users.js",
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "mysql2": "3.27.0",
+    "pg": "8.23.1"
+  }
 }

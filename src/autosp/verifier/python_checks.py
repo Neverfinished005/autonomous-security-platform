@@ -291,6 +291,8 @@ def audit_diff(
 class PythonChecks:
     """autosp.verifier.checks.LanguageChecks for Python."""
 
+    sql_rule = sqli_oracle.ORACLE_VERSION
+
     def mutate_test(self, source: str, payload: str, category: str) -> str | None:
         return mutate_test(source, payload, CLASS_HINTS.get(category, ()))
 

@@ -239,7 +239,7 @@ def test_javascript_plan() -> None:
         ({"dependencies": ("requirements.txt",)}, '"off" or "auto"'),
         ({"npm_skip_scripts": ("esbuild",)}, "exact name@version"),
         ({"npm_skip_scripts": ("esbuild@^0.25.0",)}, "exact name@version"),
-        ({"services": ("postgres",)}, "push 4"),
+        ({"services": ("postgres", "mysql")}, "one of"),
         ({"test_env": (("NODE_OPTIONS", "--require x"),)}, "NODE_OPTIONS"),
         ({"test_env": (("npm_config_registry", "x"),)}, "npm_config"),
         ({"extras": ("dev",)}, "uv.lock"),
@@ -278,7 +278,10 @@ def test_cli_flags_reach_the_plan(tmp_path: Path) -> None:
     assert _test_plan(args) == TestPlan("node", language=JS, node="26")
 
 
-def test_pipeline_refuses_a_language_without_gates_before_any_model_call(tmp_path: Path) -> None:
+def test_pipeline_refuses_a_language_without_gates_before_any_model_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from autosp import pipeline
     from autosp.pipeline import _check_test_image
 
     class Cfg:
@@ -288,6 +291,12 @@ def test_pipeline_refuses_a_language_without_gates_before_any_model_call(tmp_pat
     class Deps:
         runner = staticmethod(lambda spec: None)
 
+    _check_test_image(Cfg, Deps)  # type: ignore[arg-type]  # JavaScript has gates since push 4
+
+    def no_checks(language: str) -> None:
+        raise ValueError(f"no verifier checks for {language!r}")
+
+    monkeypatch.setattr(pipeline, "checks_for", no_checks)
     with pytest.raises(TestSetupError, match="can't verify fixes in this language yet"):
         _check_test_image(Cfg, Deps)  # type: ignore[arg-type]
 
