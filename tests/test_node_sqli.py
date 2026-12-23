@@ -19,7 +19,7 @@ from autosp.deps import DepsError, prepared
 from autosp.models import VerificationOutcome
 from autosp.node import npm
 from autosp.sandbox import job_workspace
-from autosp.sandbox.docker_runner import DEPS_PREFIX, _mysql_args
+from autosp.sandbox.docker_runner import DEPS_PREFIX, _mysql_args, readable_by_sandbox
 from autosp.state_machine import Job, State
 from autosp.testplan import TestPlan, TestSetupError
 from autosp.usage import UsageLog
@@ -315,6 +315,7 @@ def test_sqlite3_capture_on_a_stand_in(tmp_path: Path, query: str, gate2: str) -
         (deps / "sqlite3").mkdir()
         (deps / "sqlite3" / "package.json").write_text('{"name": "sqlite3", "version": "0.0.0"}')
         (deps / "sqlite3" / "index.js").write_text(SQLITE3_STANDIN, "utf-8")
+        readable_by_sandbox(deps)  # Linux enforces mkdtemp's 0700 on the mount
         plan = TestPlan("node", language=JS, deps_dir=str(deps))
         result = verify(
             replace(sqli_finding(), location="src/db.js:7"),
