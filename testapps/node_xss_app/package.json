@@ -1,0 +1,8 @@
+{
+  "name": "autosp-node-xss-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 101): HTML built from user input without escaping (CWE-79)",
+  "main": "src/server.js",
+  "engines": { "node": ">=22" }
+}

@@ -68,6 +68,7 @@ function shellTrueVariable(path) {
 
 app.get("/count", (req, res) => {
   // ruleid: autosp.cwe78.js-command-built-from-input
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
   res.send(execSync("wc -w " + req.query.file));
 });
 

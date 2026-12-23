@@ -195,6 +195,10 @@ def test_esm_exports_and_methods(tmp_path: Path) -> None:
 # Task 101: the same audit for command injection and XSS, on the test apps' own files
 APPS = Path(__file__).resolve().parents[1] / "testapps"
 SHELL_LINE = '  const out = execSync(`wc -w ${path}`, { encoding: "utf8" }); // FINDING\n'
+XSS_LINE = (
+    '  return `<div class="card" title="${user.name}"><a href="${user.website}">${user.name}</a>'
+    "</div>`; // FINDING\n"
+)
 CLASS_FIXES = {
     "CWE-78 argv": (
         "node_cmdi_app",
@@ -223,6 +227,27 @@ CLASS_FIXES = {
         SHELL_LINE,
         '  const cmd = "wc -w " + path.trim();\n  const out = execSync(cmd);\n',
         {(VO.NOT_FIXED, "src/files.js:7: shell command built from unquoted input")},
+    ),
+    "CWE-79 escaped": (
+        "node_xss_app",
+        "src/render.js",
+        XSS_LINE,
+        '  return `<div class="card" title="${escape(user.name)}">${escape(user.name)}</div>`;\n',
+        set(),
+    ),
+    "CWE-79 one field still raw": (
+        "node_xss_app",
+        "src/render.js",
+        XSS_LINE,
+        '  return `<div class="card" title="${escape(user.name)}">${user.name}</div>`;\n',
+        {(VO.NOT_FIXED, "src/render.js:5: HTML built from unescaped input")},
+    ),
+    "CWE-79 concatenation": (
+        "node_xss_app",
+        "src/render.js",
+        XSS_LINE,
+        '  const name = escape(user.name);\n  return "<p>" + name + "<i>" + user.website;\n',
+        {(VO.NOT_FIXED, "src/render.js:6: HTML built from unescaped input")},
     ),
 }
 

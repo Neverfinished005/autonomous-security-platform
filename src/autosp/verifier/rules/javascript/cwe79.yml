@@ -1,0 +1,83 @@
+# Pinned Semgrep CE rule for JavaScript's Gate 3 re-scan (Task 101, D-107; Python's cwe79.yml).
+# Offline only; never fetched. Cases: testapps/rule_cases/cwe79_cases.js (// ruleid / // ok).
+#
+# A caller- or request-controlled value (a function or arrow parameter, or an Express-style
+# request's query, body, params, headers or cookies) reaches HTML markup built by `+` or a template
+# literal whose text has an HTML element tag, or reaches a response sent by res.send(), res.write()
+# or res.end(). Only an HTML-escaping or sanitizing call (escape, escapeHtml, htmlEscape, encode,
+# sanitize, DOMPurify.sanitize, ...), a number conversion or URL encoding clears the value;
+# replace() and String() do not. Browser-only rendering (React, the DOM) is out of scope (gaps doc).
+rules:
+  - id: autosp.cwe79.js-html-built-from-unescaped-input
+    message: HTML markup built from a caller- or request-controlled value that is not HTML-escaped (CWE-79)
+    severity: ERROR
+    languages: [javascript]
+    metadata: {cwe: CWE-79}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  async function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  async (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  (..., $ARG, ...) => { ... }
+              - pattern-inside: |
+                  async (..., $ARG, ...) => { ... }
+          - focus-metavariable: $ARG
+          - metavariable-regex:  # the response object is where HTML goes, not where it comes from
+              metavariable: $ARG
+              regex: ^(?!(res|resp|response|reply|next)$)
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+    pattern-propagators:
+      - pattern: $LIST.push($X)
+        from: $X
+        to: $LIST
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: encodeURIComponent(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $F(...)
+                  - pattern: $O.$F(...)
+              - metavariable-regex:
+                  metavariable: $F
+                  regex: (?i)^(escape|escapeHtml|htmlEscape|escapeXml|encode|encodeHtml|htmlEncode|sanitize|sanitizeHtml)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '"$HTML" + $X'
+              - pattern: '$X + "$HTML"'
+          # Semgrep anchors metavariable-regex at the start, hence the leading .*; only HTML
+          # element names count
+          - metavariable-regex:
+              metavariable: $HTML
+              regex: '(?is).*</?(!doctype|a|abbr|article|aside|b|blockquote|body|br|button|caption|code|dd|details|div|dl|dt|em|embed|fieldset|figure|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|label|legend|li|link|main|meta|nav|object|ol|option|p|pre|script|section|select|small|span|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|title|tr|u|ul|video)\b'
+      - patterns:
+          - pattern: $TPL
+          - pattern: '`...${$X}...`'
+          - metavariable-regex:
+              metavariable: $TPL
+              regex: '(?is).*</?(!doctype|a|abbr|article|aside|b|blockquote|body|br|button|caption|code|dd|details|div|dl|dt|em|embed|fieldset|figure|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|label|legend|li|link|main|meta|nav|object|ol|option|p|pre|script|section|select|small|span|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|title|tr|u|ul|video)\b'
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.send($X)
+              - pattern: $RES.write($X, ...)
+              - pattern: $RES.end($X, ...)
+          - metavariable-regex:
+              metavariable: $RES
+              regex: ^(res|resp|response|reply)$
+          - focus-metavariable: $X

@@ -9,8 +9,8 @@
 #   (Task 101: every return a constant, as Python's audit; nested functions' returns included)
 #   shell-built: a parameter reaching shell text or the program run, unquoted (Python's audit
 #   _shell_from_input; the sinks are cwe78.yml's)
-#   html-built: a parameter placed straight into a template literal or joined to a string literal
-#   by `+` (Python's audit _unescaped_html)
+#   html-built: a parameter or one field of it placed straight into a template literal or as an
+#   operand of `+` (Python's audit _unescaped_html, which reads bare names only)
 # Not part of the re-scan: copy_rules() never copies this folder with rules/javascript.
 rules:
   - id: autosp.audit.return
@@ -41,10 +41,13 @@ rules:
               async (..., $P, ...) => $BODY
           - pattern-inside: |
               async (..., $P, ...) => { ... }
-      - pattern-either:
+      - pattern-either:  # the parameter, or one field of it (JavaScript passes objects)
           - pattern: '`...${$P}...`'
-          - pattern: '"..." + $P'
-          - pattern: '$P + "..."'
+          - pattern: $X + $P
+          - pattern: $P + $X
+          - pattern: '`...${$P.$K}...`'
+          - pattern: $X + $P.$K
+          - pattern: $P.$K + $X
   - id: autosp.audit.shell-built
     message: shell
     severity: INFO

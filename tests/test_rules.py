@@ -28,10 +28,11 @@ RULE_IDS = {
     "javascript": {
         "autosp.cwe89.js-sql-built-from-strings",
         "autosp.cwe78.js-command-built-from-input",
+        "autosp.cwe79.js-html-built-from-unescaped-input",
     },
 }
 SUFFIX = {"python": "*.py", "javascript": "*.js"}
-CWES = {"python": {"CWE-78", "CWE-79", "CWE-89"}, "javascript": {"CWE-78", "CWE-89"}}
+CWES = {"python": {"CWE-78", "CWE-79", "CWE-89"}, "javascript": {"CWE-78", "CWE-79", "CWE-89"}}
 
 
 def annotations(language: str) -> tuple[set[tuple[str, str, int]], set[tuple[str, str, int]]]:
@@ -63,7 +64,7 @@ def test_every_rule_has_cases_both_ways(language: str) -> None:
 
 def test_rule_files_are_taint_mode() -> None:
     paths = sorted(RULES_DIR.glob("*.yml")) + sorted(rules_for("javascript").glob("*.yml"))
-    assert len(paths) == 5
+    assert len(paths) == 6
     for path in paths:
         assert "mode: taint" in path.read_text("utf-8"), path.name
 
