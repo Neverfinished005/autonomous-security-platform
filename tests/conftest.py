@@ -16,6 +16,22 @@ SANDBOX_IMAGES = (
 )  # --pull never
 POSTGRES_IMAGE = "postgres:16.4"
 
+# Git exports these to hooks (githooks(5)). When the pre-push hook runs the suite, a test's own
+# `git -C <tmp> init/add/commit` would follow GIT_DIR and act on this repository instead: on
+# 2026-12-23 one committed onto the branch being pushed and set core.bare in the shared config.
+# Cleared at import, before any fixture or test, so every git a test starts finds its own repo.
+GIT_HOOK_VARIABLES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+)
+for _name in GIT_HOOK_VARIABLES:
+    os.environ.pop(_name, None)
+
 
 def _docker_available() -> bool:
     try:

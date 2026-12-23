@@ -167,12 +167,14 @@ FIXTURE_IDS = {
     "codeql_sqli.sarif": "8077fb12d3602b1f",
     "injection_payloads.sarif": "6c9d15dde05f2f61",
     "semgrep_cmdi.sarif": "6efd10f9b36af24e",
+    "semgrep_cmdi_node.sarif": "8a24a8574881766c",  # Task 101's, from main's parser
     "semgrep_idor.sarif": "fdd58fc413ed483b",
     "semgrep_sqli.sarif": "e5e04c27306eae8c",
     "semgrep_sqli_group.sarif": "e4336ee5a039cea7",
     "semgrep_sqli_node.sarif": "35cdd64331f438f0",  # Task 100 push 5's, from main's parser
     "semgrep_sqli_real.sarif": "c9f3bb29df38cb8f",
     "semgrep_xss.sarif": "97b2b13fd686a5f2",
+    "semgrep_xss_node.sarif": "6c88ed296256af3c",  # Task 101's, from main's parser
     "snyk_code_sqli.sarif": "ff9730bdc660b5d3",
 }
 
