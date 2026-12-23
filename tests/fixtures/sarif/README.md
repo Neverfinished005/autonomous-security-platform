@@ -15,3 +15,6 @@
   XSS or IDOR in our test apps, so those fixtures stand in for what another scanner would report.
 - `semgrep_cmdi.sarif`: hand-written, for CWE-78 on testapps/cmdi_app (skills/new-vuln-class).
   Used by tests/test_cmdi_loop.py (Task 067).
+- `semgrep_sqli_node.sarif`: **real** Semgrep CE 1.179.0 output (pinned image, `--sarif`) of
+  autosp's own rule `rules/javascript/cwe89.yml` on testapps/node_sqli_app/src/db/sqlite.js
+  (2026-12-23, Task 100 push 5), untouched. Used by tests/test_node_pipeline.py.

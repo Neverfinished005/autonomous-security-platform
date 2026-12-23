@@ -47,8 +47,10 @@ CLASS_NAMES = {
 SQL_FALLBACK = "red-assertions (no observable SQL)"
 SQL_INTERPOLATED = "red-assertions (driver put values into the SQL text)"  # Task 060
 LANGUAGE_NOTE = (
-    "Python repositories only (3.10-3.14, unittest or pytest, standard-library dependencies); "
-    "other languages are not supported yet."
+    "Python repositories (3.10-3.14, unittest or pytest, standard-library dependencies) and "
+    "JavaScript repositories (Node 22, 24 or 26; node --test, Jest, Vitest or Mocha; npm "
+    "dependencies from package-lock.json; SQL injection only; no regression-test PR yet); other "
+    "languages are not supported yet."
 )
 
 # Fixed escalation categories, in display order.
@@ -518,7 +520,7 @@ def _limitations(
         items.append(
             f"{fallback} verified SQLi fix(es) used the weaker mutation check (RED's own "
             "assertions) because no SQL statement could be observed (the query-shape rule covers "
-            "Python sqlite3, psycopg 3 and psycopg2)."
+            "Python sqlite3, psycopg 3 and psycopg2, and Node pg, mysql2 and better-sqlite3)."
         )
     interpolated = sum(v.get("gate2_rule") == SQL_INTERPOLATED for v in verified)
     if interpolated:

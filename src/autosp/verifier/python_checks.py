@@ -9,6 +9,7 @@ from pathlib import Path
 from autosp.agents.blue import BluePatch
 from autosp.models import VerificationOutcome
 from autosp.verifier import cmdi_oracle, sqli_oracle, xss_oracle
+from autosp.verifier.checks import Scanner
 
 VO = VerificationOutcome
 SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw"})
@@ -307,7 +308,7 @@ class PythonChecks:
         return sqli_oracle.build_oracle_test(base, pairs)
 
     def audit_diff(
-        self, original: Path, patch: BluePatch, category: str
+        self, original: Path, patch: BluePatch, category: str, scan: Scanner | None = None
     ) -> list[tuple[VerificationOutcome, str]]:
         return audit_diff(original, patch, category)
 

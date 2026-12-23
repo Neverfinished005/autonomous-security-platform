@@ -148,6 +148,39 @@ Tested in tests/test_node_sqli.py and tests/test_sandbox_service.py (Docker, rea
 - **Differences from the brief:** none in design. Gate 3 for JavaScript still sends every
   JavaScript fix to a human until push 5 (marked `shortcut:` in javascript_checks.py).
 
+### Push 5 (2026-12-23): Gate 3 for JavaScript, and the whole pipeline
+Tested in tests/test_rules.py, tests/test_javascript_audit.py, tests/test_node_pipeline.py and
+tests/test_retention.py (Docker: the pinned Semgrep image, real better-sqlite3, scripted models).
+- **Re-scan:** `src/autosp/verifier/rules/javascript/cwe89.yml` (taint), chosen by
+  `rescan.rules_for(plan.language)`. Its cases (12 required hits, 5 that must stay quiet) match
+  exactly. `copy_rules` never copies a language folder with the top level, so Python's scan,
+  discovery and rules hash are unchanged.
+- **Code audit:** `javascript_checks.audit_diff` runs the pinned Semgrep once on the changed
+  files, original and patched, with `rules/javascript/audit/inventory.yml`, then applies Task 062's
+  rules in Python: SQL still built from strings in a changed function is NOT_FIXED; a changed
+  function whose first statement returns a constant or throws, or that is empty, is REGRESSION; an
+  exported function removed (or its file deleted) is REGRESSION. A scanner failure is
+  NEEDS_HUMAN_REVIEW, never a clean audit. Known-bad fixes rejected: concatenation, SQL through a
+  variable, a constant return, a constant first return, a throw, an emptied body, a removed export,
+  a deleted file.
+- **Whole pipeline:** real Semgrep SARIF of the test app in, RED's node --test reproduction, BLUE's
+  parameterized patch VERIFIED_FIXED with `sqli-queryshape-node-v1` and a fix PR; a stubbed patch
+  is never verified and opens no PR. Scripted model responses only.
+- **Retention:** "not offered for javascript yet" (the test file it writes is Python's); the
+  evidence pack's language note names JavaScript's coverage.
+- **Shared code (Rudra's TypeScript pack affected; Yug's Java pack not):**
+  `LanguageChecks.audit_diff(..., scan=None)` and `checks.Scanner`; `rescan.rules_for`,
+  `copy_rules`, `scan_tree(..., rules=)`, `rescan(..., rules=)`, and `Hit.end_line`/`message`;
+  trigate passes both. TypeScript can put its rules in `rules/typescript/` and reuse the audit
+  inventory if its code is read as JavaScript.
+- **Not covered yet:** XSS and command injection for JavaScript (no Gate 2 rule: such findings
+  go to a human); the regression-test PR (retention); repos that use `sqlite3` (refused by name);
+  code only Jest's or Vite's transforms load (INCONCLUSIVE, with the reason); TypeScript (Rudra's
+  pack); a success rate on real JavaScript repos (waits for the paid key, as P5 does).
+- **Differences from the brief:** the inventory also finds stubs and exports in Semgrep (its
+  JSON gives no matched text without a login, but fills `$F` into the message), so Python only
+  compares; a stub is judged by its first statement only.
+
 No spending: no paid model call, service or tool. Tests use scripted model responses, as the Python
 tests do. The `node` and `mysql` images (Docker Hub) and the npm registry are free. A success rate
 on real JavaScript repos waits for the paid key (as P5 does); until then no document claims one.

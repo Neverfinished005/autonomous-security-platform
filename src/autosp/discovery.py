@@ -35,6 +35,7 @@ from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
 from autosp.verifier.rescan import (
     RULES_DIR,
     ScannerConfig,
+    copy_rules,
     load_scanner,
     rules_hash,
 )
@@ -140,7 +141,7 @@ def run_semgrep(
     with job_workspace(prefix="autosp-discover-") as ws:
         _copy_repo(repo, ws / "src")
         rules = ws / "rules"
-        shutil.copytree(RULES_DIR, rules, ignore=shutil.ignore_patterns("*.md", *RESCAN_ONLY_RULES))
+        copy_rules(RULES_DIR, rules, *RESCAN_ONLY_RULES)
         run = ScannerRun("semgrep", scanner.version, scanner.image, rules_hash(rules), "ok")
         readable_by_sandbox(ws)
         spec = SandboxSpec(

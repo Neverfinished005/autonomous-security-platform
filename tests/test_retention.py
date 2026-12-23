@@ -334,3 +334,17 @@ def test_test_failing_on_merged_tree_opens_nothing(
     assert "did not pass on the merged tree" in entry["reason"]
     assert regression_prs(gh) == [] and job_state(ctx, postgres_dsn) == "COMPLETED"
     assert "did not pass on the merged tree" in report_text(ctx)
+
+
+def test_javascript_is_not_offered_a_regression_test_yet(
+    ctx: dict[str, Any], gh: FakeGitHub, postgres_dsn: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from autosp import retention
+    from autosp.testplan import TestPlan
+
+    js = TestPlan("node", language="javascript")
+    monkeypatch.setattr(retention, "plan_for", lambda *args, **kwargs: js)
+    complete_fix(ctx, WebhookService(ctx["cfg"]))
+    (entry,) = audit(ctx, "retention.skipped", postgres_dsn)
+    assert entry["reason"] == "not offered for javascript yet"  # Task 100: Python's file only
+    assert regression_prs(gh) == [] and job_state(ctx, postgres_dsn) == "COMPLETED"

@@ -1,9 +1,10 @@
 """Task 066: the Gate 3 re-scan rules in taint mode, run for real on annotated cases.
 
 testapps/rule_cases/*.py mark each required hit with `# ruleid: <rule id>` on the line above it,
-and each line that must stay quiet with `# ok: <rule id>`. The pinned Semgrep image scans the
-cases in the locked-down sandbox, through the same scan_tree() the verifier uses, and the hits
-must equal the required lines exactly: a miss and an extra hit both fail.
+and each line that must stay quiet with `# ok: <rule id>`; the *.js cases do the same with `//`
+for JavaScript's rules (Task 100 push 5), which live in rules/javascript/. The pinned Semgrep
+image scans the cases in the locked-down sandbox, through the same scan_tree() the verifier
+uses, and the hits must equal the required lines exactly: a miss and an extra hit both fail.
 """
 
 import re
@@ -13,58 +14,67 @@ from pathlib import Path
 import pytest
 
 from autosp.usage import UsageLog
-from autosp.verifier.rescan import RULES_DIR, load_scanner, scan_tree
+from autosp.verifier.rescan import RULES_DIR, load_scanner, rules_for, scan_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "testapps" / "rule_cases"
-ANNOTATION = re.compile(r"^\s*#\s*(ruleid|ok):\s*(\S+)\s*$")
+ANNOTATION = re.compile(r"^\s*(?:#|//)\s*(ruleid|ok):\s*(\S+)\s*$")
 RULE_IDS = {
-    "autosp.cwe89.sql-built-from-strings",
-    "autosp.cwe79.html-built-from-unescaped-input",
-    "autosp.cwe78.command-built-from-input",
+    "python": {
+        "autosp.cwe89.sql-built-from-strings",
+        "autosp.cwe79.html-built-from-unescaped-input",
+        "autosp.cwe78.command-built-from-input",
+    },
+    "javascript": {"autosp.cwe89.js-sql-built-from-strings"},
 }
+SUFFIX = {"python": "*.py", "javascript": "*.js"}
+CWES = {"python": {"CWE-78", "CWE-79", "CWE-89"}, "javascript": {"CWE-89"}}
 
 
-def annotations() -> tuple[set[tuple[str, str, int]], set[tuple[str, str, int]]]:
+def annotations(language: str) -> tuple[set[tuple[str, str, int]], set[tuple[str, str, int]]]:
     """(rule, file, line) the rules must report, and those they must not."""
     required: set[tuple[str, str, int]] = set()
     quiet: set[tuple[str, str, int]] = set()
-    for path in sorted(CASES.glob("*.py")):
+    for path in sorted(CASES.glob(SUFFIX[language])):
         for number, text in enumerate(path.read_text("utf-8").splitlines(), start=1):
             match = ANNOTATION.match(text)
             if match:
                 kind, rule = match.groups()
-                assert rule in RULE_IDS, f"{path.name}:{number}: unknown rule {rule}"
+                assert rule in RULE_IDS[language], f"{path.name}:{number}: unknown rule {rule}"
                 (required if kind == "ruleid" else quiet).add((rule, path.name, number + 1))
     return required, quiet
 
 
-def test_every_rule_has_cases_both_ways() -> None:
-    required, quiet = annotations()
-    for rule in RULE_IDS:
+@pytest.mark.parametrize("language", sorted(RULE_IDS))
+def test_every_rule_has_cases_both_ways(language: str) -> None:
+    required, quiet = annotations(language)
+    for rule in RULE_IDS[language]:
         assert sum(r == rule for r, _, _ in required) >= 8, rule  # 4 forms x inline/variable
         assert any(r == rule for r, _, _ in quiet), rule
 
 
 def test_rule_files_are_taint_mode() -> None:
-    for path in sorted(RULES_DIR.glob("*.yml")):
+    paths = sorted(RULES_DIR.glob("*.yml")) + sorted(rules_for("javascript").glob("*.yml"))
+    assert len(paths) == 4
+    for path in paths:
         assert "mode: taint" in path.read_text("utf-8"), path.name
 
 
 @pytest.mark.usefixtures("docker")
-def test_rules_match_the_annotated_cases_exactly() -> None:
+@pytest.mark.parametrize("language", sorted(RULE_IDS))
+def test_rules_match_the_annotated_cases_exactly(language: str) -> None:
     from autosp.sandbox import run
 
     def copy_cases(dst: Path) -> None:
         shutil.copytree(CASES, dst, dirs_exist_ok=True)
 
     scan = scan_tree(copy_cases, runner=run, usage=UsageLog(), job_id="j", finding_id="rules",
-                     scanner=load_scanner())  # fmt: skip
+                     scanner=load_scanner(), rules=rules_for(language))  # fmt: skip
     assert scan.ok, scan.error
     got = {(h.rule, h.path, h.line) for h in scan.hits}
-    required, quiet = annotations()
+    required, quiet = annotations(language)
     assert not (got & quiet), f"reported on lines marked ok: {sorted(got & quiet)}"
     assert not (required - got), f"missed: {sorted(required - got)}"
     assert not (got - required), f"unexpected hits: {sorted(got - required)}"
     assert {h.severity for h in scan.hits} == {"ERROR"}
-    assert {h.cwe for h in scan.hits} == {"CWE-78", "CWE-79", "CWE-89"}
+    assert {h.cwe for h in scan.hits} == CWES[language]

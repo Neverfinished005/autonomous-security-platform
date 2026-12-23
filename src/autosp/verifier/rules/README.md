@@ -33,6 +33,25 @@ Known limits, stated rather than hidden:
 - A hand-written escape (`replace("<", "&lt;")`, doubling quotes) is not recognised, so a fix
   written that way is reported as not fixed: a false alarm, never a false pass.
 
+## JavaScript (Task 100 push 5)
+
+`javascript/` holds JavaScript's own rules; the re-scan picks the folder by the plan's language
+(`rescan.rules_for`), and the top-level folder (Python's) never copies the language folders, so
+Python's rules hash is unchanged.
+
+- `javascript/cwe89.yml`: the same taint shape for JavaScript. The source is a function or arrow
+  parameter, or an Express-style request's `query`, `body`, `params`, `headers` or `cookies`; SQL is
+  text built from it with `+` or a template literal, inline or through variables, reaching the
+  first argument of `query`, `execute`, `run`, `get`, `all`, `each`, `exec`, `prepare` or `raw`.
+  `Number()`, `parseInt()` and `parseFloat()` clear it. Cases: `testapps/rule_cases/cwe89_cases.js`.
+- `javascript/audit/inventory.yml` is not a re-scan rule: it is what Gate 3's code audit reads in
+  the changed files (functions and their ranges, string-built SQL at query calls, stubbed bodies,
+  exports), because autosp adds no JavaScript parser. Tested in tests/test_javascript_audit.py.
+
+Known limits for JavaScript, besides the ones above: taint is not followed through object
+properties set elsewhere or across modules; a stub is recognised only by its first statement, not
+by every return being a constant (Python's audit checks both).
+
 There is no CWE-639 (IDOR) rule on purpose: a missing ownership check is not a syntactic pattern,
 and a rule that pretended to find it would be noise. IDOR fixes therefore record the re-scan as
 "n/a: the finding's rule is not in autosp's pinned set", and the report and PR body say so.

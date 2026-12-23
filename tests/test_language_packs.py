@@ -91,7 +91,7 @@ class FakeChecks:
         return None
 
     def audit_diff(
-        self, original: Path, patch: BluePatch, category: str
+        self, original: Path, patch: BluePatch, category: str, scan: object = None
     ) -> list[tuple[VerificationOutcome, str]]:
         stubbed = any("STUB" in (c or "") for c in patch.patched_files.values())
         return [(VO.REGRESSION, "fake audit problem")] if stubbed else []
