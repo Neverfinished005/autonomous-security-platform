@@ -38,7 +38,10 @@ with a DataSource or JdbcTemplate; no network and no files outside the test.
 - Set through JAVA_TOOL_OPTIONS by `install_tracer`; nothing is written to the workspace.
 - For classes whose source file and package match the target, insert a call at the first instruction
   of the finding's line. It records the moment the line starts, so a line that throws counts and a
-  return before it does not.
+  return before it does not. Emit the call after the label's stack map frame, never at the
+  line-number event (trap 10: VerifyError in S3). An operand line of a multi-line `+` concatenation
+  has no entry, so it gives "unknown" (trap 13). Filter classes cheaply before reading supertypes:
+  S5's run took 19.7 s with the agent and 7.2 s without.
 - At exit, one line: `AUTOSPTRACE<nonce> executed=0|1`. If the line has no entry in the line table
   (a continuation line, a comment), print `executed=unknown`: never E2.
 - The JVM echoes JAVA_TOOL_OPTIONS on stderr, nonce included, so `executed()` matches the whole

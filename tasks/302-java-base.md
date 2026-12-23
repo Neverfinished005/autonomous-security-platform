@@ -23,7 +23,10 @@ tests/test_node_base.py.
    Annotation processors (Lombok) run only if their jar is in the lock.
 2. autosp's own files (`autosp_red/`, `autosp_verify/`): each file compiled alone into its own folder,
    run in a fresh class loader that holds app classes, dependencies and that one file. Parent: the
-   platform loader. (Traps 1-4.)
+   platform loader. (Traps 1-4.) Compile them with the in-process compiler (`javax.tools`, one task
+   per file, one JVM), not one `javac` process each: S5 measured 3.8-5.5 s per process (trap 11).
+   The launcher must match the repo's JUnit platform version (1.x for Jupiter 5, 6.x for JUnit 6);
+   S1 tested each with its own launcher only.
 3. Fixed JVM flags: `-Djava.io.tmpdir=/workspace/.autosp-tmp` (trap 5), a heap cap that fits
    TEST_MEMORY, SerialGC. Take the numbers from S5.
 

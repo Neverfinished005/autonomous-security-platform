@@ -46,6 +46,13 @@ Resume from: AGENTS.md, then this file.
   database (scripts/update-osv-db.sh). testapps/npm_upgrade_app, the whole pipeline (lodash 4.18.0
   -> 4.18.1 verified with a PR; 4.17.20 -> 4.18.0 brings CVE-2026-2950, so a human). Task 101
   follow-ups: a throwing XSS fix never passes (test); Python's double decode in gaps L19.
+- 2026-12-23, Task 301 (Java spike, Yug): S1-S6 all pass on JDK 17, 21 and 25, with throwaway
+  code outside the repo. javac + the JUnit Platform Launcher match `mvn test` (Jupiter 5 and 6, JUnit
+  4 via Vintage); the ASM agent sees a throwing line and gives "unknown" without a line-table
+  entry; SQL captured once per statement on pgjdbc, Connector/J and H2, directly, via HikariCP and
+  JdbcTemplate; 40 variants in one JVM in about 45 s; dependency list from a Spring Boot pom equal
+  to Maven's without running Maven. Four new traps (tasks/300, 10-13). Next: the founder answers
+  tasks/300's five questions; nothing in 302-306 is built before that.
 - 2026-12-23, Task 101 (D-106, D-107), one push: command injection and XSS for JavaScript, both
   opt-in (default stays SQL injection). Gate 2 rules `cmdi-argv-node-v1` (records every
   child_process start, runs none; D-055's pass rules) and `xss-structure-node-v1` (returned HTML

@@ -27,6 +27,10 @@ Scopes: compile, runtime, test, provided, processor.
   without running Maven plugins or extensions.
 - docker_runner allows internet in `run_fetch` and `run_relock` only. Reuse `run_relock` (D-052) with a
   workspace holding just the pom.xml, and say so in D-302: the founder approves this wider use.
+- S6's program (Maven's model builder and resolver as libraries, plugins not processed) matched
+  `mvn dependency:list` only once the session had the system properties and the project as root
+  artifact; without the first, a jar went missing silently (trap 12). Test against a recorded list.
+  Add `junit-platform-launcher` at the repo's platform version even if the pom doesn't name it.
 - Downloads each jar, checks it against the checksum Maven Central publishes, computes sha256, writes
   the lock, prints what it wrote. A person reviews and keeps it.
 - Central requires publishers to supply md5 and sha1 only; sha256 is optional. So this first download

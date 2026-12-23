@@ -26,4 +26,5 @@ specific to Java.
 1. Commit, then `bash scripts/verify.sh`. Paste its real output.
 2. Add "As built" to the task file: names, differences from the brief, what isn't covered.
 3. Update PROGRESS.md: what was done, what is next.
-4. Push only when Yug asks, only with `bash scripts/push.sh`, unpiped, and read its CI line.
+4. Push the finished `java-...` branch only with `bash scripts/push.sh -u origin <branch>`, unpiped,
+   and read its CI line. Without arguments the script pushes main: never do that, and never merge.

@@ -28,7 +28,9 @@ trigate.py should need no change. If you think it does, stop and ask.
 | `PreparedStatement.set*` | bound values, to know the marker arrived |
 | `SQLException` from those or from the prepared `execute*` | error, unless it is a connection problem |
 
-- Outermost call per thread only, so pools and driver internals don't count twice.
+- Outermost call per thread only, so pools and driver internals don't count twice. S4 did it by a
+  stack check against the set of instrumented methods (no try/finally, so no frame recomputation);
+  without it, 4 statements gave 11-13 records.
 - Escaping helpers that mean INTERPOLATED: pgjdbc `escapeLiteral` / `escapeIdentifier`, `Utils.escapeLiteral`,
   Connector/J client-side escaping helpers, OWASP ESAPI `encodeForSQL`. Check the names in the
   installed jars.
@@ -49,7 +51,8 @@ forms it lacks (check cwe89_node.txt first).
 ## Services (shared: founder, Rudra)
 Java gets `jdbc:postgresql://db:5432/postgres?user=...&password=...` or the MySQL form, in a variable
 the operator names (`postgres_url_env`, `mysql_url_env`). Python and Node URLs stay byte-identical. MySQL
-8.4's login method may need an extra Connector/J URL option without TLS: check its docs. The network
+8.4's login method may need an extra Connector/J URL option without TLS: in S4,
+`allowPublicKeyRetrieval=true&useSSL=false` worked with Connector/J 26.10.0; check its docs. The network
 isolation tests must also pass with a Java test container.
 
 ## Fixes the rule must judge correctly (tests/test_java_sqli.py)

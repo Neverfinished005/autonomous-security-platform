@@ -60,7 +60,14 @@ Android; tests needing Docker (Testcontainers); dependency upgrades; the regress
 | 8 | Services hand over `postgresql://user:pw@db/...` | JDBC needs `jdbc:postgresql://...`. A Java plan needs its own URL form | 305 |
 | 9 | The JVM echoes JAVA_TOOL_OPTIONS on stderr at start | The nonce appears in the output. Match the full result line, never the nonce alone | 304 |
 
-Facts 1, 2, 3 and 9 were reproduced on JDK 21; the rest were read in the source.
+| 10 | ASM reports a line number before that label's stack map frame (Task 301 S3) | A probe emitted at the line-number event gives VerifyError. Emit it before the line's first instruction | 304 |
+| 11 | A separate `javac` takes 3.8-5.5 s per file in the sandbox (S5) | 40 variants would take 150-220 s. Compile them with the in-process compiler | 302 |
+| 12 | The Maven resolver without the session's system properties drops a jar with no error (S6) | A lock silently missing a jar. Set them, and test against a recorded `mvn dependency:list` | 303 |
+| 13 | javac gives the operand lines of a multi-line `+` concatenation no line-table entry (S3) | A finding on such a line gives E2 "unknown", never a pass | 304 |
+
+Facts 1, 2, 3 and 9 were reproduced on JDK 21; the rest were read in the source. Facts 10-13 come
+from Task 301 (2026-12-23, on 17, 21 and 25). All six spike experiments passed; none breaks the
+plan. Results and the changes they make: tasks/301 "Findings".
 
 ## Order
 | Task | What | Lands on main |
