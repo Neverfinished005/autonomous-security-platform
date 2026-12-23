@@ -129,6 +129,14 @@ think it's worth doing. Section 3 ranks them.
   from GitHub, or a compile), and autosp never runs install scripts. Repos whose lock holds it are
   refused at the dependency step, by name. Its SQL capture is tested on a stand-in module only.
   better-sqlite3 13 and later ships its binaries in the npm tarball and is supported.
+- **Update 2026-12-23 (Task 101, D-106, D-107):** command injection and XSS for JavaScript, both
+  opt-in. Known gap, by decision: **XSS in browser-only code is out of scope.** Gate 2 judges the
+  HTML the server side produces (what the repo's functions return, node:http response bodies).
+  React or other code that renders in the browser, and DOM writes such as `innerHTML`, are never
+  run in a browser by autosp, so a fix there can't be verified; such findings go to a human.
+  Also not covered: HTML a function returns inside an object rather than as a string (no HTML
+  output is seen, so it goes to a human), and taint from one function or module into another in
+  Gate 3's re-scan (Semgrep CE follows a value within one function).
 
 ### L6. Python version pinned to 3.11.9
 - **Where:** testing.py:27 and the same image elsewhere.

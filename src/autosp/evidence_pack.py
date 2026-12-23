@@ -49,8 +49,8 @@ SQL_INTERPOLATED = "red-assertions (driver put values into the SQL text)"  # Tas
 LANGUAGE_NOTE = (
     "Python repositories (3.10-3.14, unittest or pytest, standard-library dependencies) and "
     "JavaScript repositories (Node 22, 24 or 26; node --test, Jest, Vitest or Mocha; npm "
-    "dependencies from package-lock.json; SQL injection only; no regression-test PR yet); other "
-    "languages are not supported yet."
+    "dependencies from package-lock.json; SQL injection, and command injection and server-side "
+    "XSS when enabled; no regression-test PR yet); other languages are not supported yet."
 )
 
 # Fixed escalation categories, in display order.
