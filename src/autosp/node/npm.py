@@ -268,7 +268,9 @@ def unpack(lock: Lock, cache: WheelCache, dest: Path, runner: Runner) -> list[di
     )
     shutil.rmtree(tarballs, ignore_errors=True)
     if result.timed_out or result.exit_code != 0:
-        raise DepsError(f"unpacking the npm packages failed: {(result.stderr or '')[-400:]}")
+        how = "timed out" if result.timed_out else f"exit {result.exit_code}"  # 137: out of memory
+        tail = (result.stderr or "")[-400:]
+        raise DepsError(f"unpacking the npm packages failed ({how}): {tail}")
     try:
         report = json.loads((result.stdout or "").strip().splitlines()[-1])
     except (ValueError, IndexError) as exc:
