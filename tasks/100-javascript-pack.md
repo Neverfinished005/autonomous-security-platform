@@ -128,7 +128,8 @@ Tested in tests/test_node_sqli.py and tests/test_sandbox_service.py (Docker, rea
   `Client.query`, mysql2 `query`/`execute`, better-sqlite3 `prepare`/`exec`, sqlite3 `Database`
   methods. A driver the repo doesn't install is skipped.
 - **Payloads:** `cwe89.txt` plus `cwe89_node.txt` (backslash and MySQL comment forms), read by
-  `load_corpus(cwe, language)`; Python reads only `cwe89.txt`, so its corpus version is unchanged.
+  `load_corpus(cwe, checks.corpus_extra)` (`"_node"` for JavaScript, `""` for Python), so Python
+  reads only `cwe89.txt` and its corpus version is unchanged.
 - **Known-bad fixes rejected:** better-sqlite3 (denylist, concatenation, quote doubling, a
   removed query is never a pass), pg (concatenation, quote doubling), mysql2 (concatenation);
   parameterized fixes pass. Client-side escaping (pg `escapeLiteral`, mysql2 `query()` with
@@ -142,7 +143,7 @@ Tested in tests/test_node_sqli.py and tests/test_sandbox_service.py (Docker, rea
   `--internal` network, alias `db`). URL in `MYSQL_URL` (setting `mysql_url_env`); one service
   per repo. The four Postgres isolation tests now run for both.
 - **Shared code (Rudra's TypeScript pack affected; Yug's Java pack not):** `LanguageChecks`
-  gains `sql_rule`; `load_corpus` takes the language; trigate reads the rule from the checks;
+  gains `sql_rule` and `corpus_extra` (TypeScript sets its own); trigate reads the rule from the checks;
   `SERVICES` and `TestPlan.mysql_url_env`. Python's behaviour is unchanged.
 - **Differences from the brief:** none in design. Gate 3 for JavaScript still sends every
   JavaScript fix to a human until push 5 (marked `shortcut:` in javascript_checks.py).

@@ -75,6 +75,8 @@ class FakePack:
 class FakeChecks:
     def __init__(self, has_sql_rule: bool = False) -> None:
         self.has_sql_rule = has_sql_rule
+        self.sql_rule = "fake-sql-rule"
+        self.corpus_extra = ""
 
     def mutate_test(self, source: str, payload: str, category: str) -> str | None:
         return re.sub(r"^PAYLOAD=.*$", lambda _: f"PAYLOAD={payload}", source, flags=re.M)

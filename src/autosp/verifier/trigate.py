@@ -97,16 +97,16 @@ class VerificationResult:
     gate2_rule: str | None = None  # "red-assertions" or a code-owned rule version (D-041)
 
 
-def load_corpus(cwe: str, language: str = "python") -> tuple[list[str], str]:
-    """The CWE's payload list; JavaScript also reads <cwe>_node.txt after it (Task 100, D-104)."""
+def load_corpus(cwe: str, extra: str = "") -> tuple[list[str], str]:
+    """The CWE's payload list, then <cwe><extra>.txt if a language names one (Task 100, D-104)."""
     name = cwe.lower().replace("-", "")
     path = CORPUS_DIR / f"{name}.txt"
     if not path.is_file():
         return [], "none"
     files = [path]
-    extra = CORPUS_DIR / f"{name}_node.txt"
-    if language != "python" and extra.is_file():
-        files.append(extra)
+    more = CORPUS_DIR / f"{name}{extra}.txt"
+    if extra and more.is_file():
+        files.append(more)
     payloads, versions = [], []
     for f in files:
         raw = f.read_bytes()
@@ -238,7 +238,7 @@ def verify(
             gates.append(GateResult("gate1", "fail", VO.NOT_FIXED, detail))
 
     # Gate 2
-    corpus, corpus_version = load_corpus(finding.category, plan.language)
+    corpus, corpus_version = load_corpus(finding.category, checks.corpus_extra)
     variants: dict[str, str] = {}
     expected = 0  # how many variant tests must run
     gate2_rule = "red-assertions"

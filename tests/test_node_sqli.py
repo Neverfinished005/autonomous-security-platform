@@ -50,7 +50,7 @@ def test_the_rule_ids() -> None:
 
 def test_javascript_reads_the_node_payloads_too_and_python_does_not() -> None:
     py, py_version = load_corpus("CWE-89")
-    js, js_version = load_corpus("CWE-89", JS)
+    js, js_version = load_corpus("CWE-89", checks_for(JS).corpus_extra)
     assert py_version.startswith("cwe89.txt:sha256:") and "+" not in py_version
     assert js[: len(py)] == py and len(js) > len(py)
     assert js_version.startswith(py_version + "+cwe89_node.txt:sha256:")

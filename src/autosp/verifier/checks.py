@@ -14,6 +14,7 @@ from autosp.models import VerificationOutcome
 
 class LanguageChecks(Protocol):
     sql_rule: str  # Gate 2's query-shape rule id for this language (Task 100)
+    corpus_extra: str  # payloads/<cwe><corpus_extra>.txt is read after <cwe>.txt; "" for none
 
     def mutate_test(self, source: str, payload: str, category: str) -> str | None:
         """RED's test with its attack input replaced; None if it has none to replace."""

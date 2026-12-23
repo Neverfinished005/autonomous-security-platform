@@ -22,6 +22,7 @@ RED_FILE = f"{CONTAINER_ROOT}/autosp_verify/red.test.cjs"
 
 class JavaScriptChecks:
     sql_rule = SQL_RULE
+    corpus_extra = "_node"  # cwe89_node.txt: backslash and MySQL comment forms
 
     def mutate_test(self, source: str, payload: str, category: str) -> str | None:
         """RED's one `const PAYLOAD = "...";` line with the payload as a JSON string."""
