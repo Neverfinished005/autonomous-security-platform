@@ -3,8 +3,8 @@
 The known-bad-fix table of Tasks 033 and 060, re-run on better-sqlite3, pg (Postgres service) and
 mysql2 (MySQL service), in the real sandbox with testapps/node_sqli_app's hash-checked packages
 from the npm registry. sqlite3 is refused (it needs its install script); its capture is checked
-on a stand-in module only. Gate 3 for JavaScript lands in push 5: until then a fix that passes
-Gate 2 still goes to a human, never VERIFIED_FIXED."""
+on a stand-in module only. Since push 5, Gate 3 for JavaScript is real, so a good fix is
+VERIFIED_FIXED."""
 
 from __future__ import annotations
 
@@ -238,7 +238,7 @@ def test_known_bad_fix_table_on_node_drivers(
     if fix in GOOD:
         assert gates["gate2"][0] == "pass" and f"rule={SQL_RULE}" in gates["gate2"][1], gates
         assert result.gate2_rule == SQL_RULE
-        assert result.outcome is VO.NEEDS_HUMAN_REVIEW, gates  # Gate 3 for JavaScript: push 5
+        assert result.outcome is VO.VERIFIED_FIXED and gates["gate3"][0] == "pass", gates
     elif fix == "removed":  # findUser is gone: RED's test errors, Gate 1 already fails
         assert result.outcome is VO.NOT_FIXED and gates["gate1"][0] == "fail", gates
     else:
