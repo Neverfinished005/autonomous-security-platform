@@ -51,6 +51,13 @@ for attempt in $(seq 1 "$attempts"); do
       exit 0 ;;
     completed*)
       echo "push: CI RED for $short ($state) - fix before anything else: gh run view $run_id --log-failed" >&2
+      # The reason, from the failed step's log: failing tests, errors and the step's last lines.
+      reason="$("$gh_bin" run view "$run_id" --log-failed 2>/dev/null | cut -f3- \
+        | sed -E 's/^[0-9T:.-]+Z //' | grep -E '^(FAILED|ERROR|E  )|error:|Error:|verify:' \
+        | head -n 40 || true)"
+      if [ -n "$reason" ]; then
+        printf 'push: why CI failed:\n%s\n' "$reason" >&2
+      fi
       exit 1 ;;
     "")
       echo "push: CI result for $short could not be read from GitHub (attempt $attempt); retrying" >&2 ;;

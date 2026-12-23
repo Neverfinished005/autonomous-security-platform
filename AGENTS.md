@@ -10,6 +10,8 @@
 
 ## Commands (run from repo root; Git Bash on Windows or Ubuntu)
 - Verify everything: `bash scripts/verify.sh`  (lint + format check + typecheck + tests + build check)
+  It stops at the first failure and names it (tests run with `-x -rf --tb=short`, locally and in
+  CI); a red CI run's failing tests and errors are printed by push.sh (scripts/ci-watch.sh).
 - Tests only:        `uv run pytest -q`
 - Lint / format:     `uv run ruff check .` / `uv run ruff format .`
 - Typecheck:         `uv run mypy`

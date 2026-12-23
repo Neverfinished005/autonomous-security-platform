@@ -22,9 +22,10 @@ next() {  # pop the first line of $dir/$1 (the last line repeats once the script
 }
 case "$1 $2" in
   "run list") echo 4711 ;;
-  "run watch") [ "$(next watch)" = "ok" ] || { echo "HTTP 504" >&2; exit 1; } ;;
-  "run view") line="$(next view)"; [ "$line" = "ERR" ] && { echo "HTTP 504" >&2; exit 1; }
+  "run view") if [ "${4:-}" = "--log-failed" ]; then cat "$dir/log" 2>/dev/null; exit 0; fi
+              line="$(next view)"; [ "$line" = "ERR" ] && { echo "HTTP 504" >&2; exit 1; }
               echo "$line" ;;
+  "run watch") [ "$(next watch)" = "ok" ] || { echo "HTTP 504" >&2; exit 1; } ;;
   *) exit 2 ;;
 esac
 """
@@ -58,6 +59,25 @@ def test_api_timeout_while_watching_resumes_then_reports_green(tmp_path: Path) -
 def test_failed_run_is_red(tmp_path: Path) -> None:
     code, err = watch(tmp_path, ["ok"], ["completed failure"])
     assert code == 1 and "CI RED" in err and "GREEN" not in err
+
+
+def test_red_run_prints_why_from_the_failed_log(tmp_path: Path) -> None:
+    stamp = "verify\tRun bash scripts/verify.sh\t2026-12-23T07:01:41.1404780Z "
+    (tmp_path / "log").write_text(
+        stamp
+        + "....F....\n"
+        + stamp
+        + "E       AssertionError: gate2 was inconclusive\n"
+        + stamp
+        + "FAILED tests/test_x.py::test_y - AssertionError: gate2 was inconclusive\n"
+        + stamp
+        + "1 failed, 9 passed in 3.2s\n",
+        newline="\n",
+    )
+    code, err = watch(tmp_path, ["ok"], ["completed failure"])
+    assert code == 1 and "why CI failed:" in err
+    assert "FAILED tests/test_x.py::test_y - AssertionError" in err
+    assert "E       AssertionError: gate2 was inconclusive" in err and "....F" not in err
 
 
 def test_watch_success_is_never_trusted_alone(tmp_path: Path) -> None:
