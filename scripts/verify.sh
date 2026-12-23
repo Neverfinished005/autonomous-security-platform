@@ -33,7 +33,12 @@ if ! docker info >/dev/null 2>&1; then
 fi
 # Parallel locally, where the suite is slowest. Serial in CI, so a bug that only shows in one test
 # order is still caught, and with AUTOSP_TEST_DATABASE_URL, which all workers would share.
-workers=8
+# AUTOSP_VERIFY_WORKERS lowers the local count on a slow machine (Windows Docker reads Windows
+# folders slowly: at 8 workers the npm unpack in tests/test_node_npm.py passes its 600 s limit).
+workers=${AUTOSP_VERIFY_WORKERS:-8}
+case "$workers" in
+  '' | *[!0-9]*) echo "verify: AUTOSP_VERIFY_WORKERS must be a whole number, got '$workers'" >&2; exit 1 ;;
+esac
 if [ "${CI:-}" = "true" ] || [ -n "${AUTOSP_TEST_DATABASE_URL:-}" ]; then
   workers=0
 fi
