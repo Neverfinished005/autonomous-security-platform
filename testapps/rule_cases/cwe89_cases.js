@@ -103,3 +103,8 @@ async function asyncFn(db, name) {
 const single = (name) =>
   // ruleid: autosp.cwe89.js-sql-built-from-strings
   globalThis.db.query("SELECT * FROM users WHERE name = '" + name + "'");
+function shellNotDatabase(child_process, dir) {
+  // ok: autosp.cwe89.js-sql-built-from-strings
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return child_process.exec("ls " + dir);
+}

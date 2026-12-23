@@ -25,10 +25,13 @@ RULE_IDS = {
         "autosp.cwe79.html-built-from-unescaped-input",
         "autosp.cwe78.command-built-from-input",
     },
-    "javascript": {"autosp.cwe89.js-sql-built-from-strings"},
+    "javascript": {
+        "autosp.cwe89.js-sql-built-from-strings",
+        "autosp.cwe78.js-command-built-from-input",
+    },
 }
 SUFFIX = {"python": "*.py", "javascript": "*.js"}
-CWES = {"python": {"CWE-78", "CWE-79", "CWE-89"}, "javascript": {"CWE-89"}}
+CWES = {"python": {"CWE-78", "CWE-79", "CWE-89"}, "javascript": {"CWE-78", "CWE-89"}}
 
 
 def annotations(language: str) -> tuple[set[tuple[str, str, int]], set[tuple[str, str, int]]]:
@@ -36,12 +39,17 @@ def annotations(language: str) -> tuple[set[tuple[str, str, int]], set[tuple[str
     required: set[tuple[str, str, int]] = set()
     quiet: set[tuple[str, str, int]] = set()
     for path in sorted(CASES.glob(SUFFIX[language])):
+        pending: list[tuple[str, str]] = []  # stacked annotations all name the next code line
         for number, text in enumerate(path.read_text("utf-8").splitlines(), start=1):
             match = ANNOTATION.match(text)
             if match:
                 kind, rule = match.groups()
                 assert rule in RULE_IDS[language], f"{path.name}:{number}: unknown rule {rule}"
-                (required if kind == "ruleid" else quiet).add((rule, path.name, number + 1))
+                pending.append((kind, rule))
+                continue
+            for kind, rule in pending:
+                (required if kind == "ruleid" else quiet).add((rule, path.name, number))
+            pending = []
     return required, quiet
 
 
@@ -55,7 +63,7 @@ def test_every_rule_has_cases_both_ways(language: str) -> None:
 
 def test_rule_files_are_taint_mode() -> None:
     paths = sorted(RULES_DIR.glob("*.yml")) + sorted(rules_for("javascript").glob("*.yml"))
-    assert len(paths) == 4
+    assert len(paths) == 5
     for path in paths:
         assert "mode: taint" in path.read_text("utf-8"), path.name
 

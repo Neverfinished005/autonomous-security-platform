@@ -5,8 +5,108 @@
 #   stub: a function whose first statement returns a constant or nothing, or throws, or that is
 #   empty (Python's audit: a constant first statement)
 #   export: a name the module exports (CommonJS or ES module)
+#   return / return-none: every return statement and what it returns, for the stronger stub check
+#   (Task 101: every return a constant, as Python's audit; nested functions' returns included)
+#   shell-built: a parameter reaching shell text or the program run, unquoted (Python's audit
+#   _shell_from_input; the sinks are cwe78.yml's)
+#   html-built: a parameter placed straight into a template literal or joined to a string literal
+#   by `+` (Python's audit _unescaped_html)
 # Not part of the re-scan: copy_rules() never copies this folder with rules/javascript.
 rules:
+  - id: autosp.audit.return
+    message: $X
+    severity: INFO
+    languages: [javascript]
+    pattern: return $X;
+  - id: autosp.audit.return-none
+    message: none
+    severity: INFO
+    languages: [javascript]
+    pattern: return;
+  - id: autosp.audit.html-built
+    message: html
+    severity: INFO
+    languages: [javascript]
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              function $FUNC(..., $P, ...) { ... }
+          - pattern-inside: |
+              async function $FUNC(..., $P, ...) { ... }
+          - pattern-inside: |
+              (..., $P, ...) => $BODY
+          - pattern-inside: |
+              (..., $P, ...) => { ... }
+          - pattern-inside: |
+              async (..., $P, ...) => $BODY
+          - pattern-inside: |
+              async (..., $P, ...) => { ... }
+      - pattern-either:
+          - pattern: '`...${$P}...`'
+          - pattern: '"..." + $P'
+          - pattern: '$P + "..."'
+  - id: autosp.audit.shell-built
+    message: shell
+    severity: INFO
+    languages: [javascript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  async function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  (..., $ARG, ...) => { ... }
+              - pattern-inside: |
+                  async (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  async (..., $ARG, ...) => { ... }
+          - focus-metavariable: $ARG
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $Q(...)
+                  - pattern: $O.$Q(...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: ^(quote|shellQuote|shellEscape|escapeShellArg)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+              - pattern: $CP.execSync($CMD, ...)
+              - patterns:
+                  - pattern: $CP.exec($CMD, ...)
+                  - metavariable-regex:
+                      metavariable: $CP
+                      regex: (?i)(child_?process|^cp$|^proc$)
+              - pattern: '$F($P, $CMD, {..., shell: true, ...})'
+              - pattern: '$CP.$F($P, $CMD, {..., shell: true, ...})'
+              - patterns:
+                  - pattern-either:
+                      - pattern: $F($SH, ["-c", $CMD, ...], ...)
+                      - pattern: $CP.$F($SH, ["-c", $CMD, ...], ...)
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: ^(execFile|execFileSync|spawn|spawnSync)$
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern-either:
+              - pattern: $F($CMD, ...)
+              - pattern: $CP.$F($CMD, ...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(execFile|execFileSync|spawn|spawnSync|fork)$
+          - focus-metavariable: $CMD
   - id: autosp.audit.function
     message: $F
     severity: INFO
