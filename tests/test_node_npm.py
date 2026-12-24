@@ -495,6 +495,27 @@ def test_runners_from_the_lock_pass_on_the_node_image(
     assert (run.ran, run.failures, run.errors) == (2, 0, 0) and run.all_passed, run.output
 
 
+def test_no_runner_picks_up_a_retained_test(runners_app: Any, tmp_path: Path) -> None:
+    """Task 103 (D-109): jest, vitest, mocha and a bare `node --test`, run as a customer runs them
+    (no paths), never load autosp-tests/<finding>.cjs. jest 30 and vitest 5 do load a
+    `.test.cjs` there, and fail the suite on it."""
+    from autosp.node import retain
+    from autosp.sandbox import run as sandbox_run
+
+    ready, _, _ = runners_app
+    repo = tmp_path / "repo"
+    shutil.copytree(RUNNERS_APP, repo, ignore=shutil.ignore_patterns("node_modules"))
+    retained = repo / retain.regression_path("f-1")
+    retained.parent.mkdir()
+    retained.write_text('require("node:test")("autosp", () => { throw new Error("x"); });\n')
+    for runner in ("jest", "vitest", "mocha", "node"):
+        plan = replace(ready, runner=runner, args=())
+        result = sandbox_run(plan.sandbox_spec(repo, plan.command(), 300.0))
+        out = result.stdout + result.stderr
+        assert "AUTOSP-SUMMARY" in out or runner == "mocha", (runner, out[-2000:])
+        assert retain.TEST_DIR not in out, (runner, out[-2000:])
+
+
 def test_the_record_and_the_cache(runners_app: Any) -> None:
     ready, record, cache = runners_app
     assert record["install_scripts_skipped"] == [WATCHER]
