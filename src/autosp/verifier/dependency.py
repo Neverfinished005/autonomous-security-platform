@@ -24,9 +24,16 @@ from typing import Any
 from autosp.agents.blue import BluePatch
 from autosp.ingest.sca import ScaFinding
 from autosp.models import Finding, VerificationOutcome
+from autosp.node.relock import npm_copies
 from autosp.policy import is_protected
 from autosp.relock import is_lock, locked_version
-from autosp.remediate_deps import UpgradeRefused, is_affected, major_jump, version_key
+from autosp.remediate_deps import (
+    UpgradeRefused,
+    is_affected,
+    major_jump,
+    semver_key,
+    version_key,
+)
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, transition
@@ -41,8 +48,14 @@ PROFILE = "dependency-upgrade"
 NOT_APPLICABLE = "Mutation check (Gate 2) does not apply to dependency upgrades (D-012a)."
 
 
-def exercising_tests(repo: Path, import_names: tuple[str, ...]) -> list[str]:
-    """Test files (protected test paths) that import any of `import_names`."""
+_JS_TEST = {".js", ".cjs", ".mjs"}
+
+
+def exercising_tests(repo: Path, import_names: tuple[str, ...], npm: bool = False) -> list[str]:
+    """Test files (protected test paths) that import any of `import_names` (npm: JavaScript
+    tests that require or import the package, Task 102)."""
+    if npm:
+        return _js_tests(repo, import_names)
     hits: list[str] = []
     for path in sorted(repo.rglob("*.py")):
         rel = path.relative_to(repo).as_posix()
@@ -64,6 +77,28 @@ def exercising_tests(repo: Path, import_names: tuple[str, ...]) -> list[str]:
                 hits.append(rel)
                 break
     return hits
+
+
+def _js_tests(repo: Path, names: tuple[str, ...]) -> list[str]:
+    alt = "|".join(re.escape(n) for n in names)
+    used = re.compile(
+        rf"""(?:require\s*\(|import\s*\(|\bfrom\s|\bimport\s)\s*['"](?:{alt})(?:/[^'"]*)?['"]"""
+    )
+    hits = []
+    for path in sorted(p for p in repo.rglob("*") if p.suffix in _JS_TEST and p.is_file()):
+        rel = path.relative_to(repo)
+        if any(part in EXCLUDED for part in rel.parts) or not is_protected(rel.as_posix()):
+            continue
+        if used.search(path.read_text("utf-8", errors="replace")):
+            hits.append(rel.as_posix())
+    return hits
+
+
+def _top(copies: dict[str, str], package: str) -> str | None:
+    """The version shown for an npm package: its top-level copy, else its highest."""
+    if not copies:
+        return None
+    return copies.get(f"node_modules/{package}") or max(copies.values(), key=semver_key)
 
 
 def _pinned_version(text: str, package: str) -> str | None:
@@ -98,21 +133,40 @@ def verify_dependency_upgrade(
     gates: list[GateResult] = []
 
     new_text = patch.patched_files.get(sca.manifest)
+    npm = sca.ecosystem == "npm"
     read = locked_version if is_lock(sca.manifest) else _pinned_version
-    pinned = read(new_text, sca.package) if new_text is not None else None
+    pinned = read(new_text, sca.package) if new_text is not None and not npm else None
     still_affected: list[str] = []
+    left: list[str] = []  # D-108: every copy of an npm package still affected, by path
     try:
-        ok_gone = pinned is not None and version_key(pinned) != version_key(sca.current_version)
-        if sca.advisories:  # Task 030: the pin must clear every advisory reported for the package
-            still_affected = [a.label for a in sca.advisories if pinned and is_affected(pinned, a)]
-            ok_fixed = pinned is not None and not still_affected
+        if npm:
+            copies = npm_copies(new_text or "", sca.package)
+            pinned = _top(copies, sca.package)
+            hit = {
+                p: [a.label for a in sca.advisories if is_affected(v, a, "npm")]
+                for p, v in copies.items()
+            }
+            if not sca.advisories:
+                hit = {p: ["the finding"] for p, v in copies.items() if v == sca.current_version}
+            left = [f"{p} ({copies[p]})" for p, labels in sorted(hit.items()) if labels]
+            still_affected = sorted({label for labels in hit.values() for label in labels})
+            ok_gone = bool(copies) and sca.current_version not in copies.values()
+            ok_fixed = bool(copies) and not left
         else:
-            ok_fixed = pinned is not None and any(
-                version_key(pinned) == version_key(f) for f in sca.fixed_versions
-            )
+            ok_gone = pinned is not None and version_key(pinned) != version_key(sca.current_version)
+            if sca.advisories:  # Task 030: the pin must clear every advisory for the package
+                still_affected = [
+                    a.label for a in sca.advisories if pinned and is_affected(pinned, a)
+                ]
+                ok_fixed = pinned is not None and not still_affected
+            else:
+                ok_fixed = pinned is not None and any(
+                    version_key(pinned) == version_key(f) for f in sca.fixed_versions
+                )
     except UpgradeRefused:
         ok_fixed = ok_gone = False
-    jump = major_jump(sca.current_version, pinned) if pinned and ok_gone else 0
+    eco = sca.ecosystem
+    jump = major_jump(sca.current_version, pinned, eco) if pinned and ok_gone else 0
     upgrade = {
         "package": sca.package,
         "from": sca.current_version,
@@ -125,6 +179,8 @@ def verify_dependency_upgrade(
     g1_detail = [f"{sca.package}: {sca.current_version} -> {pinned or 'not pinned'}"]
     if still_affected:
         g1_detail.append("pinned version is still affected by: " + ", ".join(still_affected))
+    if left:
+        g1_detail.append("copies still affected (NOT_FIXED, D-108): " + ", ".join(left))
     scan = osv_rescan(
         sca,
         original,
@@ -147,13 +203,17 @@ def verify_dependency_upgrade(
 
     gates.append(GateResult("gate2", "n/a", VO.VERIFIED_FIXED, [NOT_APPLICABLE]))
 
-    exercising = exercising_tests(original, sca.import_names)
+    exercising = exercising_tests(original, sca.import_names, npm)
     g3_detail = [
         f"regression={regression.outcome.value}",
         *regression.reasons,
         "tests importing the package: " + (", ".join(exercising) or "none"),
-        f"regression installed and ran {sca.package} {pinned} (wheels fetched again from the "
-        "patched lock, D-052)"
+        f"regression installed and ran {sca.package} {pinned} ("
+        + (
+            "npm packages fetched again from the patched lock, D-108)"
+            if npm
+            else "wheels fetched again from the patched lock, D-052)"
+        )
         if installed
         else "regression ran against the installed environment (offline sandbox); the upgraded "
         "version is validated by the customer's CI on the pull request",

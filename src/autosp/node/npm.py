@@ -106,7 +106,12 @@ def read_lock(repo: Path, platform: Platform) -> Lock:
         other = [n for n in OTHER_LOCKS if (repo / n).is_file()]
         what = f"found {', '.join(other)}, but autosp" if other else "no package-lock.json; autosp"
         raise DepsError(f"{what} installs from npm's package-lock.json only", LOCK_FIX)
-    raw = (repo / found).read_bytes()
+    return check_lock(found, (repo / found).read_bytes(), platform)
+
+
+def check_lock(found: str, raw: bytes, platform: Platform | None) -> Lock:
+    """Task 100's checks on one lock's bytes. platform None: every package counts (a re-lock,
+    Task 102, checks packages for every platform)."""
     try:
         data = json.loads(raw)
     except (ValueError, UnicodeDecodeError) as exc:
@@ -144,7 +149,7 @@ def read_lock(repo: Path, platform: Platform) -> Lock:
             problems.append(f"{name}: invalid version {version!r}")
             continue
         spec = f"{name}@{version}"
-        if not platform.allows(entry):
+        if platform is not None and not platform.allows(entry):
             if entry.get("optional"):
                 skipped.append(spec)
             else:
