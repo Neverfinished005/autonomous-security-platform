@@ -145,7 +145,14 @@ def scan_manifest(
         target = ws / "src" / manifest_name
         target.parent.mkdir(parents=True)
         target.write_text(manifest_text, "utf-8")
-        shutil.copytree(cfg.db_dir, ws / "db")  # a copy per scan: 35 MB, ~0.1 s (measured)
+        # A copy per scan, of the lock's ecosystem only (D-108: npm's is 226 MB, PyPI's 39 MB).
+        eco = "npm" if manifest_name in ("package-lock.json", "npm-shrinkwrap.json") else "PyPI"
+        part = Path("osv-scalibr") / eco
+        if (cfg.db_dir / part).is_dir():
+            shutil.copytree(cfg.db_dir / part, ws / "db" / part)
+            shutil.copy2(cfg.db_dir / DB_META, ws / "db" / DB_META)
+        else:
+            shutil.copytree(cfg.db_dir, ws / "db")
         readable_by_sandbox(ws)
         spec = SandboxSpec(
             image=cfg.image,
