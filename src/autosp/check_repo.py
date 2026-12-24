@@ -21,6 +21,7 @@ from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import WORKSPACE_MIB, run_fetch
 from autosp.testing import measure_baseline
 from autosp.testplan import (
+    JAVA_LANGUAGES,
     NODE_LANGUAGES,
     TestPlan,
     TestSetupError,
@@ -253,7 +254,7 @@ def diagnose(
 
 
 def sources(repo: Path, settings: dict[str, Any], flags: dict[str, Any]) -> str:
-    """Where the runner and Python (or Node) version came from: flag, operator setting or repo."""
+    """Where the runner and Python (or Node, or Java) version came from: flag, setting or repo."""
 
     def origin(flag: str, key: str) -> str | None:
         if flags.get(flag):
@@ -261,6 +262,11 @@ def sources(repo: Path, settings: dict[str, Any], flags: dict[str, Any]) -> str:
         return "operator setting" if key in settings else None
 
     runner = origin("test_runner", "test_runner") or "default"
+    if (flags.get("language") or settings.get("language")) in JAVA_LANGUAGES:
+        java = origin("java", "java")
+        if java is None:
+            java = ".java-version" if (repo / ".java-version").is_file() else "pom.xml or default"
+        return f"runner from {runner}; Java from {java}"
     if (flags.get("language") or settings.get("language")) in NODE_LANGUAGES:
         node = origin("node", "node")
         if node is None:

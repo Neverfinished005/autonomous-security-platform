@@ -56,8 +56,30 @@ PROTECTED_GLOBS = (
     ".mocharc*",
     "babel.config.*",
     ".babelrc*",
+    # Task 302 (Java, tasks/300 trap 7): Maven-layout tests, build files and the JDK setting.
+    # Matching is on lower-cased paths; no "*test.java", which would also match Contest.java.
+    "src/test/*",
+    "*/src/test/*",
+    "src/it/*",
+    "*/src/it/*",
+    "src/integrationtest/*",
+    "*/src/integrationtest/*",
+    "pom.xml",
+    "*.gradle",
+    "*.gradle.kts",
+    "gradle.properties",
+    "gradle/*",
+    "mvnw*",
+    "gradlew*",
+    ".mvn/*",
+    ".java-version",
+    ".sdkmanrc",
+    "lombok.config",
 )
-SUPPRESSION_MARKERS = re.compile(r"nosemgrep|nosec|semgrep-ignore|snyk-ignore|codeql\[", re.I)
+# Task 302: NOSONAR and SpotBugs' SuppressFBWarnings; not @SuppressWarnings (ordinary Java uses it).
+SUPPRESSION_MARKERS = re.compile(
+    r"nosemgrep|nosec|semgrep-ignore|snyk-ignore|codeql\[|nosonar|suppressfbwarnings", re.I
+)
 
 
 def is_protected(rel: str) -> bool:
@@ -71,6 +93,7 @@ def is_protected(rel: str) -> bool:
 DEPENDENCY_NAMES = frozenset(
     {"uv.lock", "poetry.lock", "pipfile", "pipfile.lock"}
     | {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"}  # Task 100
+    | {"autosp-java.lock", "gradle.lockfile", "libs.versions.toml", "verification-metadata.xml"}
 )
 
 

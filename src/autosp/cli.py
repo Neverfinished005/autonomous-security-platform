@@ -62,6 +62,7 @@ from autosp.github.service import (
     run_in_thread,
     run_until_stopped,
 )
+from autosp.java.runners import RUNNERS as JAVA_RUNNERS
 from autosp.node.runners import RUNNERS as NODE_RUNNERS
 from autosp.pipeline import (
     PipelineConfig,
@@ -89,15 +90,16 @@ def _codeql_flag(p: argparse.ArgumentParser) -> None:
 
 def _test_flags(p: argparse.ArgumentParser) -> None:
     """Task 053: one-off test settings; they win over config/tenant_policies.toml."""
-    p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS | NODE_RUNNERS))
+    p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS | NODE_RUNNERS | JAVA_RUNNERS))
     p.add_argument(
         "--test-arg",
         action="append",
         help="argument for the suite's test command (repeatable; --test-arg=-k for dashes)",
     )
     p.add_argument("--python", help="Python minor version for the tests, e.g. 3.12")
-    p.add_argument("--language", help="the repo's language: python (default) or javascript")
+    p.add_argument("--language", help="the repo's language: python (default), javascript or java")
     p.add_argument("--node", help="Node major version for JavaScript tests, e.g. 24")
+    p.add_argument("--java", help="JDK major version for Java tests, e.g. 21")
     p.add_argument(
         "--dependencies",
         action="append",
@@ -136,6 +138,7 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         postgres_url_env=args.postgres_url_env,
         language=args.language,
         node=args.node,
+        java=args.java,
     )
 
 
@@ -152,6 +155,7 @@ def _check_repo(args: argparse.Namespace) -> int:
             "python": args.python,
             "language": args.language,
             "node": args.node,
+            "java": args.java,
         }
         origin = check_repo.sources(
             args.repo, load_settings(args.tenant, _policy_name(args)), flags

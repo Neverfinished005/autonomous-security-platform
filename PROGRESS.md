@@ -46,6 +46,11 @@ Resume from: AGENTS.md, then this file.
   database (scripts/update-osv-db.sh). testapps/npm_upgrade_app, the whole pipeline (lodash 4.18.0
   -> 4.18.1 verified with a PR; 4.17.20 -> 4.18.0 brings CVE-2026-2950, so a human). Task 101
   follow-ups: a throwing XSS fix never passes (test); Python's double decode in gaps L19.
+- 2026-12-24, Task 302 (Java push 1, D-300, D-301): Temurin 17, 21, 25 images with JUnit 6.1.3,
+  Vintage and ASM jars hash-pinned; autosp's launcher compiles with javac in its own JVM and runs
+  JUnit (no Maven), autosp's own files each alone in a fresh class loader; TestPlan, CLI `--java`,
+  settings; Java build and test files protected for every language; JavaPack with the tracer a
+  stub. Java is still refused before any model call. Next: Task 303 (dependency lock, check-repo).
 - 2026-12-24, Task 300 APPROVED by the founder with all five recommendations; D-300 to D-305
   recorded in docs/decisions.md. Next: Task 302 (Java images, compiler, launcher, TestPlan).
 - 2026-12-23, Task 301 (Java spike, Yug): S1-S6 all pass on JDK 17, 21 and 25, with throwaway

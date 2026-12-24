@@ -33,6 +33,7 @@
 - `tasks/`                       one file per task: goal, files, acceptance criteria
 - `scripts/verify.sh`            the one evidence command; CI runs it too
 - `src/autosp/dashboard/`        read-only dashboard API (`python -m autosp dashboard`)
+- `src/autosp/java/`, `docker/java-test/`  Java pack: images, version choice, launcher (tasks/300)
 - `dashboard/`                   the dashboard web app (`npm install && npm run build`)
 
 ## Routing table
