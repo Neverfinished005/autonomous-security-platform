@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import difflib
 import hashlib
+import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -34,6 +35,20 @@ def snapshot(root: Path) -> dict[str, str]:
             continue
         out[rel.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     return out
+
+
+def repo_paths(root: Path) -> frozenset[str]:
+    """Relative posix path of every regular file under root, excluded folders and symlinks skipped.
+    Reads no file contents: ingest uses it to make scanners' absolute paths relative (Task 307)."""
+    found: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        here = Path(dirpath)
+        dirnames[:] = [d for d in dirnames if d not in EXCLUDED and not (here / d).is_symlink()]
+        for name in filenames:
+            path = here / name
+            if not path.is_symlink() and path.is_file():
+                found.add(path.relative_to(root).as_posix())
+    return frozenset(found)
 
 
 def changed_files(before: dict[str, str], after: dict[str, str]) -> list[str]:

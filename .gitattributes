@@ -2,3 +2,5 @@
 *.sh text eol=lf
 .githooks/* text eol=lf
 docker/** text eol=lf
+# Byte-exact pip-compile output the tests compare against: keep LF on Windows checkouts too.
+testapps/pip_tools_upgrade_app/** text eol=lf
