@@ -1,7 +1,7 @@
 # Task 102: npm dependency upgrades for JavaScript
 
-Owner: founder (JavaScript pack, D-100). Status: PROPOSED 2026-12-23, waiting for the founder's
-answers (section 4). Builds on Task 100 (D-102: npm dependencies) and Python's dependency upgrades
+Owner: founder (JavaScript pack, D-100). Status: APPROVED 2026-12-24 with the founder's answers
+(section 4a, recorded as D-108); build without waiting, one push. Builds on Task 100 (D-102: npm dependencies) and Python's dependency upgrades
 (Tasks 017, 026, 030, 061; D-040, D-052). No model call (dependency upgrades never use one), no paid
 service. One push.
 
@@ -71,6 +71,25 @@ in an offline re-scan, then a PR for a human. Opt-in as today (`SCA` in `--cwes`
    task change that one script?
 4. **Several vulnerable copies of NAME in one lock:** one upgrade must clear every copy (proposed;
    a copy left behind is NOT_FIXED), or upgrade what can be and list the rest?
+
+## 4a. The founder's answers (2026-12-24, D-108)
+1. **Network for npm: yes, with conditions.** The container gets only package.json and
+   package-lock.json: no source, tokens or repo .npmrc. Only registry.npmjs.org; install scripts
+   never run. Projects with git, URL or local-path dependencies are refused, naming them. The new
+   lock is untrusted: code checks that every package comes from the npm registry with an integrity
+   hash, and that only the target and the packages it needs changed. package.json changes only if
+   the target is a direct dependency.
+2. **Indirect dependencies:** upgraded only within the ranges their parents allow. The rest go to a
+   human, naming the parent that blocks it. No overrides.
+3. **The OSV database:** this task may change `scripts/update-osv-db.sh` to download npm's
+   advisories, and no other script (never while a push is running).
+4. **Several copies of one package:** every vulnerable copy must be cleared. Any copy left behind
+   is NOT_FIXED, with its path listed.
+5. **Major version jumps:** the same policy as Python's upgrades (D-040a, tenant switch).
+
+Also in this push, from Task 101: a test that a JavaScript XSS fix throwing on every input (the
+harmless one too) never passes; Python's double-decoding XSS rule (D-107) goes in the gaps doc with
+its two cases, unchanged.
 
 ## 5. Commits (one push at the end)
 1. This brief.
