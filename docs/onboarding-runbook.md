@@ -103,7 +103,11 @@ For each fix:
 - **A check run** named `autosp verification`.
 - **After you merge a fix, a second small pull request** from `autosp/regression-test/...`. It adds
   only one file, `tests/autosp/test_<finding>.py`: the reproduction test, which autosp re-ran on
-  your merged code before offering it.
+  your merged code before offering it. In a JavaScript repo the file is
+  `autosp-tests/<finding>.cjs`, a Node `node:test` file: run it with
+  `node --test "autosp-tests/*.cjs"` (Node 22 or later). Your usual test command (jest, vitest,
+  mocha, `npm test`) won't run it, so add that command to CI to keep it running. A test that needs
+  Postgres or MySQL is offered only if `services` is set for the repo.
   - It checks the original attack input only. The variants were checked during verification.
   - Merging it means a change that brings the vulnerability back fails your CI.
   - It's optional, like any pull request.

@@ -55,7 +55,13 @@ def lock_lines(upgrade: dict[str, Any] | None) -> list[str]:
             f"- Hashes for {', '.join(source['packages'])}: every file PyPI lists, taken from "
             f"PyPI's JSON API ({source['api']}) when the update ran, {source['at']}."
         )
-    if installed:
+    if installed and "packages" in installed:  # npm (Task 102)
+        lines.append(
+            f"- The regression run installed {len(installed['packages'])} hash-checked npm "
+            f"package(s) from the patched lock (Node {installed['node']} on "
+            f"{installed['platform']}; install scripts never run)."
+        )
+    elif installed:
         lines.append(
             f"- The regression run installed {len(installed['wheels'])} hash-checked wheel(s) "
             f"from the patched lock (Python {installed['python']} on {installed['platform']})."

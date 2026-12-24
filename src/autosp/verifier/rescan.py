@@ -41,6 +41,36 @@ NOT_RECHECKED = (
     "n/a: the finding's rule is not in autosp's pinned set, so the scanner did not re-check "
     "this finding"
 )
+SEMGREP = (
+    "semgrep",
+    "scan",
+    "--config",
+    "/workspace/rules",
+    "--json",
+    "--metrics=off",
+    "--disable-version-check",
+    "--no-git-ignore",
+    "--quiet",
+    "/workspace/src",
+)
+# Task 103 (the Task 101 flake): with `verify`, the scan's own container checks, before and after
+# Semgrep reads them, that the files it sees are byte for byte what autosp wrote. The manifest
+# lists every file's sha256; its own hash comes on the command line, which no file mount can make
+# stale. A scanner that read an empty or half-written file would report "no results", which must
+# never mean "bug gone" or "function removed".
+MANIFEST = "autosp-files.sha256"
+FILES_DIFFER = 97
+_CHECKED = (
+    'h="$1"; shift; m=/workspace/' + MANIFEST + "; "
+    'ok() { [ "$(sha256sum "$m" | cut -d " " -f 1)" = "$h" ] '
+    '&& { [ ! -s "$m" ] || sha256sum -c "$m" >/dev/null 2>&1; }; }; '
+    'bad() { echo "autosp: the scanned files differ from what autosp wrote" >&2; exit 97; }; '
+    'ok || bad; "$@"; rc=$?; ok || bad; exit "$rc"'
+)
+DIFFER_ERROR = (
+    "the scanner's container saw files that differ from what autosp wrote (sha256, checked "
+    "inside the container; retried once), so its results can't be trusted"
+)
 
 
 @dataclass(frozen=True)
@@ -167,39 +197,59 @@ def scan_tree(
     finding_id: str,
     scanner: ScannerConfig,
     rules: Path = RULES_DIR,
+    verify: bool = False,
 ) -> Scan:
+    """verify: check inside the container that it scans exactly the files autosp wrote (by
+    sha256); a mismatch is retried once, then an error (never an empty, passing scan)."""
     with job_workspace(prefix="autosp-scan-") as ws:
         src = ws / "src"
         src.mkdir()
         tree_builder(src)
         copy_rules(rules, ws / "rules")
+        command: tuple[str, ...] = SEMGREP
+        if verify:
+            manifest = file_manifest(src)
+            (ws / MANIFEST).write_bytes(manifest)
+            digest = hashlib.sha256(manifest).hexdigest()
+            command = ("sh", "-c", _CHECKED, "autosp-scan", digest, *SEMGREP)
         readable_by_sandbox(ws)
         spec = SandboxSpec(
             image=scanner.image,
-            command=(
-                "semgrep",
-                "scan",
-                "--config",
-                "/workspace/rules",
-                "--json",
-                "--metrics=off",
-                "--disable-version-check",
-                "--no-git-ignore",
-                "--quiet",
-                "/workspace/src",
-            ),
+            command=command,
             workspace=ws,
             env=(("HOME", "/tmp"),),
             memory=scanner.memory,
             tmpfs_size="256m",
             timeout_s=scanner.timeout_s,
         )
-        try:
-            result = runner(spec)
-        except OSError:
-            return Scan(False, error="scanner could not be started (is Docker running?)")
-        usage.record(SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus)))
-        return parse_output(result, src)
+        for _ in range(2 if verify else 1):
+            try:
+                result = runner(spec)
+            except OSError:
+                return Scan(False, error="scanner could not be started (is Docker running?)")
+            usage.record(
+                SandboxUsage(job_id, finding_id, STAGE, result.wall_seconds, float(spec.cpus))
+            )
+            if not (verify and files_differ(result)):
+                return parse_output(result, src)
+        return Scan(False, error=DIFFER_ERROR)
+
+
+def file_manifest(src: Path) -> bytes:
+    """`sha256sum -c` lines for every file under src, as the container sees them."""
+    lines = [
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  /workspace/src/"
+        f"{p.relative_to(src).as_posix()}\n"
+        for p in sorted(src.rglob("*"))
+        if p.is_file()
+    ]
+    return "".join(lines).encode("utf-8")
+
+
+def files_differ(result: SandboxResult) -> bool:
+    return result.exit_code == FILES_DIFFER and "differ from what autosp wrote" in (
+        result.stderr or ""
+    )
 
 
 @dataclass
@@ -296,7 +346,9 @@ def rescan(
     job_id: str,
     scanner: ScannerConfig | None = None,
     rules: Path = RULES_DIR,
+    verify: bool = False,
 ) -> Rescan:
+    """verify: the scanned files are checked inside the container (scan_tree)."""
     cfg = scanner or load_scanner()
 
     def copy_original(dst: Path) -> None:
@@ -312,6 +364,7 @@ def rescan(
         "finding_id": finding.finding_id,
         "scanner": cfg,
         "rules": rules,
+        "verify": verify,
     }
     before = scan_tree(copy_original, **common)
     after = scan_tree(build_patched, **common) if before.ok else Scan(False, error=before.error)

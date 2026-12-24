@@ -58,6 +58,7 @@ class ScaFinding:
     manifest: str  # e.g. "requirements.txt"
     import_names: tuple[str, ...]  # module names tests would import
     advisories: tuple[Advisory, ...] = ()  # grouped per issue, with ranges (Task 030)
+    ecosystem: str = "PyPI"  # "npm" for a JavaScript repo (Task 102, D-108)
 
 
 def default_import_name(package: str) -> str:
@@ -123,7 +124,9 @@ def _ranges(events: list[Any]) -> list[VersionRange]:
     return spans
 
 
-def _advisory(members: list[dict[str, Any]]) -> Advisory:
+def _advisory(members: list[dict[str, Any]], only: str | None = None) -> Advisory:
+    """only: read ranges just from the `affected` entry for this package (npm advisories also
+    list lodash-es, lodash.template and so on, with their own ranges)."""
     ids: list[str] = []
     ranges: list[VersionRange] = []
     for vuln in members:
@@ -131,6 +134,8 @@ def _advisory(members: list[dict[str, Any]]) -> Advisory:
             if i and i not in ids:
                 ids.append(i)
         for aff in vuln.get("affected") or []:
+            if only is not None and (aff.get("package") or {}).get("name") != only:
+                continue
             for rng in aff.get("ranges") or []:
                 if rng.get("type", "ECOSYSTEM") in VERSION_RANGES:
                     for span in _ranges(rng.get("events") or []):
@@ -140,8 +145,9 @@ def _advisory(members: list[dict[str, Any]]) -> Advisory:
 
 
 def parse_osv(
-    raw: bytes, assessment_id: str, repo: Path | None = None
+    raw: bytes, assessment_id: str, repo: Path | None = None, ecosystem: str = "PyPI"
 ) -> list[tuple[Finding, ScaFinding]]:
+    """ecosystem: the one kept, "PyPI" or "npm" (the repo's language decides, D-108)."""
     if len(raw) > MAX_BYTES:
         raise IngestError("payload too large")
     try:
@@ -155,12 +161,15 @@ def parse_osv(
         manifest = _manifest_path(str((result.get("source") or {}).get("path", "")), repo)
         for pkg_entry in result.get("packages") or []:
             pkg: dict[str, Any] = pkg_entry.get("package") or {}
-            if pkg.get("ecosystem") != "PyPI":
+            if pkg.get("ecosystem") != ecosystem:
                 continue
             name, version = str(pkg.get("name", "")), str(pkg.get("version", ""))
             if not name or not version:
                 raise IngestError("package without name or version")
-            advisories = tuple(_advisory(members) for members in _alias_groups(pkg_entry))
+            npm = ecosystem == "npm"
+            advisories = tuple(
+                _advisory(members, name if npm else None) for members in _alias_groups(pkg_entry)
+            )
             if not advisories:
                 continue
             all_ids = tuple(i for a in advisories for i in a.ids)
@@ -173,21 +182,23 @@ def parse_osv(
                 fixed_versions=tuple(sorted({v for a in advisories for v in a.fixed_versions})),
                 advisory_ids=all_ids,
                 manifest=manifest,
-                import_names=(default_import_name(name),),
+                import_names=(name if npm else default_import_name(name),),
                 advisories=advisories,
+                ecosystem=ecosystem,
             )
+            pin = f"{name}@{version}" if npm else f"{name}=={version}"
             labels = ", ".join(a.label for a in advisories)
             plural = "advisory" if len(advisories) == 1 else "advisories"
             finding = Finding(
                 finding_id=fid,
                 source_tool="osv-scanner",
                 assessment_id=assessment_id,
-                title=f"{name}=={version} affected by {len(advisories)} {plural}: {labels}",
+                title=f"{pin} affected by {len(advisories)} {plural}: {labels}",
                 category=SCA_CATEGORY,
                 location=manifest,
                 severity="high",
                 confidence=0.5,
-                reproduction=f"static: {name}=={version} pinned in {manifest}",
+                reproduction=f"static: {pin} pinned in {manifest}",
             )
             out.append((finding, sca))
     return out

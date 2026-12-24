@@ -32,6 +32,7 @@ from autosp.db import append_audit
 from autosp.deps import prepared
 from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord
+from autosp.node import retain, runners
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.testplan import TestPlan, TestSetupError, plan_for, require_image
@@ -170,12 +171,13 @@ def rerun_on_tree(
     usage: UsageLog,
     req: RetentionRequest,
     plan: TestPlan | None = None,
+    command: tuple[str, ...] | None = None,
 ) -> UnitTestRun:
     plan = plan or TestPlan()
     for rel, content in files.items():
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         (tree / rel).write_text(content, "utf-8")
-    spec = plan.sandbox_spec(tree, plan.command(TEST_DIR), 120.0)
+    spec = plan.sandbox_spec(tree, command or plan.command(TEST_DIR), 120.0)
     result = runner(spec)
     usage.record(
         SandboxUsage(req.job_id, req.finding_id, STAGE, result.wall_seconds, float(spec.cpus))
@@ -191,7 +193,9 @@ def pr_body(
     left_out: tuple[str, ...] = (),
 ) -> str:
     named = ", ".join(f"`{p}`" for p in paths)
-    gap = ", ".join(f"`{f}`" for f in left_out)
+    gap = ", ".join(f"`{f}`" for f in left_out if ": " not in f)  # Task 049: no RED test
+    why = [f.split(": ", 1) for f in left_out if ": " in f]  # Task 103: "finding: reason"
+    node = all(p.startswith(f"{retain.TEST_DIR}/") for p in paths)
     return "\n".join(
         [
             f"## autosp regression test for `{req.finding_id}`",
@@ -208,8 +212,10 @@ def pr_body(
             "- Keeping it in your suite means a change that reintroduces this vulnerability "
             "fails your CI.",
             "",
+            *(_node_lines() if node else []),
             "### Limitations",
             *([f"- **No test here for {gap}:** its RED test was not available."] if gap else []),
+            *(f"- **No test here for `{f}`:** {reason}." for f, reason in why),
             "- **This test checks RED's original payload only.** The verifier also checked a "
             "corpus of payload variants (Gate 2) before the fix was offered; those variants are "
             "not part of this test.",
@@ -220,6 +226,19 @@ def pr_body(
             f"Test file sha256: `{test_sha}`",
         ]
     )
+
+
+def _node_lines() -> list[str]:
+    return [
+        "### How to run it",
+        f"- From the repo root, with Node 22 or later: `{retain.RUN_COMMAND}`. autosp ran this "
+        "command on the merged code, with the merged lock's packages and no network.",
+        "- **Your usual test command won't run it.** It is a Node `node:test` file, named so "
+        "that no runner's default pattern picks it up (jest, vitest and mocha would fail on a "
+        "file that isn't theirs; a bare `node --test` skips it too). Add the command above to "
+        "your CI to keep it running; autosp changes neither package.json nor your CI config.",
+        "",
+    ]
 
 
 def open_regression_pr(
@@ -316,7 +335,7 @@ def prepare_group(
     """Task 046: one test file per member, all re-run together on the one merged tree. Task 049: a
     member with no usable RED test is left out and named; the others still get their tests."""
     first = reqs[0]
-    sources: dict[str, tuple[str, RetentionRequest]] = {}
+    sources: list[tuple[str, RetentionRequest]] = []
     left_out: list[str] = []
     for req in reqs:
         red_src = load_red_test(artifact_dir, req.red_test_sha256)
@@ -325,34 +344,45 @@ def prepare_group(
         if red_src is None:
             left_out.append(req.finding_id)
         else:
-            sources[regression_test_path(req.finding_id)] = (red_src, req)
+            sources.append((red_src, req))
     if not sources:
         reason = "RED test artifact missing or its content no longer matches its hash"
         return None, None, reason if len(reqs) == 1 else f"every member: {reason}", left_out
     if not re.fullmatch(r"[0-9a-f]{40}", first.merge_commit_sha or ""):
         return None, None, "GitHub did not report a merge commit for the fix PR", left_out
-    files = {path: build_test_file(src, req) for path, (src, req) in sources.items()}
     tarball = client.download(
         f"/repos/{first.repo}/tarball/{first.merge_commit_sha}", MAX_TARBALL_BYTES
     )
     with ExitStack() as stack:
         ws = stack.enter_context(job_workspace(prefix="autosp-retain-"))
         extract_tarball(tarball, ws)
-        for path in sources:
-            if (ws / path).exists():
-                return None, None, f"{path} already exists in the merged tree", left_out
-        if not (ws / TEST_DIR / "__init__.py").exists():
-            files[f"{TEST_DIR}/__init__.py"] = ""
         try:
             plan = plan_for(ws, tenant_id, first.repo) if tenant_id else TestPlan()
-            if plan.language != "python":  # Task 100: the test file it writes is Python's
-                return None, None, f"not offered for {plan.language} yet", left_out
+        except TestSetupError as exc:
+            return None, None, f"test setup refused: {exc}", left_out
+        if plan.language == "javascript":  # Task 103 (D-109)
+            files = _javascript_files(ws, sources, plan, left_out)
+            command: tuple[str, ...] | None = runners.command("node", (retain.GLOB,))
+            if not files:
+                return None, None, "no test to offer: " + "; ".join(left_out), left_out
+        elif plan.language == "python":
+            files = {regression_test_path(req.finding_id): build_test_file(src, req)
+                     for src, req in sources}  # fmt: skip
+            command = None
+        else:
+            return None, None, f"not offered for {plan.language} yet", left_out
+        for path in files:
+            if (ws / path).exists():
+                return None, None, f"{path} already exists in the merged tree", left_out
+        if plan.language == "python" and not (ws / TEST_DIR / "__init__.py").exists():
+            files[f"{TEST_DIR}/__init__.py"] = ""
+        try:
             if runner is sandbox_run:
                 require_image(plan)
             plan, _ = stack.enter_context(prepared(ws, plan, runner=runner))  # Task 054
         except TestSetupError as exc:
             return None, None, f"test setup refused: {exc}", left_out
-        run = rerun_on_tree(ws, files, runner, usage, first, plan)
+        run = rerun_on_tree(ws, files, runner, usage, first, plan, command)
     if not run.all_passed:
         return (
             None,
@@ -362,6 +392,27 @@ def prepare_group(
             left_out,
         )
     return files, run, "passes on the merged tree", left_out
+
+
+def _javascript_files(
+    ws: Path, sources: list[tuple[str, RetentionRequest]], plan: TestPlan, left_out: list[str]
+) -> dict[str, str]:
+    """One `.cjs` per member. A test that needs a database service the repo's settings don't
+    set is left out and named ("finding: reason"), not run without it."""
+    files = {}
+    for src, req in sources:
+        path = retain.regression_path(req.finding_id)
+        missing = sorted(retain.services_needed(ws, path, src) - set(plan.services))
+        if missing:
+            left_out.append(
+                f"{req.finding_id}: its test needs a {' and a '.join(missing)} database, which "
+                "this repo's test settings don't start (services in tenant_policies.toml)"
+            )
+            continue
+        files[path] = retain.build_test_file(
+            src, req.finding_id, req.job_id, req.patch_sha256, req.fix_pr_url
+        )
+    return files
 
 
 def existing_regression_pr(conn: psycopg.Connection, job_id: str) -> str | None:

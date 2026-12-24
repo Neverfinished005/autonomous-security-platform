@@ -39,16 +39,19 @@ MERGE_SHA = "a" * 40
 SRC = Path(__file__).resolve().parents[1] / "src" / "autosp"
 
 
-def tarball(db_source: str | None = PATCHED_DB, extra: dict[str, bytes] | None = None) -> bytes:
-    """GitHub-style repo tarball of sqli_app: one top-level directory and a pax global header."""
+def tarball(
+    db_source: str | None = PATCHED_DB, extra: dict[str, bytes] | None = None, app: Path = APP
+) -> bytes:
+    """GitHub-style repo tarball of an app (sqli_app): one top-level directory and a pax global
+    header."""
     buf = io.BytesIO()
     with tarfile.open(
         fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT, pax_headers={"comment": MERGE_SHA}
     ) as tar:
         files = {
-            p.relative_to(APP).as_posix(): p.read_bytes()
-            for p in APP.rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts
+            p.relative_to(app).as_posix(): p.read_bytes()
+            for p in app.rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts and "node_modules" not in p.parts
         }
         if db_source is not None:
             files["app/db.py"] = db_source.encode()
@@ -78,10 +81,15 @@ def gh() -> Iterator[FakeGitHub]:
 
 @pytest.fixture
 def ctx(postgres_dsn: str, tmp_path: Path, gh: FakeGitHub) -> dict[str, Any]:
+    return make_ctx(postgres_dsn, tmp_path, gh, REPRO_TEST)
+
+
+def make_ctx(postgres_dsn: str, tmp_path: Path, gh: FakeGitHub, red_test: str) -> dict[str, Any]:
+    """A merged-fix-ready job whose RED test is red_test (Task 103: any language's)."""
     tenant = uuid.uuid4()
     installation = int(uuid.uuid4().int % 10**9)
     artifacts = tmp_path / "artifacts"
-    red_sha = store(artifacts, REPRO_TEST).rsplit(":", 1)[-1]
+    red_sha = store(artifacts, red_test).rsplit(":", 1)[-1]
     finding = sqli_finding()
     finding.status = FindingStatus.REMEDIATION_READY
     finding.verification_record = json.dumps(
@@ -336,15 +344,16 @@ def test_test_failing_on_merged_tree_opens_nothing(
     assert "did not pass on the merged tree" in report_text(ctx)
 
 
-def test_javascript_is_not_offered_a_regression_test_yet(
+def test_other_languages_are_not_offered_a_regression_test_yet(
     ctx: dict[str, Any], gh: FakeGitHub, postgres_dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from autosp import retention
-    from autosp.testplan import TestPlan
+    from types import SimpleNamespace
 
-    js = TestPlan("node", language="javascript")
-    monkeypatch.setattr(retention, "plan_for", lambda *args, **kwargs: js)
+    from autosp import retention
+
+    other = SimpleNamespace(language="typescript")  # Python and JavaScript only (Task 103)
+    monkeypatch.setattr(retention, "plan_for", lambda *args, **kwargs: other)
     complete_fix(ctx, WebhookService(ctx["cfg"]))
     (entry,) = audit(ctx, "retention.skipped", postgres_dsn)
-    assert entry["reason"] == "not offered for javascript yet"  # Task 100: Python's file only
+    assert entry["reason"] == "not offered for typescript yet"
     assert regression_prs(gh) == [] and job_state(ctx, postgres_dsn) == "COMPLETED"
