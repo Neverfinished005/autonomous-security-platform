@@ -46,6 +46,8 @@ Resume from: AGENTS.md, then this file.
   database (scripts/update-osv-db.sh). testapps/npm_upgrade_app, the whole pipeline (lodash 4.18.0
   -> 4.18.1 verified with a PR; 4.17.20 -> 4.18.0 brings CVE-2026-2950, so a human). Task 101
   follow-ups: a throwing XSS fix never passes (test); Python's double decode in gaps L19.
+- 2026-12-24, Task 300 APPROVED by the founder with all five recommendations; D-300 to D-305
+  recorded in docs/decisions.md. Next: Task 302 (Java images, compiler, launcher, TestPlan).
 - 2026-12-23, Task 301 (Java spike, Yug): S1-S6 all pass on JDK 17, 21 and 25, with throwaway
   code outside the repo. javac + the JUnit Platform Launcher match `mvn test` (Jupiter 5 and 6, JUnit
   4 via Vintage); the ASM agent sees a throwing line and gives "unknown" without a line-table

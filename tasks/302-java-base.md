@@ -1,6 +1,6 @@
 # Task 302: Java images, compiler, launcher, TestPlan (push 1)
 
-Status: WAITING for tasks/300 approval and tasks/301's S1, S2, S5.
+Status: READY (tasks/300 APPROVED 2026-12-24; tasks/301 S1, S2, S5 passed).
 Copy the pattern of: src/autosp/node/images.py, node/runners.py, docker/node-test/,
 tests/test_node_base.py.
 

@@ -1,9 +1,20 @@
 # Task 300: the Java pack (brief)
 
-Status: PROPOSED 2026-12-23. **STOP: the founder approves this brief before anything in tasks 302-306
-is built.** Task 301 (the spike) may run first; it changes no product code. Owner: Yug (D-100).
-Decisions D-300 to D-305 below are proposals; copy them to docs/decisions.md only once approved.
-Written against main at 13fe6f0 (Task 100 push 5).
+Status: APPROVED 2026-12-24 with the founder's answers (below). Owner: Yug (D-100). Decisions
+D-300 to D-305 are recorded in docs/decisions.md. Written against main at 13fe6f0 (Task 100 push 5);
+Task 301's spike ran first (tasks/301 "Findings").
+
+## Founder's answers (2026-12-24): each question's recommendation, accepted as written
+1. Build Java now, ahead of a Java partner: yes. The 27-30 day estimate stays UNVERIFIED.
+2. D-301: repos that need build plugins or generated sources to compile are refused in v1, and
+   check-repo says so. Maven, Gradle and their wrappers never run on a customer repo.
+3. D-302: a hash-pinned `autosp-java.lock` that the operator generates and keeps. The lock command
+   uses Maven's model-builder and resolver libraries (not Maven, no plugins, no build extensions) in
+   D-052's networked relock sandbox, with a workspace holding only the pom. Their licences are
+   checked in Task 303 before they enter an image.
+4. D-300: Java 17, 21 and 25, default 21. Java 8 and 11 stay out.
+5. ASM inside the agent jar, renamed into autosp's package. Its licence is checked in Task 302.
+Build tasks 302-306 in order, one push each. Python's and JavaScript's behaviour must not change.
 
 Read with: D-100, D-047 (images, runners), D-048 (dependencies), D-050 (E2), D-042 and D-045 (SQLi
 Gate 2), D-051 and D-105 (services), D-054 (re-scan), Task 062 (audit), Task 064 (language packs),

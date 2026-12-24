@@ -27,7 +27,10 @@ Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051);
 (2026-12-23) command injection for Node (amends D-055); D-107 (2026-12-23) XSS for Node server
 responses (amends D-041); D-108 (2026-12-24) npm lock upgrades with npm in a networked run (amends
 D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaScript (amends D-043);
-D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-102 and D-108).
+D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-102 and D-108);
+D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
+tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
+through Semgrep.
 
 ## OPEN
 (none)
@@ -110,6 +113,37 @@ D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-1
     are ordered by semver precedence (pre-releases below their release). Ingest keeps npm findings
     only for `language = "javascript"` (PyPI otherwise; TypeScript later) and, for npm, reads each
     advisory's ranges only from its entry for that package.
+- **D-300 to D-305: the Java pack (DECIDED 2026-12-24, founder, approving the Task 300 brief with
+  its five recommendations; to be built in tasks 302-306).** Details are in tasks/300 and the
+  spike's results in tasks/301. Until Task 305 registers Java's checks, `run` refuses Java before
+  any model call. The operator sets `language = "java"`; it is never detected from repo files.
+  - **D-300 Images (follows D-047).** Eclipse Temurin JDK 17, 21 and 25, each pinned by digest in
+    config/java_images.toml, plus autosp's files in `/opt/autosp/java/`; tag
+    `autosp-java:<major>-<hash>`, run with `--pull never`; default 21. A repo asking for another
+    version is refused, naming the value and the list. Java 8 and 11 are out.
+  - **D-301 autosp compiles and runs the tests itself.** `javac` (in-process for autosp's own
+    variant files) and autosp's launcher on the JUnit Platform Launcher API. Maven, Gradle, `mvnw`,
+    `gradlew` and their plugins never run on a customer repo. Repos that need generated sources or a
+    plugin to compile are refused, and check-repo says so. Tests share the JVM with autosp's
+    reporter, so hostile test code could forge a result line through the raw file descriptor; Task
+    302 records how this compares with pytest's exposure.
+  - **D-302 Dependencies from a hash-pinned lock (follows D-048).** `autosp-java.lock`, one line per
+    jar with exact coordinates and sha256; no lock, or a line without sha256, is refused. Fetch (URL
+    list only, Maven Central only), copy jars unextracted to a read-only mount, test offline. The
+    operator command `java-lock` builds the list with Maven's model-builder and resolver libraries
+    (no plugins, no build extensions) in D-052's networked relock sandbox, which this widens to a
+    workspace holding only the pom. Hashes are "recorded by autosp on <date>", never claimed as the
+    publisher's.
+  - **D-303 E2 by autosp's Java agent.** ASM, renamed into autosp's package, inserts a call at the
+    first instruction of the finding's line, so a line that throws counts and a return before it
+    does not. A line with no line-table entry, or a class never loaded, is "unknown", never E2. Not
+    JaCoCo.
+  - **D-304 Gate 2 rule `sqli-queryshape-java-v1` (follows D-042 and D-045).** SQL text captured by
+    the same agent at the JDBC driver's `Connection` and `Statement` calls, outermost call per
+    thread only. Same invariant as Python v2: same statements in the same order as the baseline, no
+    payload in any SQL text, no database error. Unobservable cases fall back as D-042 and D-045 say.
+  - **D-305 Gate 3 through the pinned Semgrep**, as for JavaScript: a taint re-scan rule and an
+    audit inventory. No Java parser is added to Python.
 - **D-106 and D-107: command injection and XSS for JavaScript (DECIDED 2026-12-23, founder, the
   Task 101 request; built in Task 101).** Both classes are opt-in (`enabled_cwes`); the default
   stays CWE-89. No success rate is claimed. Details are in tasks/101.
