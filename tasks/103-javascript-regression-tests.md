@@ -1,7 +1,7 @@
 # Task 103: regression-test PRs for JavaScript
 
-Owner: founder (JavaScript pack, D-100). Status: PROPOSED 2026-12-24, waiting for the founder's
-answers (section 4). Builds on Task 032 (D-043, the retention loop), Task 046 and 049 (grouped
+Owner: founder (JavaScript pack, D-100). Status: APPROVED 2026-12-24 with the founder's answers
+(section 4a); decision D-109. Builds on Task 032 (D-043, the retention loop), Task 046 and 049 (grouped
 retention), Tasks 100 and 101 (RED, Gate 2 and Gate 3 for JavaScript). No model call (retention
 never uses one), no paid service. One push.
 
@@ -56,6 +56,15 @@ sandbox, and open a second small PR that adds only that test, behind the same hu
 4. **Grouped fixes (Task 046):** one `.test.cjs` per member in one PR (proposed, as Python's), or
    one file for the group?
 
+## 4a. The founder's answers (2026-12-24)
+1. **Location:** `autosp-tests/<id>.test.cjs`, run with `node --test`, as proposed.
+2. **Repos with another runner:** still offer the PR, with the exact `node --test` command and a
+   note that their usual test command won't run it.
+3. **Tests that need a database:** start Postgres or MySQL with the existing service code if the
+   operator has set that service for the repo. Otherwise leave the finding out and name it.
+4. **Groups:** one file per finding, all in one PR.
+Pushed together with the fix for Task 102's failed audit test (scan files checked by hash).
+
 ## 5. Commits (one push at the end)
 1. This brief.
 2. Shared: per-language retention file and command (`LanguagePack`), Python's unchanged.
@@ -75,3 +84,40 @@ sandbox, and open a second small PR that adds only that test, behind the same hu
 One sandbox test run per merged fix (seconds), plus a service container for SQL tests if Q3 says
 so. No model call. The risk is the customer's CI: a file their runner can't load would break it,
 which is why Q1 proposes a folder their runner doesn't scan.
+
+## As built (2026-12-24)
+Built as approved except the file name. Code: `node/retain.py` (the path, the header, which
+database a test needs), `retention.py` (founder's, shared: language branch, re-run command, PR
+body). Python's retention is unchanged; TypeScript is still refused by name ("not offered for
+typescript yet"), so Rudra's pack is unaffected.
+
+Differences from the brief:
+- **The file is `autosp-tests/<finding>.cjs`, not `<finding>.test.cjs`.** Run as a customer runs
+  them (no paths), jest 30.5 and vitest 5.1 both load any `*.test.cjs`, including in
+  `autosp-tests/`, and fail the suite on it ("Your test suite must contain at least one test.",
+  "No test suite found in file"). The brief's claim that the folder is outside their patterns
+  was wrong. No default pattern of jest, vitest, mocha or a bare `node --test` matches `.cjs`
+  without `.test.`; `node --test "autosp-tests/*.cjs"` runs it. tests/test_node_npm.py checks all
+  four runners. Reverting is one constant (`retain.regression_path`, `retain.GLOB`).
+- **No `LanguagePack` change.** retention.py branches on the plan's language instead, so the
+  shared interface (Rudra's TypeScript pack builds on it) is untouched.
+- **Which tests need a database** is read from code, not from the run: the test and the repo
+  files it loads by relative `require()`/`import` (followed, at most 400 files, never into
+  node_modules or outside the repo) loading `pg` (Postgres) or `mysql2` (MySQL). A driver loaded
+  only inside another package (knex, sequelize) isn't seen: that test fails its re-run without
+  the service and no PR opens (fails closed).
+- A left-out member's reason travels as `"<finding>: <reason>"` in the existing `left_out` list,
+  so the audit entry and the PR body name it without a new field (Task 049's entries are bare ids).
+- The header strips line breaks (including U+2028/U+2029) from the values it shows, so nothing in
+  a fix PR URL can end the `//` comment.
+
+Tests: tests/test_node_retention.py (12): the three classes through the merged-fix webhook with a
+fake GitHub, an ES-module repo, a test failing on the merged code, Postgres with the service set,
+the same test without it (left out and named, no sandbox run), a jest repo (re-run is
+`node --test`), a group (two files and one named member in one PR), the header, the database
+check, the PR body. tests/test_node_npm.py: no runner picks the file up. tests/test_retention.py:
+other languages still refused.
+
+Not covered: MySQL with its service (the same code path as Postgres, not run here); a repo whose
+CI already runs `node --test` with a broader glob that includes `autosp-tests/*.cjs` (it would
+run the test, as intended); yarn and pnpm repos (Task 104); TypeScript (Rudra).

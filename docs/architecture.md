@@ -27,7 +27,9 @@ Source: blueprint Part C.5-C.11.
 - **Delivery:** GitHub App PR flow and webhook service (`github/`).
 - **Retention loop** (`retention.py`, Task 032, D-043): after a merged fix, RED's hash-checked test
   is re-run on the merge commit in the sandbox and offered in a follow-up regression-test PR (same
-  human gate, audited; per-tenant `retention` policy; runs after the webhook reply).
+  human gate, audited; per-tenant `retention` policy; runs after the webhook reply). JavaScript
+  (Task 103, D-109): `autosp-tests/<finding>.cjs`, re-run with `node --test` whatever the repo's
+  runner (`node/retain.py`); a test needing Postgres or MySQL only when that service is set.
 - **Evidence and reporting:**
   - Per-job reports and assessment export (`report.py`, `export.py`).
   - Built-in scanning (`discovery.py`, Task 038, D0.1 under D-044): `run --scan` / `autosp scan`

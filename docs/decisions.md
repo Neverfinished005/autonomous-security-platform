@@ -26,12 +26,32 @@ D-105 (2026-12-22, with the Task 100 brief) Node images and runners, npm depende
 Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051); D-106
 (2026-12-23) command injection for Node (amends D-055); D-107 (2026-12-23) XSS for Node server
 responses (amends D-041); D-108 (2026-12-24) npm lock upgrades with npm in a networked run (amends
-D-102 as D-052 amended D-048).
+D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaScript (amends D-043).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-109 regression-test PRs for JavaScript (DECIDED 2026-12-24, founder, approving the Task 103
+  brief; amends D-043).** After a human merges an autosp fix in a JavaScript repo, retention offers
+  RED's verified test back as Python's does (hash-checked, re-run on GitHub's merge commit, a
+  second PR with only the test, the same human merge gate). Founder's answers:
+  - *Location:* one CommonJS `node:test` file per finding in `autosp-tests/`, run with
+    `node --test`, never the repo's runner. **Named `<finding>.cjs`, not `<finding>.test.cjs` as
+    approved:** run with no paths, jest 30.5 and vitest 5.1 both load any `*.test.cjs` there and
+    fail the suite on it ("Your test suite must contain at least one test.", "No test suite found
+    in file"; checked 2026-12-24, tests/test_node_npm.py). No default pattern of jest, vitest,
+    mocha or a bare `node --test` matches `<finding>.cjs`; `node --test "autosp-tests/*.cjs"`
+    runs it. The founder approved the folder because it would be outside the runners' patterns,
+    so the name follows that intent; reverting it is one constant (node/retain.py).
+  - *Other runners:* the PR is offered whatever the runner, with the exact command and a note that
+    the repo's usual test command won't run it. autosp changes neither package.json nor CI config.
+  - *Databases:* a test whose own code, or a repo file it loads by relative require()/import,
+    loads `pg` (Postgres) or `mysql2` (MySQL) is offered only when the operator set that service
+    for the repo; the re-run then starts it (D-051, D-105). Otherwise the finding is left out and
+    named with the reason, and the group's other members still get their tests.
+  - *Groups:* one file per finding, all in one PR (as Task 046).
+  - Python's retention is unchanged; other languages (TypeScript) are still refused by name.
 - **D-108 npm lock upgrades (DECIDED 2026-12-24, founder, approving the Task 102 brief; amends
   D-102 as D-052 amended D-048).** An osv finding in a JavaScript repo's package-lock.json is
   upgraded like a PyPI one (D-040, D-040a), with npm's own resolver. Founder's answers:

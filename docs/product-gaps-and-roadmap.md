@@ -315,6 +315,10 @@ think it's worth doing. Section 3 ranks them.
 - Repo size, monorepos and custom build scripts: untested; the workspace copies the whole tree
   (workspace.py) and RED reads files through its tools. Unknown.
 - No re-run of retained regression tests on later assessments (backlog). M.
+- JavaScript retention (Task 103, D-109): the retained `autosp-tests/<finding>.cjs` runs only
+  where the customer adds `node --test "autosp-tests/*.cjs"` to CI; autosp can't add it (no
+  package.json or CI edits in a test PR). A database driver loaded only inside another package
+  (knex, sequelize) isn't seen: that test fails its re-run without the service and no PR opens.
 - Retention's `tests/autosp` is not mounted read-only inside the writable test copy (Task 057),
   unlike RED's and the verifier's files. Accepted (founder, 2026-12-11): retention runs merged
   code with no BLUE patch. Revisit if retention ever runs on unmerged code.
