@@ -39,7 +39,7 @@ def snapshot(root: Path) -> dict[str, str]:
 
 def repo_paths(root: Path) -> frozenset[str]:
     """Relative posix path of every regular file under root, excluded folders and symlinks skipped.
-    Reads no file contents: ingest uses it to make scanners' absolute paths relative (Task 300)."""
+    Reads no file contents: ingest uses it to make scanners' absolute paths relative (Task 307)."""
     found: set[str] = set()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         here = Path(dirpath)

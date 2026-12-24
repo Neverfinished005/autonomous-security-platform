@@ -6,7 +6,7 @@ Source: blueprint Part C.5-C.11.
 - **Ingest and triage:** SARIF (Semgrep, CodeQL, Snyk Code) and osv-scanner adapters (`ingest/`),
   deterministic triage with logged suppressions (`triage.py`). Dependency findings come one per
   package with every advisory (030). Paths in other scanners' SARIF are normalised before the
-  finding id is computed (Task 300): `uriBaseId` chains resolved, `file:` URIs, Windows paths, `%`-escapes
+  finding id is computed (Task 307): `uriBaseId` chains resolved, `file:` URIs, Windows paths, `%`-escapes
   and `./` handled, and absolute paths made relative to the repository being fixed (a warning
   names each change, and a path not in the repository is kept as reported). A rule tagged with
   several CWEs is classed by the first enabled one.

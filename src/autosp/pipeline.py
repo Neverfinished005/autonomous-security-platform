@@ -432,7 +432,7 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
 
 
 def _ingest(sarif: bytes, cfg: PipelineConfig) -> IngestResult:
-    """Task 300: a rule tagged with several CWEs is classed by the first enabled one, and a
+    """Task 307: a rule tagged with several CWEs is classed by the first enabled one, and a
     scanner's absolute paths are made relative to the repository being fixed."""
     return parse_sarif(
         sarif, cfg.assessment_id, prefer_cwes=cfg.enabled_cwes, repo_files=repo_paths(cfg.repo)

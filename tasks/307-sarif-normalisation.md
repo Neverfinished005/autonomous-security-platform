@@ -1,9 +1,10 @@
-# Task 300: SARIF paths and CWE choice, normalised for other scanners' output
+# Task 307: SARIF paths and CWE choice, normalised for other scanners' output
 
-Status: BUILT 2026-12-22 as Task 068, renumbered 2026-12-23 to Yug's range (D-100). Increment 1
-of the ingestion plan (D:\autosp-validation\bench\INGESTION-PLAN.md section 5), paths and CWE
-only. No new decision: this hardens the existing ingest path (Task 002, Task 014) for SARIF from
-customers' scanners (D-053's direction). No migration, no new dependency, no model call.
+Status: BUILT 2026-12-22 as Task 068; renumbered to 300 (D-100), then 307, because the Java
+plan holds 300-306. Increment 1 of the ingestion plan
+(D:\autosp-validation\bench\INGESTION-PLAN.md section 5), paths and CWE only. No new decision:
+this hardens the existing ingest path (Task 002, Task 014) for SARIF from customers' scanners
+(D-053's direction). No migration, no new dependency, no model call.
 
 ## Why
 Code findings are to come from customers' scanners (CodeQL, Semgrep, Snyk Code, Bandit), not

@@ -3,10 +3,11 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
-- Task 300 (2026-12-23; first built as Task 068, renumbered to Yug's range under D-100):
-  increment 1 of the ingestion plan (D:\autosp-validation\bench\INGESTION-PLAN.md), paths and CWE
-  only. SARIF paths are normalised before the finding id (uriBaseId chains, file: URIs, Windows
-  paths, %-escapes, ./), and absolute paths are made repository-relative from
+- Task 307 (2026-12-24; built as Task 068, renumbered under D-100 to 300, then to 307 because
+  the Java plan holds 300-306): increment 1 of the ingestion plan
+  (D:\autosp-validation\bench\INGESTION-PLAN.md), paths and CWE only. SARIF paths are
+  normalised before the finding id (uriBaseId chains, file: URIs, Windows paths, %-escapes, ./),
+  and absolute paths are made repository-relative from
   `workspace.repo_paths`. A rule with several CWEs is classed by the first enabled one (CodeQL tags
   CWE-116 before CWE-79). Every committed fixture keeps its ids (golden test). Next increments:
   cross-scanner duplicates, the shared findings row, then GitHub code-scanning alerts.

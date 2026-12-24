@@ -92,7 +92,7 @@ def codeql_xss(uri: str) -> bytes:
 
 
 def test_ingest_classes_by_the_enabled_cwe_and_makes_paths_relative(tmp_path: Path) -> None:
-    """Task 300: CodeQL tags CWE-116 before CWE-79; with CWE-79 enabled the finding is CWE-79,
+    """Task 307: CodeQL tags CWE-116 before CWE-79; with CWE-79 enabled the finding is CWE-79,
     and the CI runner's absolute path becomes the repository's own."""
     sarif = codeql_xss("file:///home/runner/work/r/r/app/server.py")
     cfg = config(uuid.uuid4(), tmp_path, enabled_cwes=("CWE-79",))

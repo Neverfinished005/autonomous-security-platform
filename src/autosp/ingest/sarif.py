@@ -20,7 +20,7 @@ from autosp.models import Finding
 MAX_SARIF_BYTES = 20 * 1024 * 1024
 SUPPORTED_VERSION = "2.1.0"
 DEFAULT_CONFIDENCE = 0.5  # never derived from severity
-MAX_BASE_CHAIN = 8  # originalUriBaseIds links followed before giving up (Task 300)
+MAX_BASE_CHAIN = 8  # originalUriBaseIds links followed before giving up (Task 307)
 
 _CWE_RE = re.compile(r"CWE-(\d+)", re.IGNORECASE)
 _DRIVE_RE = re.compile(r"^[A-Za-z]:/")
@@ -78,7 +78,7 @@ def _severity(rule: dict[str, Any], result: dict[str, Any]) -> str:
 def _cwe(rule: dict[str, Any], profile: Profile, prefer: Collection[str]) -> str:
     """The first CWE the caller prefers (its enabled classes), else the first, else "unknown".
     CodeQL tags several (py/reflective-xss: CWE-79 and CWE-116), so tag order alone must not
-    decide whether a finding is in an enabled class (Task 300)."""
+    decide whether a finding is in an enabled class (Task 307)."""
     props = _obj(rule.get("properties", {}), "rule.properties")
     candidates: list[Any] = []
     for key in profile.cwe_property_keys:
@@ -151,7 +151,7 @@ def _location(
     where: str,
     warnings: list[str],
 ) -> tuple[str, str]:
-    """Return ("path:line", snippet), the path normalised (Task 300)."""
+    """Return ("path:line", snippet), the path normalised (Task 307)."""
     locations = result.get("locations") or []
     if not isinstance(locations, list) or not locations:
         return "<none>", ""

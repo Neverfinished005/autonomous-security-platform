@@ -159,9 +159,9 @@ def test_empty_runs_yield_no_findings() -> None:
     assert result.findings == []
 
 
-# ---------- Task 300: other scanners' paths and CWE tags ----------
+# ---------- Task 307: other scanners' paths and CWE tags ----------
 
-# sha256 of each fixture's finding ids (newline-joined, first 16 hex), taken before Task 300.
+# sha256 of each fixture's finding ids (newline-joined, first 16 hex), taken before Task 307.
 FIXTURE_IDS = {
     "codeql_2.27.7_real.sarif": "67bec3ef3121bb66",
     "codeql_sqli.sarif": "8077fb12d3602b1f",
