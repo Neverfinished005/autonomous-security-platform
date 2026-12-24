@@ -219,12 +219,91 @@ def test_code_committed_after_a_pass_is_verified(repo: Path) -> None:
     assert ran == ["verify.sh", "ci-watch.sh"]
 
 
-def test_custom_push_arguments_never_reuse_a_pass(repo: Path) -> None:
+def on_branch(repo: Path, name: str = "java-x") -> None:
+    git(repo, "checkout", "-q", "-b", name)
+
+
+def test_own_branch_push_reuses_a_pass_on_the_exact_commit(repo: Path) -> None:
+    on_branch(repo)
     change(repo, "src.py")
     record_pass(repo)
-    proc, ran = push(repo, "origin", "main")
+    proc, ran = push(repo, "-u", "origin", "java-x")
     assert proc.returncode == 0, proc.stderr
+    assert "already passed on this exact commit" in proc.stderr
+    assert ran == ["ci-watch.sh"]
+    assert git(repo, "rev-parse", "origin/java-x") == git(repo, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["origin", "main"],  # on main: not the -u form
+        ["origin", "java-x"],  # no -u
+        ["--set-upstream", "origin", "java-x"],  # same push, other spelling
+        ["-u", "origin", "java-x:java-x"],  # a refspec, not the bare branch
+        ["-u", "origin", "java-x", "--tags"],  # anything extra
+    ],
+)
+def test_custom_push_arguments_never_reuse_a_pass(repo: Path, args: list[str]) -> None:
+    if args[-1] != "main":
+        on_branch(repo)
+    change(repo, "src.py")
+    record_pass(repo)
+    proc, ran = push(repo, *args)
+    assert proc.returncode == 0, proc.stderr
+    assert "SKIPPED" not in proc.stderr
     assert ran == ["verify.sh", "ci-watch.sh"]
+
+
+def test_own_branch_form_naming_another_branch_runs_verify(repo: Path) -> None:
+    on_branch(repo)
+    change(repo, "src.py")
+    git(repo, "branch", "other")  # same commit, but not the branch checked out
+    record_pass(repo)
+    proc, ran = push(repo, "-u", "origin", "other")
+    assert proc.returncode == 0, proc.stderr
+    assert "SKIPPED" not in proc.stderr
+    assert ran == ["verify.sh", "ci-watch.sh"]
+
+
+def test_own_branch_push_of_a_later_commit_runs_verify(repo: Path) -> None:
+    on_branch(repo)
+    change(repo, "src.py")
+    record_pass(repo)
+    change(repo, "tasks/051-x.md")  # docs only, yet not the exact commit that passed
+    proc, ran = push(repo, "-u", "origin", "java-x")
+    assert proc.returncode == 0, proc.stderr
+    assert "SKIPPED" not in proc.stderr
+    assert ran == ["verify.sh", "ci-watch.sh"]
+
+
+def test_own_branch_push_from_a_detached_head_runs_verify(repo: Path) -> None:
+    on_branch(repo)
+    change(repo, "src.py")
+    record_pass(repo)
+    git(repo, "checkout", "-q", "--detach")
+    git(repo, "branch", "-f", "java-x", "HEAD")
+    proc, ran = push(repo, "-u", "origin", "java-x")
+    assert proc.returncode == 0, proc.stderr
+    assert "SKIPPED" not in proc.stderr
+    assert ran == ["verify.sh", "ci-watch.sh"]
+
+
+@pytest.mark.parametrize(
+    "dirty", [("src.py", "x = 2\n"), ("new.py", "y = 1\n")], ids=["modified", "untracked"]
+)
+def test_own_branch_push_from_an_unclean_tree_is_refused(
+    repo: Path, dirty: tuple[str, str]
+) -> None:
+    on_branch(repo)
+    change(repo, "src.py")
+    record_pass(repo)
+    (repo / dirty[0]).write_text(dirty[1], newline="\n")
+    proc, ran = push(repo, "-u", "origin", "java-x")
+    assert proc.returncode == 1 and "REFUSED" in proc.stderr
+    assert ran == []
+    with pytest.raises(subprocess.CalledProcessError):
+        git(repo, "rev-parse", "--verify", "origin/java-x")
 
 
 def clean_sha(repo: Path) -> str:

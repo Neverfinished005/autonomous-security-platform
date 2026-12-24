@@ -30,7 +30,8 @@ D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaSc
 D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-102 and D-108);
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
-through Semgrep.
+through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
+on the exact commit.
 
 ## OPEN
 (none)
@@ -64,6 +65,15 @@ through Semgrep.
     (pnpm 10 and 11 download and run the exact version named, even with their settings off). pnpm's
     lock records no parent ranges, so a copy pnpm leaves affected goes to a human, naming its
     parents; yarn.lock's parent ranges are checked before the run, as npm's are. tasks/104.
+- **D-306 push.sh reuses a verify pass for an own-branch push (DECIDED 2026-12-24, approved by Yug
+  (CTO); shared code, affects Jaymin's and Rudra's pushes too).** Before this, push.sh reused
+  verify.sh's recorded pass (`.git/autosp-verify-pass`) only when run with no arguments, so every
+  branch push ran the full suite a second time on a commit that had just passed. Now exactly
+  `bash scripts/push.sh -u origin <the branch checked out>` skips local verify when HEAD is the
+  very commit that passed. Not when anything differs: other or extra arguments (`--set-upstream`,
+  a refspec, a flag), another branch name, a detached HEAD, or a later commit, even a docs-only
+  one, all run the full verify. push.sh still refuses an unclean tree before anything else, and
+  CI still runs everything. The no-argument rules are unchanged. Tests: tests/test_push.py.
 - **D-109 regression-test PRs for JavaScript (DECIDED 2026-12-24, founder, approving the Task 103
   brief; amends D-043).** After a human merges an autosp fix in a JavaScript repo, retention offers
   RED's verified test back as Python's does (hash-checked, re-run on GitHub's merge commit, a
