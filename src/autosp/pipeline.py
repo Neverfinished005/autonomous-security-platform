@@ -683,7 +683,9 @@ def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pip
         raise ScopeError(f"repository {cfg.repo} is not available")
     _check_test_image(cfg, deps)
 
-    pairs = parse_osv(osv, cfg.assessment_id, cfg.repo)
+    # D-108: a JavaScript repo's npm findings (TypeScript later), PyPI otherwise
+    ecosystem = "npm" if cfg.tests.language == "javascript" else "PyPI"
+    pairs = parse_osv(osv, cfg.assessment_id, cfg.repo, ecosystem)
     raw_sha = hashlib.sha256(osv).hexdigest()
     findings = [f for f, _ in pairs]
     for f in findings:
@@ -1341,7 +1343,11 @@ def _process_dependency(
     with ExitStack() as stack:
         try:
             plan = plan_upgrade(
-                sca, cfg.repo, major_jumps=policy.major_version_jumps, python=cfg.tests.python
+                sca,
+                cfg.repo,
+                major_jumps=policy.major_version_jumps,
+                python=cfg.tests.python,
+                tests=cfg.tests,
             )
             upgraded, installed = stack.enter_context(_upgraded_tests(cfg, deps, plan.patch))
         except NeedsHumanChoice as exc:
