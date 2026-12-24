@@ -3,6 +3,17 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-24, Task 102 (D-108), one push: npm dependency upgrades for JavaScript, opt-in as
+  before (`SCA`). An osv finding in package-lock.json: npm (`npm update NAME --package-lock-only
+  --ignore-scripts`, registry.npmjs.org only) runs with only package.json and package-lock.json;
+  git/URL/path dependencies and workspaces refused by name; every affected copy upgraded within
+  its parents' ranges, else a human chooses, naming the parent; package.json changes only for a
+  direct exact pin; the new lock is checked in code (registry, sha512, only the package and what it
+  needs). Gate 1 lists any copy still affected as NOT_FIXED; the offline re-scan reads npm's OSV
+  database (scripts/update-osv-db.sh). testapps/npm_upgrade_app, the whole pipeline (lodash 4.18.0
+  -> 4.18.1 verified with a PR; 4.17.20 -> 4.18.0 brings CVE-2026-2950, so a human). Task 101
+  follow-ups: a throwing XSS fix never passes (test); Python's double decode in gaps L19.
+  Next: Task 103 brief (regression-test PRs for JavaScript), waiting for approval.
 - 2026-12-23, Task 101 (D-106, D-107), one push: command injection and XSS for JavaScript, both
   opt-in (default stays SQL injection). Gate 2 rules `cmdi-argv-node-v1` (records every
   child_process start, runs none; D-055's pass rules) and `xss-structure-node-v1` (returned HTML

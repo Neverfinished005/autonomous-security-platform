@@ -112,3 +112,48 @@ its two cases, unchanged.
 One resolver run per upgrade (seconds, network to registry.npmjs.org) and a second fetch. The
 security-relevant part is Q1: another networked container, holding only the dependency
 declarations and running the image's own npm with scripts off.
+
+## As built (2026-12-24)
+Commits: 04fbd07 (brief), 74af043 (APPROVED, D-108), 2d86d86 (shared: npm ingest, semver),
+55a7008 (`node/relock.py`, Gate 1 per copy), f1db0e0 (OSV database for npm), 5fdddf4 (Task 101
+follow-ups), then the docs. Tests: tests/test_npm_relock.py (scripted npm, real npm in the Node 24
+image, the whole pipeline), one new test in tests/test_node_xss.py.
+
+Differences from the brief:
+- **One npm command for every case: `npm update NAME`** (the brief had `npm install NAME@Y` for a
+  direct dependency). For a direct dependency pinned to an exact version, autosp rewrites that one
+  spec in package.json itself (the file's formatting kept, checked by re-parsing), and npm must
+  hand package.json back byte for byte. A direct range must already allow the fix. So package.json
+  changes only for a direct exact pin, and npm never writes it.
+- **Each affected copy gets its own fix.** A lock can hold minimist 1.2.5 and 0.0.8; each copy's
+  fix is the smallest version that clears the finding's advisories from its own version (1.2.6
+  and 0.2.4), checked against that copy's own parents. A blocking parent is named with its path.
+- **Copies npm can't upgrade:** a copy inside another package's tarball (`inBundle`). If every
+  affected copy is bundled, a human chooses before any run; beside an upgradable copy, Gate 1
+  lists it as NOT_FIXED with its path.
+- **Root package-lock.json only** (where the tests install from); npm-shrinkwrap.json refused.
+- **Ingest reads each npm advisory's ranges from the package's own `affected` entry.** npm
+  advisories also list lodash-es, lodash.template and so on with their own ranges; PyPI's ingest
+  is unchanged.
+- **The re-scan copies only the lock's ecosystem database** (npm's is 226 MB; PyPI's 39 MB).
+- **The whole-pipeline test:** the brief expected lodash 4.17.20 to end VERIFIED_FIXED. On real
+  data it can't: 4.18.0 is the smallest version clearing its four advisories, but 4.18.0 carries
+  CVE-2026-2950 (4.17.23 to 4.18.0), which osv-scanner doesn't list for 4.17.20. The re-scan finds
+  it new and the finding goes to a human with no PR (D-040), and a test says so. The VERIFIED_FIXED
+  test starts from lodash 4.18.0 (CVE-2026-2950) and ends at 4.18.1 with a PR.
+- **package.json is a protected path**, so the regression run's patched tree keeps the old one;
+  the installs read only the lock, so the tests still run on the new version. The PR carries both.
+- npm's user and global config point at two missing files (npm refuses `/dev/null` for both).
+- Major jumps: D-040a's switch, checked per copy before the run and on what npm chose after it.
+- "Tests that import the package" for JavaScript: test files (protected paths) that `require` or
+  `import` it.
+
+For TypeScript (Rudra): ingest keeps npm findings for `language = "javascript"` only; TypeScript
+joins with one line in pipeline.py (`ecosystem`). `node/relock.py` and the verifier's npm branch
+are language-neutral.
+
+Not covered: TypeScript; yarn.lock and pnpm-lock.yaml; npm aliases (`npm:other@1`: `npm update
+NAME` leaves an aliased copy, which Gate 1 then lists as NOT_FIXED; untested); peer-dependency
+conflicts (npm fails, so the upgrade is refused with npm's message); a package no test imports
+(transitive ones such as minimist) goes to a human, as Python's do (D-012a); npm in the Node 22
+image is 10.9.9, tested only through 24's 11.21.3; no success rate on real repos.

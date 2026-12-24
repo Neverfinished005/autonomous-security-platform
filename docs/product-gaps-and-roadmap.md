@@ -241,6 +241,9 @@ think it's worth doing. Section 3 ranks them.
   question as L2.
 - **Risk added:** moderate (egress, supply-chain); see section 5.
 - **Worth it:** yes, after L2's dependency-fetch design exists, since it can reuse it.
+- **Update 2026-12-24 (Task 102, D-108):** JavaScript repos' package-lock.json findings are
+  upgraded too (npm in a networked run, the new lock checked in code; indirect copies within their
+  parents' ranges only). Not covered: yarn, pnpm, TypeScript, npm aliases; tasks/102.
 
 ### L12. GitHub only; a local git checkout is required
 - **Where:** src/autosp/github/ (App, webhooks, PR flow), D-033, D-035; `run --github-repo` needs
