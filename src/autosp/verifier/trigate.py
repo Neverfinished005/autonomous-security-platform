@@ -351,17 +351,19 @@ def verify(
     scanner = scanner or load_scanner()
     rules = rules_for(plan.language)
 
+    verify = plan.on_node  # Task 103: the scanned files are checked in the container (Node)
+
     def scan_with(build: Callable[[Path], None], rule_dir: Path) -> Scan:
         return scan_tree(
             build, runner=runner, usage=usage, job_id=job.job_id,
-            finding_id=finding.finding_id, scanner=scanner, rules=rule_dir,
+            finding_id=finding.finding_id, scanner=scanner, rules=rule_dir, verify=verify,
         )  # fmt: skip
 
     problems = checks.audit_diff(original, patch, finding.category, scan_with)
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,
-        rules=rules,
+        rules=rules, verify=verify,
     )  # fmt: skip
     g3_details = [
         f"regression={reg.value}",

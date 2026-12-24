@@ -1,6 +1,7 @@
 """Task 100 push 5: Gate 3 for JavaScript. The code audit (Task 062's rules, applied to what the
 pinned Semgrep reads in the changed files) and the re-scan with JavaScript's own taint rule."""
 
+import hashlib
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -9,9 +10,23 @@ import pytest
 
 from autosp.agents.blue import BluePatch
 from autosp.models import VerificationOutcome
+from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.usage import UsageLog
 from autosp.verifier.javascript_checks import audit_diff
-from autosp.verifier.rescan import RULES_DIR, Scan, load_scanner, rules_for, rules_hash, scan_tree
+from autosp.verifier.rescan import (
+    DIFFER_ERROR,
+    MANIFEST,
+    RULES_DIR,
+    Rescan,
+    Scan,
+    load_scanner,
+    rescan,
+    rules_for,
+    rules_hash,
+    scan_tree,
+)
+
+Runner = Callable[[SandboxSpec], SandboxResult]
 
 VO = VerificationOutcome
 
@@ -37,12 +52,16 @@ def patch(text: str | None, rel: str = "src/users.js") -> BluePatch:
     return BluePatch("", "", [rel], [], {rel: text}, [], "", "", "")
 
 
-def scanner() -> Callable[[Callable[[Path], None], Path], Scan]:
+def scanner(
+    runner: Runner | None = None, verify: bool = True
+) -> Callable[[Callable[[Path], None], Path], Scan]:
+    """The real scan, with the files checked in the container as trigate does for Node."""
     from autosp.sandbox import run
 
     def scan(build: Callable[[Path], None], rules: Path) -> Scan:
-        return scan_tree(build, runner=run, usage=UsageLog(), job_id="j", finding_id="f",
-                         scanner=load_scanner(), rules=rules)  # fmt: skip
+        return scan_tree(build, runner=runner or run, usage=UsageLog(), job_id="j",
+                         finding_id="f", scanner=load_scanner(), rules=rules,
+                         verify=verify)  # fmt: skip
 
     return scan
 
@@ -262,3 +281,83 @@ def test_command_injection_and_xss_fixes(tmp_path: Path, name: str) -> None:
     category = name.split()[0]
     problems = audit_diff(tmp_path, patch(original.replace(old, new), rel), category, scanner())
     assert set(problems) == expected, problems
+
+
+# ---------- the scanned files are what autosp wrote (Task 103; the Task 101 flake) ----------
+
+
+def test_a_mismatch_is_retried_once_then_an_error(tmp_path: Path) -> None:
+    """No Docker: a container that reports different files twice gives an error, never hits."""
+    seen: list[SandboxSpec] = []
+
+    def differ(spec: SandboxSpec) -> SandboxResult:
+        seen.append(spec)
+        manifest = (spec.workspace / MANIFEST).read_bytes()
+        assert spec.command[:2] == ("sh", "-c") and spec.command[5:7] == ("semgrep", "scan")
+        assert spec.command[4] == hashlib.sha256(manifest).hexdigest()  # on the command line
+        assert manifest.decode().endswith("  /workspace/src/b/src/users.js\n")
+        err = "autosp: the scanned files differ from what autosp wrote"
+        return SandboxResult(97, '{"results": [], "errors": []}', err, False, 0.1, "x")
+
+    def build(dst: Path) -> None:
+        (dst / "b" / "src").mkdir(parents=True)
+        (dst / "b" / "src" / "users.js").write_text(ORIGINAL, "utf-8")
+
+    result = scanner(differ)(build, rules_for("javascript"))
+    assert (result.ok, result.error, result.hits) == (False, DIFFER_ERROR, [])
+    assert len(seen) == 2
+
+
+def emptying(rel: str, from_call: int = 1) -> tuple[Runner, list[int]]:
+    """The real sandbox run, after emptying one scanned file on the host from call `from_call` on:
+    what the scan would read if the container saw a half-written file."""
+    from autosp.sandbox import run
+
+    calls: list[int] = []
+
+    def go(spec: SandboxSpec) -> SandboxResult:
+        calls.append(1)
+        target = spec.workspace / "src" / rel
+        if len(calls) >= from_call and target.is_file():
+            target.write_text("", "utf-8")
+        return run(spec)
+
+    return go, calls
+
+
+@pytest.mark.usefixtures("docker")
+def test_an_empty_scanned_file_is_never_a_removed_function(repo: Path) -> None:
+    fixed = ORIGINAL.replace(
+        BODY, '  return db.query("SELECT id FROM users WHERE name = $1", [name]);\n'
+    )
+    runner, calls = emptying("b/src/users.js")
+    [(outcome, detail)] = audit_diff(repo, patch(fixed), "CWE-89", scanner(runner))
+    assert outcome is VO.NEEDS_HUMAN_REVIEW and DIFFER_ERROR in detail
+    assert len(calls) == 2  # retried once
+    # Without the check, the same empty read is what the flake looked like: "removed".
+    runner, _ = emptying("b/src/users.js")
+    unchecked = audit_diff(repo, patch(fixed), "CWE-89", scanner(runner, verify=False))
+    assert (VO.REGRESSION, "src/users.js: exported function findUser() removed") in unchecked
+
+
+@pytest.mark.usefixtures("docker")
+def test_an_empty_scanned_file_is_never_bug_gone(tmp_path: Path) -> None:
+    """The re-scan: the patched tree read as empty must not look like the finding went away."""
+    from autosp.ingest import parse_sarif
+
+    app = APPS / "node_cmdi_app"
+    sarif = Path(__file__).parent / "fixtures" / "sarif" / "semgrep_cmdi_node.sarif"
+    (finding,) = parse_sarif(sarif.read_bytes(), "a1").findings
+    unchanged = patch((app / "src" / "files.js").read_text("utf-8"), "src/files.js")
+
+    def run_rescan(runner: Runner, verify: bool) -> Rescan:
+        return rescan(finding, app, unchanged, runner=runner, usage=UsageLog(), job_id="j",
+                      rules=rules_for("javascript"), verify=verify)  # fmt: skip
+
+    runner, calls = emptying("src/files.js", from_call=2)  # call 1 scans the original tree
+    checked = run_rescan(runner, True)
+    assert (checked.status, checked.outcome) == ("error", VO.NEEDS_HUMAN_REVIEW), checked.details
+    assert DIFFER_ERROR in checked.details[0] and len(calls) == 3
+    runner, _ = emptying("src/files.js", from_call=2)
+    unchecked = run_rescan(runner, False)  # the danger: an unread file reads as "bug gone"
+    assert "re-scan: original finding no longer reported" in unchecked.details
