@@ -316,6 +316,22 @@ think it's worth doing. Section 3 ranks them.
   unlike RED's and the verifier's files. Accepted (founder, 2026-12-11): retention runs merged
   code with no BLUE patch. Revisit if retention ever runs on unmerged code.
 
+### L19. Python's XSS rule rejects two correct fixes (decodes attributes twice)
+- **Where:** `src/autosp/verifier/xss_oracle.py` `_scheme` (rule `xss-structure-v1`, D-041) calls
+  `html.unescape` on a URL attribute that `html.parser` has already decoded once.
+- **What it means:** a browser decodes an attribute once. In `<a href="{}">`, a correct fix that
+  HTML-escapes the input fully (`html.escape(s, quote=True)`) leaves these two attacks as harmless
+  relative links, but Python's rule decodes them a second time into `javascript:` and fails the
+  fix as NOT_FIXED:
+  1. `java&#x09;script:alert(1)`, rendered `href="java&amp;#x09;script:alert(1)"`;
+  2. `javascript&colon;alert(1)`, rendered `href="javascript&amp;colon;alert(1)"`.
+  The error is on the safe side (a good fix rejected, never a bad one passed), and only for fixes
+  that escape without also checking the URL's scheme. Node's rule (D-107) decodes once; Task 101
+  checked both rules on 432 cases and these two are the only difference
+  (tests/test_node_xss.py `test_structure_answers_match_pythons_rule`).
+- **Effort:** S (decode once, as Node's rule does). **Not changed** (founder, 2026-12-24): changing
+  Python's Gate 2 changes Python's verdicts, so it waits for its own decision.
+
 ### Ease-of-use bottlenecks (added 2026-12-01)
 
 These don't rule a customer out on technical grounds. They make autosp slow to start, slow to run

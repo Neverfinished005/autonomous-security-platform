@@ -138,6 +138,7 @@ NO_OUTPUT_FIX = (
     '  return { tag: "div", title: user.name, children: [{ tag: "a", href: user.website,'
     " children: [user.name] }] };\n",
 )
+THROWS_FIX = ("", '  throw new Error("cards are disabled");\n')  # refuses the harmless input too
 
 
 def patched(fix: tuple[str, str]) -> str:
@@ -278,6 +279,16 @@ def test_a_fix_that_renders_no_html_goes_to_a_human(tmp_path: Path) -> None:
     g = gates(result)
     assert g["gate2"][0] == "n/a" and NO_OUTPUT in g["gate2"][1], g
     assert result.outcome is VO.NEEDS_HUMAN_REVIEW  # never VERIFIED_FIXED
+
+
+@pytest.mark.usefixtures("docker")
+def test_a_fix_that_throws_on_every_input_never_passes(tmp_path: Path) -> None:
+    """D-107 lets a call that throws for an attack pass for that call. A fix that throws for the
+    harmless input too has rendered nothing at all: it must never be VERIFIED_FIXED."""
+    result = run_verify(tmp_path, patched(THROWS_FIX))
+    g = gates(result)
+    assert g["gate2"][0] == "n/a" and NO_OUTPUT in g["gate2"][1], g  # the rule alone: a human
+    assert result.outcome is not VO.VERIFIED_FIXED, g  # (RED's test and the stub check fail too)
 
 
 # ---------- the whole pipeline, scripted models ----------
