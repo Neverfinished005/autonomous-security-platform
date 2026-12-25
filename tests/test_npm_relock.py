@@ -565,7 +565,13 @@ def _at_418(lock: dict[str, Any]) -> None:
     lock["packages"][""]["dependencies"]["lodash"] = "4.18.0"
 
 
-def _pipeline(postgres_dsn: str, tmp_path: Path, repo: Path, osv_file: Path) -> Any:
+def _pipeline(
+    postgres_dsn: str,
+    tmp_path: Path,
+    repo: Path,
+    osv_file: Path,
+    paths: tuple[str, ...] = ("package-lock.json", "src/*"),
+) -> Any:
     from autosp.db import create_tenant, tenant_session
     from autosp.github.client import GitHubClient
     from autosp.node.images import build_node_image
@@ -585,7 +591,7 @@ def _pipeline(postgres_dsn: str, tmp_path: Path, repo: Path, osv_file: Path) -> 
             tenant,
             tmp_path,
             repo=repo,
-            authorized_paths=("package-lock.json", "src/*"),
+            authorized_paths=paths,
             test_plan=JS,
         )
         deps = PipelineDeps(postgres_dsn, no_models, github=GitHubClient(gh.base_url, "tok"))

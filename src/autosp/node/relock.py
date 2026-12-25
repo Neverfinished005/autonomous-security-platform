@@ -81,7 +81,24 @@ def plan_npm(
     runner: Runner = sandbox_run,
     relocker: Runner = run_relock,
 ) -> UpgradePlan:
-    """One npm run that clears every copy of the package the finding's advisories affect."""
+    """One npm run that clears every copy of the package the finding's advisories affect. A pnpm or
+    yarn repo (Task 104, D-110) is re-locked by its own manager (autosp.node.relock_pm)."""
+    from autosp.node import locks, relock_pm  # here: they import this module
+
+    try:
+        chosen = locks.choose(repo)
+    except DepsError as exc:
+        raise UpgradeRefused(f"{exc}; not upgraded") from exc
+    if chosen.manager != "npm":
+        return relock_pm.plan_pm(
+            sca,
+            repo,
+            chosen,
+            major_jumps=major_jumps,
+            tests=tests,
+            runner=runner,
+            relocker=relocker,
+        )
     if PurePosixPath(sca.manifest).as_posix() != LOCK:
         raise UpgradeRefused(
             f"{sca.manifest}: autosp upgrades the repo's root package-lock.json only (where its "
@@ -171,8 +188,13 @@ def plan_npm(
     return _plan(sca, to, jump, new_raw.decode("utf-8"), record, also)
 
 
-def npm_copies(text: str, package: str) -> dict[str, str]:
-    """path -> version for every copy of package in a package-lock.json text ({} if unreadable)."""
+def npm_copies(text: str, package: str, lock: str = LOCK) -> dict[str, str]:
+    """path -> version for every copy of package in a package-lock.json text ({} if unreadable).
+    pnpm-lock.yaml and yarn.lock: lock entry -> version (Task 104)."""
+    from autosp.node import locks  # here: it imports this module
+
+    if lock in (locks.PNPM, locks.YARN):
+        return locks.copies(text, package, lock)
     try:
         entries = json.loads(text).get("packages") or {}
     except (ValueError, AttributeError):

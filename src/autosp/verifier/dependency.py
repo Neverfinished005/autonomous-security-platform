@@ -140,7 +140,7 @@ def verify_dependency_upgrade(
     left: list[str] = []  # D-108: every copy of an npm package still affected, by path
     try:
         if npm:
-            copies = npm_copies(new_text or "", sca.package)
+            copies = npm_copies(new_text or "", sca.package, sca.manifest)
             pinned = _top(copies, sca.package)
             hit = {
                 p: [a.label for a in sca.advisories if is_affected(v, a, "npm")]
