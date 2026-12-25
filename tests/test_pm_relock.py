@@ -218,7 +218,9 @@ def test_the_new_pnpm_lock_is_untrusted(tmp_path: Path, edit: Any, want: str) ->
 
 def test_nothing_the_new_copies_don_t_need_changes_or_goes() -> None:
     def g(**nodes: dict[str, str]) -> locks.Graph:
-        made = {i: locks.Node(*i.split("@"), "ab", deps) for i, deps in nodes.items()}
+        made = {
+            i: locks.Node(i.split("@")[0], i.split("@")[1], "ab", deps) for i, deps in nodes.items()
+        }
         return locks.Graph({k.split("@")[0]: k for k in nodes}, made, ())
 
     old = g(**{"a@1.0.0": {"t": "t@1.0.0"}, "t@1.0.0": {"b": "b@1.0.0"}, "b@1.0.0": {}})
