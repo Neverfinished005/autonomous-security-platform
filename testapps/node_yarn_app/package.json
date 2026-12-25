@@ -1,0 +1,14 @@
+{
+  "name": "autosp-node-yarn-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 104): npm_upgrade_app's dependencies (lodash 4.17.20 direct, minimist 1.2.5 through mkdirp), locked by yarn 1.22.22",
+  "main": "src/names.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "lodash": "4.17.20",
+    "mkdirp": "0.5.5"
+  }
+}

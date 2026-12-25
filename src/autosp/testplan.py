@@ -258,7 +258,8 @@ class TestPlan:
             )
         if self.dependencies not in ((), ("auto",)):
             raise TestSetupError(
-                'dependencies for JavaScript: "off" or "auto" (from package-lock.json)'
+                'dependencies for JavaScript: "off" or "auto" (from package-lock.json, '
+                "pnpm-lock.yaml or yarn.lock)"
             )
         bad_specs = [s for s in self.npm_skip_scripts if not NPM_SPEC.fullmatch(s)]
         if bad_specs or len(self.npm_skip_scripts) > MAX_ARGS:

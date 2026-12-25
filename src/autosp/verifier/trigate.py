@@ -360,6 +360,10 @@ def verify(
         )  # fmt: skip
 
     problems = checks.audit_diff(original, patch, finding.category, scan_with)
+    if plan.on_node:  # Task 104 (D-110): a pnpm repo's undeclared imports go to a human
+        from autosp.verifier.javascript_checks import undeclared
+
+        problems += undeclared(original, patch, red_src)
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,

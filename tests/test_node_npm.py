@@ -102,8 +102,9 @@ def test_every_lock_problem_is_named_at_once(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("files", "words"),
     [
-        ({}, "no package-lock.json"),
-        ({"yarn.lock": ""}, "found yarn.lock"),
+        ({}, "no lock file"),
+        ({"yarn.lock": ""}, "no '# yarn lockfile v1' header"),  # Task 104: yarn 1 is read
+        ({"bun.lock": ""}, "bun; autosp installs from npm, pnpm"),
         ({"package-lock.json": "{"}, "can't be read"),
         ({"package-lock.json": '{"lockfileVersion": 1, "dependencies": {}}'}, "reads 2 and 3"),
         ({"package-lock.json": '{"lockfileVersion": 3}'}, "no packages section"),

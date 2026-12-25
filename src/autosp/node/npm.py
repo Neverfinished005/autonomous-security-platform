@@ -37,7 +37,6 @@ Runner = Callable[[SandboxSpec], SandboxResult]
 
 REGISTRY = "https://registry.npmjs.org/"
 LOCKS = ("npm-shrinkwrap.json", "package-lock.json")  # npm prefers the shrinkwrap
-OTHER_LOCKS = ("yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb")
 MAX_PACKAGES = 3000
 MAX_BYTES = 1 << 30
 FETCH_TIMEOUT_S = 600.0
@@ -100,13 +99,14 @@ class Lock:
 
 
 def read_lock(repo: Path, platform: Platform) -> Lock:
-    """Every entry checked before anything is fetched; every problem named, not just the first."""
-    found = next((n for n in LOCKS if (repo / n).is_file()), None)
-    if found is None:
-        other = [n for n in OTHER_LOCKS if (repo / n).is_file()]
-        what = f"found {', '.join(other)}, but autosp" if other else "no package-lock.json; autosp"
-        raise DepsError(f"{what} installs from npm's package-lock.json only", LOCK_FIX)
-    return check_lock(found, (repo / found).read_bytes(), platform)
+    """Every entry checked before anything is fetched; every problem named, not just the first.
+    pnpm and yarn locks (Task 104, D-110) give the same Lock, with a layout autosp builds."""
+    from autosp.node import locks  # here: it imports this module
+
+    chosen = locks.choose(repo)
+    if chosen.manager != "npm":
+        return locks.read(repo, chosen, platform)
+    return check_lock(chosen.lock, (repo / chosen.lock).read_bytes(), platform)
 
 
 def check_lock(found: str, raw: bytes, platform: Platform | None) -> Lock:

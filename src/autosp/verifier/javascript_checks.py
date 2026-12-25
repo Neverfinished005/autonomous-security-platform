@@ -67,6 +67,23 @@ def _functions(hits: list[Hit], source: str) -> dict[tuple[str, int], tuple[int,
     return out
 
 
+def undeclared(
+    original: Path, patch: BluePatch, red_src: str | None
+) -> list[tuple[VerificationOutcome, str]]:
+    """Task 104 (D-110): in a pnpm repo, a package that RED's test or BLUE's patch newly imports
+    and package.json doesn't declare goes to a human, named (it loads only in autosp's layout)."""
+    from autosp.node import locks
+
+    sources = {
+        rel: ((original / rel).read_text("utf-8") if (original / rel).is_file() else "", new)
+        for rel, new in patch.patched_files.items()
+        if new is not None and rel.endswith(JS_FILES)
+    }
+    if red_src is not None:
+        sources["RED's test"] = ("", red_src)
+    return [(VO.NEEDS_HUMAN_REVIEW, line) for line in locks.undeclared(original, sources)]
+
+
 def audit_diff(
     original: Path, patch: BluePatch, category: str, scan: Scanner | None
 ) -> list[tuple[VerificationOutcome, str]]:

@@ -150,9 +150,10 @@ def _node_diagnose(run: UnitTestRun, plan: TestPlan, skipped: list[str]) -> tupl
     if (m := _NODE_MISSING.search(out)) and not m[1].startswith((".", "/")):
         pkg = m[1]
         fix = (
-            f"{pkg} is not in package-lock.json: add it to the repo's dependencies"
+            f"{pkg} is not in the repo's lock: add it to the repo's dependencies"
             if plan.dependencies
-            else 'set dependencies = "auto" for this repo (needs package-lock.json)'
+            else 'set dependencies = "auto" for this repo (needs package-lock.json, '
+            "pnpm-lock.yaml or yarn.lock)"
         )
         return f"missing package {pkg}", fix, False
     if _NODE_SERVICE.search(out):
