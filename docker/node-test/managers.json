@@ -1,0 +1,7 @@
+{
+  "_comment": "Task 104 (D-110): the package managers autosp re-locks with, one pinned copy per major, from registry.npmjs.org, checked by sha512 integrity at build (managers.mjs). Used only for upgrades (autosp.node.relock_pm); tests never run a manager. pnpm 12 is a native binary with an install script, so it is not carried.",
+  "pnpm-9": {"version": "9.15.9", "bin": "bin/pnpm.cjs", "integrity": "sha512-aARhQYk8ZvrQHAeSMRKOmvuJ74fiaR1p5NQO7iKJiClf1GghgbrlW1hBjDolO95lpQXsfF+UA+zlzDzTfc8lMQ=="},
+  "pnpm-10": {"version": "10.34.10", "bin": "bin/pnpm.cjs", "integrity": "sha512-0/VP2B0ZRYbSINWus5ieYnqjzQrYomFiuuKkpuCkF41emQVtjTP2MDSwYz2pQsf1n4Q7q6Nxapg3qCbJqqAeSg=="},
+  "pnpm-11": {"version": "11.29.1", "bin": "bin/pnpm.cjs", "integrity": "sha512-wTrf2/a6mt25cUyk3JU4gZ1JwW7T8UL/HVCcJZ34JTePaISqbGc7DGfe1dCOfKXgUjk6TWOPcu85gUcpiYNscw=="},
+  "yarn-1": {"version": "1.22.22", "bin": "bin/yarn.js", "integrity": "sha512-prL3kGtyG7o9Z9Sv8IPfBNrWTDmXB4Qbes8A9rEzt6wkJV8mUvoirjU0Mp3GGAU06Y0XQyA3/2/RQFVuK7MTfg=="}
+}
