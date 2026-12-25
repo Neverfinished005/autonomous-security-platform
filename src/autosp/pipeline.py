@@ -1441,6 +1441,10 @@ def _upgraded_tests(
         return
     with job_workspace(prefix="autosp-upgraded-") as tree:
         build_patched_tree(cfg.repo, patch, tree)
+        if (pkg := patch.patched_files.get("package.json")) is not None:
+            # D-108/D-110: the upgrade's own pin, checked in code; protected only from BLUE.
+            # yarn's install reads package.json with the lock (Task 104); Python's never has one.
+            (tree / "package.json").write_text(pkg, "utf-8")
         with prepared(tree, replace(cfg.tests, deps_dir=None), runner=deps.runner) as pair:
             yield pair
 

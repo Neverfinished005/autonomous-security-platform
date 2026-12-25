@@ -428,6 +428,11 @@ def test_jest_vitest_and_mocha_pass_from_pnpm_and_yarn_layouts(tmp_path: Path, l
         for runner in ("jest", "vitest", "mocha"):
             p = replace(ready, runner=runner, args=(f"{runner}/",))
             run = measure_baseline(repo, job_id="j", finding_id="f", usage=UsageLog(), plan=p).run
+            if lock == locks.YARN and runner == "vitest":
+                # vite is vitest's required peer; yarn 1 never installs peers (npm 7+ and pnpm
+                # do), so the lock has none and vitest fails here as under the repo's own yarn
+                assert not run.all_passed and "vite" in run.output, run.output[-2000:]
+                continue
             assert (run.ran, run.failures, run.errors) == (2, 0, 0), (
                 lock,
                 runner,
