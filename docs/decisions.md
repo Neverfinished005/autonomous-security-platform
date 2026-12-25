@@ -26,12 +26,41 @@ D-105 (2026-12-22, with the Task 100 brief) Node images and runners, npm depende
 Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051); D-106
 (2026-12-23) command injection for Node (amends D-055); D-107 (2026-12-23) XSS for Node server
 responses (amends D-041); D-108 (2026-12-24) npm lock upgrades with npm in a networked run (amends
-D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaScript (amends D-043).
+D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaScript (amends D-043);
+D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-102 and D-108).
 
 ## OPEN
 (none)
 
 ## DECIDED
+- **D-110 pnpm and yarn 1 lock files (DECIDED 2026-12-25, founder, approving the Task 104 brief;
+  amends D-102 and D-108).** A JavaScript repo that locks with pnpm or yarn classic is tested and
+  upgraded as an npm one is. Founder's answers:
+  - *Layout:* autosp builds a hoisted `node_modules` itself from the lock's dependency graph (with
+    D-102's fetch and unpack); no package manager runs for tests. In a pnpm repo, a package that
+    BLUE's patch or RED's test newly imports and package.json doesn't declare is never passed: a
+    human, with the package named (it loads in autosp's layout and fails under pnpm's).
+  - *Versions:* pnpm-lock.yaml `lockfileVersion: '9.0'` and yarn.lock v1 only; everything else
+    refused by name. A yarn entry with no sha512 integrity is refused, and the message says how to
+    refresh the lock.
+  - *Yarn berry (2 and later):* refused by name.
+  - *Yarn 1 upgrades:* in run_relock's throwaway networked sandbox, keeping only yarn.lock, with all
+    of D-108's conditions. `yarn upgrade NAME` was checked first and leaves an indirect copy where
+    it was (yarn 1.22.22, 2026-12-25), so autosp removes the package's entries from the lock copy
+    and `yarn install --ignore-scripts` resolves them again. If neither works safely, a human gets
+    the target version.
+  - *Manager binaries:* pinned tarballs from registry.npmjs.org, checked by sha512 when the Node
+    image is built (docker/node-test/managers.json), used only for upgrades. No corepack.
+  - *packageManager:* its major, run with autosp's pinned copy; a major autosp doesn't carry is
+    refused (carried: pnpm 9, 10, 11, all writing lock 9.0; yarn 1; pnpm 12 is a native binary
+    with an install script and is not). No field: the lock's own (9.0: pnpm 9; v1: yarn 1). More
+    than one lock and no packageManager: refused, naming the files.
+  - *registry.yarnpkg.com:* accepted; the tarball is fetched from registry.npmjs.org and checked
+    against the lock's integrity.
+  - *As built (Task 104):* the manager never sees package.json's `packageManager` or `devEngines`
+    (pnpm 10 and 11 download and run the exact version named, even with their settings off). pnpm's
+    lock records no parent ranges, so a copy pnpm leaves affected goes to a human, naming its
+    parents; yarn.lock's parent ranges are checked before the run, as npm's are. tasks/104.
 - **D-109 regression-test PRs for JavaScript (DECIDED 2026-12-24, founder, approving the Task 103
   brief; amends D-043).** After a human merges an autosp fix in a JavaScript repo, retention offers
   RED's verified test back as Python's does (hash-checked, re-run on GitHub's merge commit, a

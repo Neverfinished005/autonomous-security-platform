@@ -244,6 +244,9 @@ think it's worth doing. Section 3 ranks them.
 - **Update 2026-12-24 (Task 102, D-108):** JavaScript repos' package-lock.json findings are
   upgraded too (npm in a networked run, the new lock checked in code; indirect copies within their
   parents' ranges only). Not covered: yarn, pnpm, TypeScript, npm aliases; tasks/102.
+- **Update 2026-12-25 (Task 104, D-110):** pnpm-lock.yaml 9.0 and yarn.lock v1 too, for tests and
+  upgrades (autosp's pinned pnpm 9-11 or yarn 1 re-locks; the same checks). Not covered: yarn berry,
+  pnpm workspaces and catalogs, bun; tasks/104.
 
 ### L12. GitHub only; a local git checkout is required
 - **Where:** src/autosp/github/ (App, webhooks, PR flow), D-033, D-035; `run --github-repo` needs

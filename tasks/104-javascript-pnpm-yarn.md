@@ -1,7 +1,7 @@
 # Task 104: pnpm and yarn lock files for JavaScript
 
-Owner: founder (JavaScript pack, D-100). Status: PROPOSED 2026-12-24, waiting for the founder's
-answers (section 4). Builds on Task 100 (D-102, npm packages for tests from package-lock.json) and
+Owner: founder (JavaScript pack, D-100). Status: APPROVED 2026-12-25 with the founder's answers
+(section 4a, D-110), built in one push (section 8, "As built"). Builds on Task 100 (D-102, npm packages for tests from package-lock.json) and
 Task 102 (D-108, npm lock upgrades). No model call, no paid service.
 
 ## 1. Goal
@@ -71,7 +71,25 @@ Two pushes.
    registry). Accept those URLs, fetch from registry.npmjs.org and check the lock's integrity
    (proposed), or refuse them?
 
-## 5. Commits (two pushes)
+## 4a. Founder's answers (2026-12-25)
+1. Layout: autosp hoists from the lock; no package manager runs for tests. For pnpm repos, a
+   package that BLUE's patch or RED's test imports and package.json doesn't declare is never
+   passed: a human, with the package named.
+2. Versions: pnpm lock 9.0 and yarn v1 only, everything else refused by name. yarn v1 entries with
+   no sha512 integrity are refused, saying how to refresh the lock.
+3. Yarn berry: refused by name.
+4. Yarn classic upgrades: the throwaway networked sandbox, keeping only yarn.lock, with all of
+   D-108's conditions. First check that `yarn upgrade NAME` really updates an indirect dependency;
+   if not, remove that package's entries from the lock copy and let `yarn install
+   --ignore-scripts` resolve them again. If neither works safely, a human gets the target version.
+5. Manager binaries: pinned tarballs checked by integrity, used only for upgrades. No corepack.
+6. packageManager: its major with autosp's pinned copy; a major autosp doesn't carry is refused.
+   No field: the lock's own version. More than one lock and no packageManager: refused, naming
+   the files.
+7. registry.yarnpkg.com: accepted, fetched from registry.npmjs.org, checked against the lock.
+8. One push, not two (section 5's two pushes became one).
+
+## 5. Commits (two pushes, as proposed; built as one push)
 1. This brief.
 2. Push 1: lock readers and checks for pnpm 9.0 and yarn v1, hoisting, `prepared` dispatch,
    check-repo messages; testapps `node_pnpm_app` and `node_yarn_app` (the same small app and
@@ -91,3 +109,64 @@ No paid service; registry downloads only. The main risk is a layout that differs
 customer's manager builds (Q1): a test that passes in autosp's sandbox might not in their CI,
 which matters for RED's test and Gate 3's regression run. Running the real manager offline removes
 that risk at the cost of running it on untrusted input.
+
+## 8. As built (2026-12-25, one push)
+- `node/locks.py`: which lock (packageManager, else the only kind present), the pnpm 9.0 and yarn
+  v1 readers into npm.py's `Lock`, every problem named at once, and the hoisted layout (`hoist`):
+  breadth first, each package at the highest folder its parent sees that hides no copy another
+  package already relies on, else under its parent; checked at the end against Node's own lookup.
+  pnpm-lock.yaml is read with PyYAML's safe loader (new dependency: the standard library reads no
+  YAML; a hand parser of untrusted YAML was the riskier choice), aliases refused before loading.
+  yarn.lock v1 is read by a strict line parser that refuses anything outside yarn 1's format.
+- Same packages from all three locks (testapps/node_pnpm_app and node_yarn_app, npm_upgrade_app's
+  set). node_runners_app's own lock converted by real `pnpm import` gives npm's exact package set
+  (370 resolved, 321 installed); jest, vitest and mocha pass from the pnpm layout on the Node
+  image, jest and mocha from the yarn one (tests/fixtures/node_locks/runners). vitest fails from
+  the yarn lock, as under yarn 1 itself: vite is vitest's required peer, and yarn 1 never installs
+  peers (npm 7+ and pnpm do), so the lock has no vite. Tested as a failure, not hidden.
+- `node/relock_pm.py`: the upgrade (D-108's conditions). Checked with the real managers first
+  (2026-12-25): pnpm 9, 10 and 11 `update NAME --lockfile-only` upgrade an indirect copy and leave
+  only the two files; yarn 1.22.22 `upgrade NAME` leaves an indirect copy unchanged, so its entries
+  are removed from the lock copy and `yarn install --ignore-scripts --no-default-rc` resolves them
+  again. The new lock is compared package by package (name@version): integrity and dependencies of
+  every other package unchanged, nothing removed, only what the package's new copies need added,
+  pnpm's settings and project entry unchanged except the package's own value.
+- Managers in the Node image (docker/node-test/managers.json, managers.mjs): pnpm 9.15.9, 10.34.10,
+  11.29.1 and yarn 1.22.22, sha512-checked at build; +72 MB per image.
+- Pipeline: osv re-scan reads pnpm-lock.yaml and yarn.lock with npm's database; Gate 1 reads their
+  copies; the lodash 4.18.0 finding goes through the whole pipeline in each lock with no model
+  calls (verified, PR with the lock and package.json).
+- pnpm's strictness: `javascript_checks.undeclared`, called from Gate 3 for Node plans: in a pnpm
+  repo a new bare import (not relative, not node:, not a builtin) of a package package.json
+  doesn't declare is NEEDS_HUMAN_REVIEW, named. Shared code touched: trigate.py (four lines, Node
+  plans only; TypeScript gets it through the same Node base) and the npm/pnpm/yarn lock names in
+  osv_rescan.py and dependency.py. Python unchanged.
+
+Differences from the brief and the answers:
+- **packageManager and devEngines are never given to the manager.** pnpm 10 and 11 download and run
+  the exact pnpm version the field names (seen: pnpm 10.34.10 ran 10.12.1), and pnpm 11 still did
+  with `manage-package-manager-versions=false`. package.json in the patch keeps the field.
+- **pnpm's parents' ranges are checked after the run, not before.** pnpm-lock.yaml records only
+  resolved versions for indirect dependencies, so a copy pnpm leaves affected goes to a human,
+  naming the parents that keep it. yarn.lock records each parent's range, so yarn's are checked
+  before the run, as npm's are.
+- pnpm 11 is carried (it writes lock 9.0 too); pnpm 12 is refused (a native binary with an install
+  script). pnpm-workspace.yaml or .pnpmfile.cjs, and yarn's .yarnrc, refuse an upgrade: their
+  settings would not reach the manager in the sandbox.
+- The package's removed old entries pair with its new ones in the PR's change list (lowest first).
+- **Shared fix found by the yarn pipeline test:** package.json is protected from BLUE, so the
+  regression tree of an npm upgrade never had the rewritten pin (unseen: npm's install reads only
+  its lock). pipeline._upgraded_tests now writes the upgrade's package.json; Python unchanged.
+
+Not covered:
+- yarn 1's lock records no os or cpu, so every optional platform package is fetched and unpacked
+  (counts against the 1 GiB limit); pnpm's are skipped by platform as npm's are.
+- The undeclared-import check reads JavaScript source with a regex (require, import, import()),
+  not a parser; a computed require name is not seen. It covers RED's test and BLUE's changed files
+  only, not what a declared package itself loads undeclared (pnpm would also refuse that).
+- pnpm locks with more than one YAML document (pnpm's env lockfile for configDependencies) are
+  refused as unreadable. pnpm `workspace:` and `link:` dependencies are refused; `catalog:` specs
+  install (the lock holds the resolved version) but refuse an upgrade (not a registry range).
+- A yarn 1 repo whose tests need an uninstalled peer fails in autosp as under its own yarn; autosp
+  does not add peers.
+- No regression-test PR change: D-109 is unchanged (RED's test runs with `node --test`).

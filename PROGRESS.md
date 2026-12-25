@@ -3,6 +3,19 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-25, Task 104 (D-110), one push: pnpm and yarn 1 lock files for JavaScript. pnpm-lock.yaml
+  9.0 and yarn.lock v1 are read into the same hash-checked install as package-lock.json, with a
+  hoisted node_modules autosp builds and checks (no manager runs for tests); berry, other versions,
+  bun, workspaces, non-registry and integrity-less entries refused by name; packageManager picks
+  the lock and the major, more than one lock without it is refused. registry.yarnpkg.com URLs are
+  fetched from registry.npmjs.org. Upgrades (`SCA`): autosp's pinned pnpm 9/10/11 (`update NAME
+  --lockfile-only`) or yarn 1.22.22 (the package's entries removed, then `yarn install
+  --ignore-scripts`: `yarn upgrade` leaves indirect copies, checked) in the networked sandbox,
+  D-108's checks on the new lock. The manager never sees packageManager (pnpm fetches and runs the
+  version it names). In a pnpm repo, an undeclared import in RED's test or BLUE's patch goes to a
+  human. testapps/node_pnpm_app and node_yarn_app; the lodash finding verified with a PR from each.
+  New dependency: PyYAML (pnpm-lock.yaml). tasks/104 "As built" lists what's not covered.
+  Next: Task 105 brief (check-repo on 5 real open-source JavaScript repos), waiting for approval.
 - Task 307 (2026-12-24; built as Task 068, renumbered under D-100 to 300, then to 307 because
   the Java plan holds 300-306): increment 1 of the ingestion plan
   (D:\autosp-validation\bench\INGESTION-PLAN.md), paths and CWE only. SARIF paths are
