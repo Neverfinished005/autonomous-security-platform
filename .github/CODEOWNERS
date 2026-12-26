@@ -1,0 +1,16 @@
+# Who GitHub asks to review a pull request (language ownership: AGENTS.md, D-100). Last match wins.
+# Asking only: the "Protect main" ruleset doesn't require an approval yet.
+/src/autosp/node/                    @JA7M1N
+/docker/node-test/                   @JA7M1N
+/src/autosp/lang/javascript.py       @JA7M1N
+/src/autosp/verifier/                @JA7M1N
+/src/autosp/lang/typescript.py       @Neverfinished005
+/docker/node-test/autosp/ts-hooks.cjs @Neverfinished005
+/dashboard/                          @yug0973
+/src/autosp/java/                    @yug0973
+/docker/java-test/                   @yug0973
+
+# What guards every push and merge
+/.github/                            @Neverfinished005 @JA7M1N
+/.githooks/                          @Neverfinished005 @JA7M1N
+/scripts/                            @Neverfinished005 @JA7M1N
