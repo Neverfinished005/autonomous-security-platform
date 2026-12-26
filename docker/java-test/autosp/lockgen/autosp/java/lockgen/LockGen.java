@@ -16,7 +16,7 @@ import org.apache.maven.model.building.DefaultModelBuilderFactory;
 import org.apache.maven.model.building.DefaultModelBuildingRequest;
 import org.apache.maven.model.building.FileModelSource;
 import org.apache.maven.model.building.ModelBuildingRequest;
-import org.apache.maven.model.building.ModelSource;
+import org.apache.maven.model.building.ModelSource2;
 import org.apache.maven.model.resolution.ModelResolver;
 import org.apache.maven.model.resolution.UnresolvableModelException;
 import org.apache.maven.repository.internal.MavenRepositorySystemUtils;
@@ -179,7 +179,7 @@ public final class LockGen {
     /** Parent and import poms from Maven Central only. */
     final class CentralOnly implements ModelResolver {
         @Override
-        public ModelSource resolveModel(String g, String a, String v) throws UnresolvableModelException {
+        public ModelSource2 resolveModel(String g, String a, String v) throws UnresolvableModelException {
             try {
                 ArtifactResult r = system.resolveArtifact(session,
                         new ArtifactRequest(new DefaultArtifact(g, a, "", "pom", v), List.of(CENTRAL), null));
@@ -190,12 +190,12 @@ public final class LockGen {
         }
 
         @Override
-        public ModelSource resolveModel(Parent p) throws UnresolvableModelException {
+        public ModelSource2 resolveModel(Parent p) throws UnresolvableModelException {
             return resolveModel(p.getGroupId(), p.getArtifactId(), p.getVersion());
         }
 
         @Override
-        public ModelSource resolveModel(Dependency d) throws UnresolvableModelException {
+        public ModelSource2 resolveModel(Dependency d) throws UnresolvableModelException {
             return resolveModel(d.getGroupId(), d.getArtifactId(), d.getVersion());
         }
 
