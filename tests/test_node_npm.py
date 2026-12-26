@@ -96,7 +96,26 @@ def test_every_lock_problem_is_named_at_once(tmp_path: Path) -> None:
         npm.read_lock(repo, X64)
     words = ["from-git", "other-registry", "sha1-only", "linked", "packages/local", "mac-only"]
     assert "7 problem(s)" in str(exc.value) and all(w in str(exc.value) for w in words)
-    assert "npm install --package-lock-only" in exc.value.fix
+    assert "sha1-only@1.0.0: sha1 integrity only" in str(exc.value)
+    assert exc.value.fix == f"{npm.LOCK_FIX}; then {npm.STALE_FIX}"
+
+
+def test_entries_npm_keeps_on_regenerating_get_the_entry_fix(tmp_path: Path) -> None:
+    """Task 105, two real locks: sha1 entries, and entries with neither resolved nor integrity."""
+    repo = write_lock(
+        tmp_path / "app",
+        {
+            "node_modules/old": entry("old") | {"integrity": "sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+            "node_modules/bare": {"version": "1.0.0", "license": "MIT"},
+        },
+    )
+    with pytest.raises(DepsError) as exc:
+        npm.read_lock(repo, X64)
+    assert "old@1.0.0: sha1 integrity only" in str(exc.value)
+    assert "bare@1.0.0: no resolved URL in the lock" in str(exc.value) and "None" not in str(
+        exc.value
+    )
+    assert exc.value.fix == npm.STALE_FIX
 
 
 @pytest.mark.parametrize(

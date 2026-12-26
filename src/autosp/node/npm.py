@@ -47,6 +47,26 @@ UNSUPPORTED = {
     "better-sqlite3 13 or later ships its binary in the package",
 }
 LOCK_FIX = "regenerate the lock with npm 9 or later: npm install --package-lock-only"
+# Task 105: npm 11 keeps an entry's sha1 or missing integrity when it regenerates; removing the
+# entries makes it fetch them again (tested on two real locks, same versions).
+STALE_FIX = (
+    "delete the entries named above from package-lock.json, then run npm install "
+    "--package-lock-only (npm keeps what an entry already has, so regenerating alone doesn't help)"
+)
+
+
+def no_sha512(integrity: object) -> str:
+    """Why an entry's integrity isn't a sha512 one, in the customer's terms."""
+    text = str(integrity or "")
+    return (
+        "sha1 integrity only"
+        if text.startswith("sha1-")
+        else "no integrity"
+        if not text
+        else ("no sha512 integrity")
+    )
+
+
 NAME = re.compile(r"(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
 SPEC = re.compile(
@@ -123,6 +143,7 @@ def check_lock(found: str, raw: bytes, platform: Platform | None) -> Lock:
     if not isinstance(entries, dict):
         raise DepsError(f"{found}: no packages section", LOCK_FIX)
     problems: list[str] = []
+    stale = 0  # entries the manager keeps as they are when it regenerates (STALE_FIX)
     packages: list[NpmPackage] = []
     skipped: list[str] = []
     for path, entry in entries.items():
@@ -155,6 +176,10 @@ def check_lock(found: str, raw: bytes, platform: Platform | None) -> Lock:
             else:
                 problems.append(f"{spec}: not for {platform.os} {platform.cpu} {platform.libc}")
             continue
+        if entry.get("resolved") is None:
+            stale += 1  # an npm quirk: some entries lose both resolved and integrity
+            problems.append(f"{spec}: no resolved URL in the lock")
+            continue
         if entry.get("resolved") != tarball_url(name, version):
             problems.append(
                 f"{spec}: from {entry.get('resolved')!r}; autosp fetches from the npm registry only"
@@ -162,7 +187,8 @@ def check_lock(found: str, raw: bytes, platform: Platform | None) -> Lock:
             continue
         m = _SHA512.search(str(entry.get("integrity") or ""))
         if m is None:
-            problems.append(f"{spec}: no sha512 integrity (npm 7 or later writes one)")
+            stale += 1
+            problems.append(f"{spec}: {no_sha512(entry.get('integrity'))}")
             continue
         sha = base64.b64decode(m[1]).hex()
         packages.append(NpmPackage(path, name, version, sha, bool(entry.get("hasInstallScript"))))
@@ -170,7 +196,10 @@ def check_lock(found: str, raw: bytes, platform: Platform | None) -> Lock:
         problems.append(f"{len(packages)} packages; autosp installs at most {MAX_PACKAGES}")
     if problems:
         raise DepsError(
-            f"{found}: {len(problems)} problem(s):\n  " + "\n  ".join(problems), LOCK_FIX
+            f"{found}: {len(problems)} problem(s):\n  " + "\n  ".join(problems),
+            STALE_FIX
+            if stale == len(problems)
+            else LOCK_FIX + (f"; then {STALE_FIX}" * bool(stale)),
         )
     sha256 = hashlib.sha256(raw).hexdigest()
     return Lock(found, sha256, tuple(packages), tuple(skipped))

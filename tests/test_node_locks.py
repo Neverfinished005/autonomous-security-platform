@@ -266,8 +266,18 @@ def test_yarn_lock_problems_are_all_named(tmp_path: Path) -> None:
         npm.read_lock(tmp_path, X64)
     text = str(exc.value)
     assert "3 problem(s)" in text and "codeload.github.com" in text
-    assert "c@1.0.0: no sha512 integrity" in text and "d@github:x/d (package.json)" in text
-    assert "delete yarn.lock and run yarn install" in exc.value.fix  # how to refresh the lock
+    assert "c@1.0.0: sha1 integrity only" in text and "d@github:x/d (package.json)" in text
+    # mixed problems: the full refresh, or the stale entries alone (yarn keeps a sha1 one)
+    assert exc.value.fix == f"{locks.YARN_FIX}; or {locks.YARN_STALE_FIX}"
+
+
+def test_a_yarn_lock_with_only_sha1_entries_gets_the_entry_fix(tmp_path: Path) -> None:
+    text = YARN_HEAD + yarn_block("a@^1.0.0", "1.0.0", integrity="sha1-abc=")
+    write(tmp_path, {locks.YARN: text, "package.json": {"dependencies": {"a": "^1.0.0"}}})
+    with pytest.raises(DepsError) as exc:
+        npm.read_lock(tmp_path, X64)
+    assert "a@1.0.0: sha1 integrity only" in str(exc.value)
+    assert exc.value.fix == locks.YARN_STALE_FIX
 
 
 @pytest.mark.parametrize(
