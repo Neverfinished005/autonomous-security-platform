@@ -1,0 +1,8 @@
+{
+  // shared settings, as many repos keep them
+  "compilerOptions": {
+    "strict": true,
+    "baseUrl": "./src",
+    "paths": { "@lib/*": ["lib/*"] }, /* aliases resolved by ts-hooks.cjs */
+  },
+}
