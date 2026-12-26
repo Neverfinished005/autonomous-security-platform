@@ -111,6 +111,12 @@ def _test_flags(p: argparse.ArgumentParser) -> None:
     )
     p.add_argument("--postgres-url-env", help="the database URL variable (DATABASE_URL)")
     p.add_argument(
+        "--test-left-out",
+        action="append",
+        help="what the narrowing --test-arg values leave out, e.g. browser tests (repeatable); "
+        "check-repo then says READY (narrowed) (Task 105)",
+    )
+    p.add_argument(
         "--repo-policy",
         help="use this repo entry of tenant_policies.toml (default: --github-repo); "
         "no GitHub client (Task 058)",
@@ -136,6 +142,7 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         postgres_url_env=args.postgres_url_env,
         language=args.language,
         node=args.node,
+        left_out=tuple(args.test_left_out) if getattr(args, "test_left_out", None) else None,
     )
 
 

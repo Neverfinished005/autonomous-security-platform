@@ -87,19 +87,28 @@ class Report:
     certain: bool = True  # False when the cause was read from test output, not counts
     excerpt: str = ""
     workspace_mib: float | None = None  # Task 057: the repo copy each test run gets
+    left_out: list[str] = field(default_factory=list)  # Task 105: the operator narrowed the run
 
     @property
     def ready(self) -> bool:
         return self.exit_code == READY
 
+    @property
+    def verdict(self) -> str:
+        """A narrowed run is never plain READY (Task 105)."""
+        if self.ready and self.left_out:
+            return "READY (narrowed)"
+        return {READY: "READY", NOT_READY: "NOT READY", REFUSED: "REFUSED"}[self.exit_code]
+
     def as_dict(self) -> dict[str, Any]:
-        return {**asdict(self), "ready": self.ready}
+        return {**asdict(self), "ready": self.ready, "verdict": self.verdict}
 
     def render(self) -> str:
         lines = [f"check-repo (authorization: {self.authorization})"]
         lines += [f"  {s.status:<4} {s.name}: {s.detail}" for s in self.steps]
-        verdict = {READY: "READY", NOT_READY: "NOT READY", REFUSED: "REFUSED"}[self.exit_code]
-        lines.append(f"{verdict}")
+        lines.append(self.verdict)
+        if self.left_out:
+            lines.append(f"  left out (operator's test_args): {'; '.join(self.left_out)}")
         if self.cause:
             lines.append(f"  cause{'' if self.certain else ' (likely)'}: {self.cause}")
         if self.fix:
@@ -305,7 +314,7 @@ def check(
     """The readiness report: refused (exit 3) is setup, not ready (exit 1) is the suite."""
     if not authorization.strip():
         raise TestSetupError("no authorization basis recorded for this check")
-    report = Report(authorization)
+    report = Report(authorization, left_out=list(plan.left_out))
     deps = ", ".join(plan.dependencies) or "off"
     args = " ".join(plan.args) or "(default)"
     picks = [f"extra {e}" for e in plan.extras] + [f"group {g}" for g in plan.groups]
