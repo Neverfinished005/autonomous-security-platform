@@ -96,7 +96,26 @@ def test_every_lock_problem_is_named_at_once(tmp_path: Path) -> None:
         npm.read_lock(repo, X64)
     words = ["from-git", "other-registry", "sha1-only", "linked", "packages/local", "mac-only"]
     assert "7 problem(s)" in str(exc.value) and all(w in str(exc.value) for w in words)
-    assert "npm install --package-lock-only" in exc.value.fix
+    assert "sha1-only@1.0.0: sha1 integrity only" in str(exc.value)
+    assert exc.value.fix == f"{npm.LOCK_FIX}; then {npm.STALE_FIX}"
+
+
+def test_entries_npm_keeps_on_regenerating_get_the_entry_fix(tmp_path: Path) -> None:
+    """Task 105, two real locks: sha1 entries, and entries with neither resolved nor integrity."""
+    repo = write_lock(
+        tmp_path / "app",
+        {
+            "node_modules/old": entry("old") | {"integrity": "sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+            "node_modules/bare": {"version": "1.0.0", "license": "MIT"},
+        },
+    )
+    with pytest.raises(DepsError) as exc:
+        npm.read_lock(repo, X64)
+    assert "old@1.0.0: sha1 integrity only" in str(exc.value)
+    assert "bare@1.0.0: no resolved URL in the lock" in str(exc.value) and "None" not in str(
+        exc.value
+    )
+    assert exc.value.fix == npm.STALE_FIX
 
 
 @pytest.mark.parametrize(
@@ -307,6 +326,26 @@ def test_fetch_keeps_only_files_that_match_the_lock(tmp_path: Path) -> None:
     npm.fetch(lock, plan, cache, scripted())  # all cached: no download at all
 
 
+def test_an_unpack_timeout_names_the_package_count(tmp_path: Path) -> None:
+    """Task 105: repo A's 1179 packages ran out of time; the message said only "(timed out): "."""
+    data = b"a tarball"
+    sha = hashlib.sha512(data).hexdigest()
+    lock = npm.Lock(
+        "package-lock.json",
+        "0" * 64,
+        (npm.NpmPackage("node_modules/a", "a", "1.0.0", sha, False),),
+        (),
+    )
+    cache = npm.npm_cache(tmp_path / "cache")
+    (tmp_path / f"{sha}.tgz").write_bytes(data)
+    cache.put(tmp_path / f"{sha}.tgz", sha)
+    slow = scripted(SandboxResult(-1, "", "", True, 600.0, "c"))
+    (dest := tmp_path / "dest").mkdir()
+    with pytest.raises(DepsError) as exc:
+        npm.unpack(lock, cache, dest, slow)
+    assert str(exc.value) == "unpacking the npm packages failed (over 600 s for 1 packages)"
+
+
 # ---------- runners and the plan ----------
 
 
@@ -494,6 +533,23 @@ def test_runners_from_the_lock_pass_on_the_node_image(
         assert run.errors >= 1 and not run.all_passed, run.output
         return
     assert (run.ran, run.failures, run.errors) == (2, 0, 0) and run.all_passed, run.output
+
+
+def test_vitest_with_a_config_file_runs_from_read_only_node_modules(
+    runners_app: Any, tmp_path: Path
+) -> None:
+    """Task 105 (repo C): vite compiles vitest.config.* into node_modules/.vite-temp, which is
+    read-only here (EROFS); autosp's vitest command compiles it in memory instead."""
+    ready, _, _ = runners_app
+    repo = tmp_path / "repo"
+    shutil.copytree(RUNNERS_APP, repo, ignore=shutil.ignore_patterns("node_modules"))
+    (repo / "vitest.config.mjs").write_text(
+        "export default { test: { include: ['vitest/**/*.test.js'] } }\n"
+    )
+    plan = replace(ready, runner="vitest", args=())
+    run = measure_baseline(repo, job_id="j", finding_id="f", usage=UsageLog(), plan=plan).run
+    assert (run.ran, run.failures, run.errors) == (2, 0, 0) and run.all_passed, run.output
+    assert "--configLoader" in plan.command()  # without it: EROFS, ran=0 (checked)
 
 
 def test_no_runner_picks_up_a_retained_test(runners_app: Any, tmp_path: Path) -> None:

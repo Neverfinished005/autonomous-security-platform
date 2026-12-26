@@ -318,8 +318,8 @@ def _downgrade(lock: dict[str, Any]) -> None:
     ("edit", "why"),
     [
         (_off_registry, "fetches from the npm registry only"),
-        (_no_integrity, "no sha512 integrity"),
-        (_sha1, "no sha512 integrity"),
+        (_no_integrity, "lodash@[^:]+: no integrity"),
+        (_sha1, "lodash@[^:]+: sha1 integrity only"),
         (_lock_version, "changes lock settings"),
         (_unneeded, "node_modules/mkdirp 0.5.5 -> 0.5.6"),
         (_removal, "node_modules/mkdirp 0.5.5 -> removed"),

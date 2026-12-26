@@ -3,6 +3,17 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-26, Task 105 (D-111), one push: check-repo on 5 real JavaScript repos (4 Node servers
+  with Postgres), before and after fixes. Before: 0 READY (B NOT READY, 4 REFUSED). After: C READY
+  (Express 5, Vitest, 149 tests), B READY (narrowed) (Playwright tests left out), A, D and E still
+  REFUSED on their own locks (sha1-only or bare entries), now with a fix line that works (tested:
+  npm 11 and yarn 1.22 keep such entries when they regenerate). Fixed: those lock messages and fix
+  lines; vitest 3.1+ compiles its config in memory (vite wrote it to read-only node_modules);
+  READY (narrowed) with `test_left_out`; a runner hint when `npm test` runs another runner; the
+  unpack timeout message; the evidence pack's "no regression-test PR yet". Projected on copies,
+  the next blockers are native modules (sqlite3, bcrypt), A's self-started docker-compose
+  Postgres, and a 1179-package unpack on Windows Docker. MongoDB recorded as not supported (gaps
+  L3). tasks/105 sections 7 and 8 have the table and the proposals; no new brief (founder).
 - 2026-12-25, Task 104 (D-110), one push: pnpm and yarn 1 lock files for JavaScript. pnpm-lock.yaml
   9.0 and yarn.lock v1 are read into the same hash-checked install as package-lock.json, with a
   hoisted node_modules autosp builds and checks (no manager runs for tests); berry, other versions,

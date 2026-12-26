@@ -253,6 +253,7 @@ def test_fallback_audit_status_and_cost_are_honest(pack) -> None:  # type: ignor
     assert (
         "Python repositories (3.10-3.14" in md
         and "JavaScript repositories" in md
+        and "regression-test PRs run with node --test" in md  # Task 103 shipped them
         and "not a guarantee" in md
     )
 

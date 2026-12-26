@@ -48,9 +48,12 @@ LOCK_MAJOR = {"pnpm": "9", "yarn": "1"}
 YARN_REGISTRY = "https://registry.yarnpkg.com/"
 ROOT_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
 PNPM_FIX = "regenerate the lock with pnpm 9 to 11: pnpm install --lockfile-only"
-YARN_FIX = (
-    "refresh the lock with yarn 1.22: delete yarn.lock and run yarn install (yarn 1.10 or later "
-    "writes a sha512 integrity for every package)"
+YARN_FIX = "refresh the lock with yarn 1.22: delete yarn.lock and run yarn install"
+# Task 105: yarn 1.22 keeps an entry's sha1 integrity on install; a removed entry is fetched
+# again with the registry's sha512 (tested on a real lock: 104 entries).
+YARN_STALE_FIX = (
+    "delete the entries named above from yarn.lock, then run yarn install with yarn 1.22 (yarn "
+    "keeps what an entry already has; versions may move within their ranges, so review the diff)"
 )
 _PM = re.compile(r"(npm|pnpm|yarn|bun)@(\d+)\.\d+\.\d+(?:[-+][\w.+=/-]*)?")
 _SHA512 = re.compile(r"(?:^|\s)sha512-([A-Za-z0-9+/]{86}==)(?:\s|$)")
@@ -315,6 +318,7 @@ def _yarn(raw: bytes, pkg: dict[str, Any] | None, platform: npm.Platform | None)
         )
     entries = _yarn_entries(text)
     problems: list[str] = []
+    stale = 0  # entries yarn keeps as they are on install (YARN_STALE_FIX)
     ids: dict[int, str] = {}  # one node per block: its first spec
     for spec, e in entries.items():
         ids.setdefault(id(e), spec)
@@ -342,7 +346,8 @@ def _yarn(raw: bytes, pkg: dict[str, Any] | None, platform: npm.Platform | None)
             continue
         sha = _sha(e.get("integrity"))
         if sha is None:
-            problems.append(f"{name}@{version}: no sha512 integrity")
+            stale += 1
+            problems.append(f"{name}@{version}: {npm.no_sha512(e.get('integrity'))}")
             continue
         deps: dict[str, str] = {}
         for section in ("dependencies", "optionalDependencies"):
@@ -366,7 +371,12 @@ def _yarn(raw: bytes, pkg: dict[str, Any] | None, platform: npm.Platform | None)
                     )
                 else:
                     root[dep] = ids[id(target)]
-    return _finish(YARN, root, nodes, set(), problems, YARN_FIX)
+    fix = (
+        YARN_STALE_FIX
+        if stale == len(problems)
+        else YARN_FIX + f"; or {YARN_STALE_FIX}" * bool(stale)
+    )
+    return _finish(YARN, root, nodes, set(), problems, fix)
 
 
 def _finish(
