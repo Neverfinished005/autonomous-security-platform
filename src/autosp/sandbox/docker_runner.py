@@ -61,6 +61,7 @@ COPY_WRAPPER = (
 # times kept, autosp's own dirs and node_modules skipped (mounted read-only on top), then the
 # command.
 NODE_IMAGE_PREFIX = "autosp-node:"
+JAVA_IMAGE_PREFIX = "autosp-java:"  # Task 302: no Python in it either (tasks/300, trap 6)
 COPY_WRAPPER_SH = (
     "sh", "-c",
     f"cd {SRC_TARGET} || exit 125\n"
@@ -200,8 +201,8 @@ def build_run_args(spec: SandboxSpec, name: str, *, detach: bool = False) -> lis
         for d in PROTECTED_DIRS:  # not `name`: that is the container's name
             if (ws / d).is_dir():
                 ws_args += ["--mount", f"type=bind,src={ws / d},dst=/workspace/{d},readonly"]
-        node = spec.image.startswith(NODE_IMAGE_PREFIX)
-        command = (*(COPY_WRAPPER_SH if node else COPY_WRAPPER), *command)
+        no_python = spec.image.startswith((NODE_IMAGE_PREFIX, JAVA_IMAGE_PREFIX))
+        command = (*(COPY_WRAPPER_SH if no_python else COPY_WRAPPER), *command)
     else:
         ws_mode = "" if spec.workspace_writable else ",readonly"
         ws_args = ["--mount", f"type=bind,src={ws},dst=/workspace{ws_mode}"]
@@ -290,7 +291,9 @@ def run_relock(spec: SandboxSpec) -> SandboxResult:
 
     Same rule as run_fetch: every other control stays. The workspace holds only the lock inputs
     autosp copied (pyproject.toml and the lock, or requirements.in and .txt), and the tool runs
-    with source builds off, so no package code runs here."""
+    with source builds off, so no package code runs here. D-302 (Task 303) widens it to the
+    operator's `java-lock`: autosp's LockGen, given only a copy of pom.xml, with no Maven plugin
+    or build extension loaded."""
     return _run_networked(spec, "relock")
 
 

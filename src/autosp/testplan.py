@@ -62,6 +62,13 @@ NPM_SPEC = re.compile(
 NODE_ENV_RESERVED = re.compile(
     r"NODE_OPTIONS|NODE_PATH|NODE_V8_COVERAGE|NODE_TLS_.*|NODE_EXTRA_CA_CERTS|NPM_CONFIG_.*", re.I
 )
+# Task 302, D-300: languages whose tests run on autosp's Java images.
+JAVA_LANGUAGES = frozenset({"java"})
+DEFAULT_JAVA = "21"
+# What the JVM, javac or a build tool would read as settings (D-301: autosp sets the JVM's own).
+JAVA_ENV_RESERVED = re.compile(
+    r"JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|CLASSPATH|JAVA_HOME|MAVEN_.*|GRADLE_.*", re.I
+)
 MAX_ENV, MAX_ENV_VALUE = 32, 4096
 TEST_MEMORY = f"{512 + WORKSPACE_MIB}m"  # the writable copy is tmpfs, counted in container memory
 # -vv: the summary keeps each failure's exception type, which the parser needs; -rs: skip reasons,
@@ -167,6 +174,7 @@ class TestPlan:
     language: str = "python"  # Task 064: which language pack and verifier checks apply
     node: str = DEFAULT_NODE  # Task 100: Node major for NODE_LANGUAGES (config/node_images.toml)
     npm_skip_scripts: tuple[str, ...] = ()  # D-102: name@version unpacked with scripts not run
+    java: str = DEFAULT_JAVA  # Task 302: JDK major for JAVA_LANGUAGES (config/java_images.toml)
     left_out: tuple[str, ...] = ()  # Task 105: what the operator's test_args leave out
 
     @property
@@ -178,8 +186,12 @@ class TestPlan:
         return self.language in NODE_LANGUAGES
 
     @property
+    def on_java(self) -> bool:
+        return self.language in JAVA_LANGUAGES
+
+    @property
     def env(self) -> tuple[tuple[str, str], ...]:
-        if self.on_node:  # a writable home: vitest keeps a token file there (/tmp is a tmpfs)
+        if self.on_node or self.on_java:  # a writable home (vitest keeps a token file there)
             return (("HOME", "/tmp"), *self.test_env)
         base = (("PYTHONDONTWRITEBYTECODE", "1"),)
         return base + ((("PYTHONPATH", DEPS_TARGET),) if self.deps_dir else ()) + self.test_env
@@ -215,6 +227,8 @@ class TestPlan:
             raise TestSetupError('dependencies: "off", "auto" or a list of requirements files')
         if self.on_node:
             self._check_node()
+        elif self.on_java:
+            self._check_java()
         elif self.runner not in RUNNERS:
             raise TestSetupError(f"test runner must be one of {sorted(RUNNERS)}: {self.runner!r}")
         elif self.python not in load_images():
@@ -282,13 +296,51 @@ class TestPlan:
                 "are autosp's)"
             )
 
+    def _check_java(self) -> None:
+        """Task 302, D-300 and D-301: the runner, JDK and settings Java allows."""
+        from autosp.java.images import load_java_images
+        from autosp.java.runners import RUNNERS as JAVA_RUNNERS
+
+        if self.runner not in JAVA_RUNNERS:
+            raise TestSetupError(
+                f"test runner must be one of {sorted(JAVA_RUNNERS)}: {self.runner!r}"
+            )
+        if self.java not in load_java_images():
+            raise TestSetupError(
+                f"Java {self.java} is not supported; autosp runs {', '.join(load_java_images())}"
+            )
+        if self.dependencies not in ((), ("auto",)):
+            raise TestSetupError(
+                'dependencies for Java: "off" or "auto" (from autosp-java.lock, which '
+                "python -m autosp java-lock makes)"
+            )
+        if self.args:
+            raise TestSetupError("test_args are not offered for Java: autosp runs the whole suite")
+        if self.extras or self.groups:
+            raise TestSetupError("dependency_extras / dependency_groups are for Python's uv.lock")
+        if self.npm_skip_scripts:
+            raise TestSetupError("npm_skip_install_scripts is for JavaScript")
+        bad = [k for k, _ in self.test_env if JAVA_ENV_RESERVED.fullmatch(k)]
+        if bad:
+            raise TestSetupError(
+                f"test_env: {bad[0][:40]!r} is not allowed for Java (JAVA_TOOL_OPTIONS, "
+                "JDK_JAVA_OPTIONS, _JAVA_OPTIONS, CLASSPATH, JAVA_HOME, MAVEN_* and GRADLE_* "
+                "are autosp's or a build tool's)"
+            )
+
     @property
     def version(self) -> str:
-        """The language's version as the operator writes it: "3.11", or Node "24"."""
+        """The language's version as the operator writes it: "3.11", Node "24" or Java "21"."""
+        if self.on_java:
+            return self.java
         return self.node if self.on_node else self.python
 
     @property
     def image(self) -> str:
+        if self.on_java:
+            from autosp.java.images import java_image_tag, load_java_images
+
+            return java_image_tag(load_java_images()[self.java])
         if self.on_node:
             from autosp.node.images import load_node_images, node_image_tag
 
@@ -297,12 +349,18 @@ class TestPlan:
 
     @property
     def label(self) -> str:
+        if self.on_java:
+            return f"{self.runner} on Java {self.java}"
         if self.on_node:
             return f"{self.runner} on Node {self.node}"
         return f"{self.runner} on Python {self.python}"
 
     def command(self, target: str | None = None) -> tuple[str, ...]:
         """The repo's suite, or (target) only autosp's own test directory, e.g. RED's scratch."""
+        if self.on_java:
+            from autosp.java import runners as java_runners
+
+            return java_runners.command(self.java, target)
         if self.on_node:
             from autosp.node import runners
 
@@ -327,6 +385,10 @@ class TestPlan:
         return (*_PYTEST, *self.args)
 
     def parse(self, result: SandboxResult) -> UnitTestRun:
+        if self.on_java:
+            from autosp.java import runners as java_runners
+
+            return java_runners.parse(result)
         if self.on_node:
             from autosp.node import runners
 
@@ -374,7 +436,20 @@ def resolve(
     language: str = "python",
     node: str | None = None,
     dependencies: tuple[str, ...] = (),
+    java: str | None = None,
 ) -> TestPlan:
+    if language in JAVA_LANGUAGES:  # Task 302, D-300: never detected from repo files
+        from autosp.java.images import repo_java
+
+        if runner == "auto":
+            raise TestSetupError("test runner auto is not offered for Java; name the runner")
+        return TestPlan(
+            runner,
+            args=tuple(args),
+            language=language,
+            java=java or repo_java(repo),
+            dependencies=dependencies,
+        )
     if language in NODE_LANGUAGES:  # Task 100, D-101: the runner is never chosen from repo files
         from autosp.node.images import repo_node
 
@@ -421,6 +496,7 @@ def plan_for(
     postgres_url_env: str | None = None,
     language: str | None = None,
     node: str | None = None,
+    java: str | None = None,
     left_out: tuple[str, ...] | None = None,
     path: Path = POLICY_PATH,
 ) -> TestPlan:
@@ -428,9 +504,16 @@ def plan_for(
     s = load_settings(tenant_id, github_repo, path)
     lang = language or s.get("language", "python")  # Task 100: never detected from repo files
     node_version = node or s.get("node")
-    if not isinstance(lang, str) or not (node_version is None or isinstance(node_version, str)):
-        raise TestSetupError('tenant_policies.toml: language and node are strings (node = "24")')
-    default_runner = "node" if lang in NODE_LANGUAGES else DEFAULT_RUNNER
+    java_version = java or s.get("java")  # Task 302
+    if not isinstance(lang, str) or not all(
+        v is None or isinstance(v, str) for v in (node_version, java_version)
+    ):
+        raise TestSetupError(
+            'tenant_policies.toml: language, node and java are strings (node = "24", java = "21")'
+        )
+    default_runner = (
+        "node" if lang in NODE_LANGUAGES else "junit" if lang in JAVA_LANGUAGES else DEFAULT_RUNNER
+    )
     chosen = runner or s.get("test_runner", default_runner)
     version = python or s.get("python")
     argv = args if args is not None else s.get("test_args", [])
@@ -486,6 +569,7 @@ def plan_for(
         language=lang,
         node=node_version,
         dependencies=tuple(deps),  # a Node runner other than node --test needs them (D-102)
+        java=java_version,
     )
     return replace(
         plan,
@@ -601,5 +685,11 @@ def require_image(plan: TestPlan) -> None:
     if not image_present(plan.image):
         raise TestSetupError(
             f"test image {plan.image} is not built; run: bash scripts/setup-test-images.sh "
-            + (f"node {plan.node}" if plan.on_node else plan.python)
+            + (
+                f"java {plan.java}"
+                if plan.on_java
+                else f"node {plan.node}"
+                if plan.on_node
+                else plan.python
+            )
         )

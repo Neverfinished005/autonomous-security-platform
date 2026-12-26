@@ -4,10 +4,22 @@
 # A re-lock (Task 061) runs on the Python the repo's tests use, so each version gets each tool.
 # Needs network; no customer code is involved.
 # Node (Task 100, D-101): one autosp-node image per line in config/node_images.toml.
+# Java (Task 302, D-300): one autosp-java image per line in config/java_images.toml.
 # Usage: bash scripts/setup-test-images.sh [3.10 3.11 ...]   (no arguments: every version, Node too)
 #        bash scripts/setup-test-images.sh node [22 24 ...]  (Node images only)
+#        bash scripts/setup-test-images.sh java [17 21 25]   (Java images only)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = "java" ]; then
+  shift
+  uv run python -c '
+import sys
+from autosp.java.images import build_java_image, load_java_images
+for major in sys.argv[1:] or list(load_java_images()):
+    print("setup-test-images: java", major, "ready as", build_java_image(major), flush=True)
+' "$@"
+  exit 0
+fi
 if [ "${1:-}" = "node" ]; then
   shift
   uv run python -c '
@@ -35,4 +47,7 @@ for svc in ("postgres", "mysql"):  # D-051, D-105: pulled here only; test runs u
     subprocess.run(["docker", "pull", ref], check=True, capture_output=True)
     print("setup-test-images:", svc, "service ready as", ref, flush=True)
 ' "$@"
-if [ $# -eq 0 ]; then bash scripts/setup-test-images.sh node; fi
+if [ $# -eq 0 ]; then
+  bash scripts/setup-test-images.sh node
+  bash scripts/setup-test-images.sh java
+fi

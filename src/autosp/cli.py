@@ -62,6 +62,7 @@ from autosp.github.service import (
     run_in_thread,
     run_until_stopped,
 )
+from autosp.java.runners import RUNNERS as JAVA_RUNNERS
 from autosp.node.runners import RUNNERS as NODE_RUNNERS
 from autosp.pipeline import (
     PipelineConfig,
@@ -89,15 +90,16 @@ def _codeql_flag(p: argparse.ArgumentParser) -> None:
 
 def _test_flags(p: argparse.ArgumentParser) -> None:
     """Task 053: one-off test settings; they win over config/tenant_policies.toml."""
-    p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS | NODE_RUNNERS))
+    p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS | NODE_RUNNERS | JAVA_RUNNERS))
     p.add_argument(
         "--test-arg",
         action="append",
         help="argument for the suite's test command (repeatable; --test-arg=-k for dashes)",
     )
     p.add_argument("--python", help="Python minor version for the tests, e.g. 3.12")
-    p.add_argument("--language", help="the repo's language: python (default) or javascript")
+    p.add_argument("--language", help="the repo's language: python (default), javascript or java")
     p.add_argument("--node", help="Node major version for JavaScript tests, e.g. 24")
+    p.add_argument("--java", help="JDK major version for Java tests, e.g. 21")
     p.add_argument(
         "--dependencies",
         action="append",
@@ -142,8 +144,29 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         postgres_url_env=args.postgres_url_env,
         language=args.language,
         node=args.node,
+        java=args.java,
         left_out=tuple(args.test_left_out) if getattr(args, "test_left_out", None) else None,
     )
+
+
+def _java_lock(args: argparse.Namespace) -> int:
+    """Task 303 (D-302): write autosp-java.lock and print it; exit 0, or 3 refused."""
+    from autosp.java.lockgen import make_lock
+
+    try:
+        if not args.repo.is_dir():
+            raise TestSetupError(f"repository {args.repo} is not available")
+        text = make_lock(args.repo)
+    except TestSetupError as exc:
+        print(f"rejected: {exc}", file=sys.stderr)
+        if exc.fix:
+            print(f"fix: {exc.fix}", file=sys.stderr)
+        return check_repo.REFUSED
+    out = args.out or args.repo / "autosp-java.lock"
+    out.write_text(text, "utf-8", newline="\n")
+    print(text, end="")
+    print(f"wrote {out}: review it, then keep it with the repo", file=sys.stderr)
+    return 0
 
 
 def _check_repo(args: argparse.Namespace) -> int:
@@ -159,6 +182,7 @@ def _check_repo(args: argparse.Namespace) -> int:
             "python": args.python,
             "language": args.language,
             "node": args.node,
+            "java": args.java,
         }
         origin = check_repo.sources(
             args.repo, load_settings(args.tenant, _policy_name(args)), flags
@@ -261,6 +285,11 @@ def build_parser() -> argparse.ArgumentParser:
     ck.add_argument("--github-repo", help="owner/name, for the tenant's per-repo settings")
     ck.add_argument("--json", action="store_true", help="print the report as JSON")
     _test_flags(ck)
+    jl = sub.add_parser(
+        "java-lock", help="operator: make autosp-java.lock from pom.xml, for review (303)"
+    )
+    jl.add_argument("--repo", type=Path, required=True, help="local checkout with pom.xml")
+    jl.add_argument("--out", type=Path, help="where to write (default: <repo>/autosp-java.lock)")
     sc = sub.add_parser("scan", help="scan-only: list what autosp's own scanners find (D0.1)")
     sc.add_argument("--repo", type=Path, required=True)
     sc.add_argument("--tenant", type=uuid.UUID, required=True)
@@ -740,6 +769,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return doctor.report(doctor.run_checks())
     if args.command == "check-repo":  # no database, no GitHub, no model client
         return _check_repo(args)
+    if args.command == "java-lock":  # no database, no GitHub, no model client
+        return _java_lock(args)
     dsn = os.environ.get("AUTOSP_DATABASE_URL")
     if not dsn:
         print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)

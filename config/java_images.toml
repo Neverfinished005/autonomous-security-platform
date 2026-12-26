@@ -1,0 +1,16 @@
+# JDKs autosp runs a Java repo's tests on (Task 302, D-300). One digest-pinned Eclipse Temurin
+# base per major line; scripts/setup-test-images.sh builds the autosp-java image (base + autosp's
+# launcher and the JUnit and ASM jars, docker/java-test/) and checks `version` against the JVM's
+# java.version. A repo asking for a line above 25 is refused, never run on another one. Digests
+# and versions read from the pulled images on 2026-12-24.
+[images."17"]
+base = "eclipse-temurin:17-jdk@sha256:1d0ac6d98a063ae0e3971141faa815077dbf7a76aff7759fd1123d7256307ca9"
+version = "17.0.21.1"
+
+[images."21"]
+base = "eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d"
+version = "21.0.13.1"
+
+[images."25"]
+base = "eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677"
+version = "25.0.5.1"

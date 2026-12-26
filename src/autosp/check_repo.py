@@ -21,6 +21,7 @@ from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import WORKSPACE_MIB, run_fetch
 from autosp.testing import measure_baseline
 from autosp.testplan import (
+    JAVA_LANGUAGES,
     NODE_LANGUAGES,
     TestPlan,
     TestSetupError,
@@ -133,7 +134,9 @@ def outcomes(output: str) -> dict[str, str]:
 
 
 def installed(record: dict[str, Any]) -> str:
-    """One line on what the dependencies step installed (Python wheels or npm packages)."""
+    """One line on what the dependencies step installed (Python wheels, npm packages or jars)."""
+    if "jars" in record:  # Task 303
+        return f"{len(record['jars'])} jars from autosp-java.lock ({record['hashes']})"
     if "packages" not in record:
         return f"{len(record['wheels'])} wheels installed"
     line = f"{len(record['packages'])} npm packages installed"
@@ -214,6 +217,18 @@ def diagnose(
         return node_cause
     if plan.on_node and run.ran == 0:
         return f"no tests found by {plan.runner}", "set test_args to where the tests are", True
+    if plan.on_java:  # Task 303: Java's causes, then the shared failures line below
+        from autosp.java.repo_check import diagnose as java_diagnose
+
+        if (java_cause := java_diagnose(run, plan))[0]:
+            return java_cause
+        bad = sorted(t for t, o in outcomes(out).items() if o in _BAD)
+        names = f": {', '.join(bad[:5])}{' ...' if len(bad) > 5 else ''}" if bad else ""
+        return (
+            f"{run.failures} failures, {run.errors} errors on the unpatched repo{names}",
+            "the suite must pass before autosp changes anything",
+            True,
+        )
     if m := _MISSING.search(out):
         pkg = m[1].split(".")[0]
         if plan.dependencies:
@@ -262,7 +277,7 @@ def diagnose(
 
 
 def sources(repo: Path, settings: dict[str, Any], flags: dict[str, Any]) -> str:
-    """Where the runner and Python (or Node) version came from: flag, operator setting or repo."""
+    """Where the runner and Python (or Node, or Java) version came from: flag, setting or repo."""
 
     def origin(flag: str, key: str) -> str | None:
         if flags.get(flag):
@@ -270,6 +285,11 @@ def sources(repo: Path, settings: dict[str, Any], flags: dict[str, Any]) -> str:
         return "operator setting" if key in settings else None
 
     runner = origin("test_runner", "test_runner") or "default"
+    if (flags.get("language") or settings.get("language")) in JAVA_LANGUAGES:
+        java = origin("java", "java")
+        if java is None:
+            java = ".java-version" if (repo / ".java-version").is_file() else "pom.xml or default"
+        return f"runner from {runner}; Java from {java}"
     if (flags.get("language") or settings.get("language")) in NODE_LANGUAGES:
         node = origin("node", "node")
         if node is None:
@@ -349,6 +369,12 @@ def check(
             found = repo_warnings(repo)
             detail = "; ".join(found) + "; findings there close INCONCLUSIVE" if found else "ok"
             report.steps.append(Step("red loading", "WARN" if found else "PASS", detail))
+        if plan.on_java:  # Task 303: what autosp can't compile itself, said before any run
+            from autosp.java.repo_check import refuse_layout
+
+            stage = "java layout"
+            refuse_layout(repo)
+            report.steps.append(Step(stage, "PASS", "single module, src/main/java, no generators"))
         stage = "dependencies"
         with prepared(repo, plan, runner=runner, fetcher=fetcher) as (ready, record):
             detail = "off" if record is None else installed(record)

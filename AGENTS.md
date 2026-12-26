@@ -19,7 +19,9 @@
                      changing only PROGRESS.md or .md files in docs/ or tasks/ skips local verify; so
                      does a push whose code verify.sh already passed on a clean tree (it records the
                      commit; such .md commits may follow). Never verify the same commit twice. CI
-                     still runs in full.
+                     still runs in full. A branch push reuses that pass only as exactly
+                     `bash scripts/push.sh -u origin <current branch>` with HEAD the very commit
+                     that passed (D-306); any other arguments run the full verify.
                      CI is read by scripts/ci-watch.sh: GREEN only if GitHub reports the run passed;
                      API timeouts are retried, an unreadable result exits 1 as UNKNOWN. Per clone:
                      `git config core.hooksPath .githooks` (pre-push hook runs verify too)
@@ -33,6 +35,7 @@
 - `tasks/`                       one file per task: goal, files, acceptance criteria
 - `scripts/verify.sh`            the one evidence command; CI runs it too
 - `src/autosp/dashboard/`        read-only dashboard API (`python -m autosp dashboard`)
+- `src/autosp/java/`, `docker/java-test/`  Java pack: images, version choice, launcher (tasks/300)
 - `dashboard/`                   the dashboard web app (`npm install && npm run build`)
 
 ## Routing table
@@ -110,5 +113,6 @@ Three people work on this repo at once, each with Claude. Before starting on a l
 5. Update PROGRESS.md, commit everything, then `git fetch` and rebase if origin/main moved. A pass on
    uncommitted files, or from before a rebase, doesn't count and costs a second full run.
 6. Pushing now: run only `bash scripts/push.sh`; it runs verify.sh itself, once. Not pushing yet: run
-   `bash scripts/verify.sh`; push.sh reuses that pass later. Read the real output.
+   `bash scripts/verify.sh`; push.sh reuses that pass later (on a branch, only
+   `bash scripts/push.sh -u origin <current branch>` on the same commit, D-306). Read the real output.
 7. On failure find the root cause; after 3 failed attempts stop and report.

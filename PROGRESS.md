@@ -57,6 +57,29 @@ Resume from: AGENTS.md, then this file.
   database (scripts/update-osv-db.sh). testapps/npm_upgrade_app, the whole pipeline (lodash 4.18.0
   -> 4.18.1 verified with a PR; 4.17.20 -> 4.18.0 brings CVE-2026-2950, so a human). Task 101
   follow-ups: a throwing XSS fix never passes (test); Python's double decode in gaps L19.
+- 2026-12-26, Task 303 (Java push 2, D-302): `autosp-java.lock`, one hash-pinned jar per line
+  with a scope. `python -m autosp java-lock` makes it: LockGen (Maven's model builder and resolver
+  as libraries, no Maven run) lists the jars from pom.xml in the networked sandbox with only a copy
+  of the pom; the host checks each jar against Central's sha1 and records its sha256. Jars are
+  fetched from Central only, re-hashed on the host, cached, and mounted read-only at /deps; the
+  launcher puts them on the compile and test class paths by scope. check-repo refuses multi-module
+  builds, source generators and annotation processors by name, and reads Java failure causes.
+  Gradle is refused by name. testapps/java_sqli_app (Spring JdbcTemplate on H2, locked) is READY
+  on 17, 21 and 25. Java is still refused before any model call. Next: Task 304 (RED for Java).
+- 2026-12-24, Task 302 (Java push 1, D-300, D-301): Temurin 17, 21, 25 images with JUnit 6.1.3,
+  Vintage and ASM jars hash-pinned; autosp's launcher compiles with javac in its own JVM and runs
+  JUnit (no Maven), autosp's own files each alone in a fresh class loader; TestPlan, CLI `--java`,
+  settings; Java build and test files protected for every language; JavaPack with the tracer a
+  stub. Java is still refused before any model call. Next: Task 303 (dependency lock, check-repo).
+- 2026-12-24, Task 300 APPROVED by the founder with all five recommendations; D-300 to D-305
+  recorded in docs/decisions.md. Next: Task 302 (Java images, compiler, launcher, TestPlan).
+- 2026-12-23, Task 301 (Java spike, Yug): S1-S6 all pass on JDK 17, 21 and 25, with throwaway
+  code outside the repo. javac + the JUnit Platform Launcher match `mvn test` (Jupiter 5 and 6, JUnit
+  4 via Vintage); the ASM agent sees a throwing line and gives "unknown" without a line-table
+  entry; SQL captured once per statement on pgjdbc, Connector/J and H2, directly, via HikariCP and
+  JdbcTemplate; 40 variants in one JVM in about 45 s; dependency list from a Spring Boot pom equal
+  to Maven's without running Maven. Four new traps (tasks/300, 10-13). Next: the founder answers
+  tasks/300's five questions; nothing in 302-306 is built before that.
 - 2026-12-23, Task 101 (D-106, D-107), one push: command injection and XSS for JavaScript, both
   opt-in (default stays SQL injection). Gate 2 rules `cmdi-argv-node-v1` (records every
   child_process start, runs none; D-055's pass rules) and `xss-structure-node-v1` (returned HTML
