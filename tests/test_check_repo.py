@@ -3,6 +3,7 @@
 import functools
 import json
 import os
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from autosp.agents import providers
 from autosp.check_repo import NOT_READY, READY, REFUSED, check, diagnose, outcomes
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.testing import measure_baseline
-from autosp.testplan import TestPlan, TestSetupError
+from autosp.testplan import TestPlan, TestSetupError, plan_for
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import UsageLog
 
@@ -147,6 +148,32 @@ def test_ready_needs_two_equal_runs() -> None:
     assert report.exit_code == READY and report.ready
     assert [s.status for s in report.steps] == ["PASS"] * 6  # 057 added "workspace"
     assert "scope-1" in report.render()
+
+
+def test_a_narrowed_run_is_never_plain_ready() -> None:
+    """Task 105: the operator may leave browser tests out; the report says so and what."""
+    plan = TestPlan(args=("tests/test_app.py",), left_out=("browser tests: tests/e2e",))
+    report = check(SQLI, plan, "s", runner=fake_runner(UNITTEST_OK, UNITTEST_OK))
+    assert report.exit_code == READY and report.verdict == "READY (narrowed)"
+    assert "\nREADY (narrowed)\n  left out (operator's test_args): browser tests: tests/e2e" in (
+        report.render()
+    )
+    assert report.as_dict()["verdict"] == "READY (narrowed)"
+    failing = check(SQLI, plan, "s", runner=fake_runner(UNITTEST_ONE_FAILS, UNITTEST_ONE_FAILS))
+    assert failing.verdict == "NOT READY"
+
+
+def test_left_out_needs_narrowing_args(tmp_path: Path) -> None:
+    with pytest.raises(TestSetupError, match="set test_args too"):
+        plan_for(SQLI, None, None, left_out=("browser tests",), path=tmp_path / "none.toml")
+    plan = plan_for(SQLI, None, None, args=("t",), left_out=("e2e",), path=tmp_path / "none.toml")
+    assert plan.left_out == ("e2e",) and TestPlan().left_out == ()  # nothing changes by default
+    tenant = uuid.uuid4()
+    policy = tmp_path / "tenant_policies.toml"
+    policy.write_text(
+        f'[tenant."{tenant}".repo."o/n"]\ntest_args = ["t"]\ntest_left_out = ["browser tests"]\n'
+    )
+    assert plan_for(SQLI, tenant, "o/n", path=policy).left_out == ("browser tests",)
 
 
 def test_flaky_is_not_ready_and_names_the_tests() -> None:

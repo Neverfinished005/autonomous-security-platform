@@ -94,6 +94,9 @@ think it's worth doing. Section 3 ranks them.
 - **Risk added:** moderate: more containers per job, more cost, and a sidecar must get the same
   controls (non-root where possible, limits, no host mounts, removed after the job).
 - **Worth it:** yes, after L2. It also unlocks L9.
+- **Update (Task 105, 2026-12-26):** Postgres (D-051) and MySQL (D-105) are offered. MongoDB is
+  not supported, in any language: a repo whose tests need it is NOT READY. No brief planned
+  (founder, 2026-12-26).
 
 ### L4. Reproducibility on real code is unmeasured
 - **Where:** all reliability notes (docs/reliability/) use testapps/ only: functions like
@@ -109,6 +112,9 @@ think it's worth doing. Section 3 ranks them.
   model or with the repos added to the dev allowlist as our own test copies.
 - **Worth it:** yes, and before any big bet. It's the number that says whether the product works
   outside our test apps.
+- **Update (Task 105, 2026-12-26, readiness only, no model):** of 5 real JavaScript repos, 1 is
+  READY and 1 READY (narrowed) after this task's fixes; 3 are refused on their own old locks, and
+  behind those sit native modules (sqlite3, bcrypt) and a suite that starts its own Postgres.
 
 ### L5. Python only
 - **Where:** evidence_pack.py:29 (`LANGUAGE_NOTE`); docs/stack-estimate.md lists the 8

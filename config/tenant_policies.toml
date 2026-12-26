@@ -52,6 +52,50 @@ dependencies = "auto"  # its uv.lock, now that the test extra can be exported
 dependency_extras = ["test"]
 test_env = { FAPI_JWT_SECRET_KEY = "p5-test-only-not-a-secret" }
 
+# Task 105: JavaScript P5 clones (../p5/js-*), dev tenant. The runner follows each repo's `npm test`.
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/js-A"]
+language = "javascript"
+dependencies = "auto"
+test_runner = "jest"
+services = ["postgres"]
+# postinstall messages and a version check only (projected run, Task 105)
+npm_skip_install_scripts = ["@nestjs/core@10.4.15", "es5-ext@0.10.62", "protobufjs@7.4.0"]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/js-B"]
+language = "javascript"
+dependencies = "auto"
+test_runner = "node"
+# narrowed: the three files that launch Playwright's Chromium, which the sandbox doesn't carry
+test_args = ["--test-skip-pattern=rebases relative url\\(\\) refs from a nested stylesheet",
+  "test/api.test.js", "test/cli.test.js", "test/critical.test.js", "test/css-option.test.js",
+  "test/fold-aware.test.js", "test/issues.test.js", "test/mcp.test.js", "test/source.test.js"]
+test_left_out = [
+  "browser tests (Playwright Chromium): test/remote.test.js, test/spa.test.js, test/vs-beasties.test.js",
+  "critical.test.js 'rebases relative url() refs from a nested stylesheet to the document' (routed to the browser engine)",
+]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/js-C"]
+language = "javascript"
+dependencies = "auto"
+test_runner = "vitest"
+test_args = ["--coverage"]
+# optional, sass's file watcher only; its linux-x64 binary is a package in the lock
+npm_skip_install_scripts = ["@parcel/watcher@2.5.4"]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/js-D"]
+language = "javascript"
+dependencies = "auto"
+test_runner = "mocha"
+test_args = ["test/unit/**/*_spec.js", "--timeout", "5000"]
+services = ["postgres"]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/js-E"]
+language = "javascript"
+dependencies = "auto"
+test_runner = "mocha"
+test_args = ["--recursive", "--timeout", "80000", "--exit", "test/"]
+services = ["postgres"]
+
 # [tenant."<tenant uuid>"]
 # major_version_jumps = "review"
 # retention = "off"

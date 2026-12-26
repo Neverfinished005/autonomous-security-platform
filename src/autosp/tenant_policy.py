@@ -26,6 +26,7 @@ TEST_KEYS = frozenset(
         "language", "node",  # Task 100, D-101
         "npm_skip_install_scripts",  # Task 100, D-102
         "java",  # Task 302, D-300
+        "test_left_out",  # Task 105: what a narrowed run leaves out
     }
 )  # fmt: skip
 

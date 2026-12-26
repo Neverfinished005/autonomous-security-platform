@@ -175,6 +175,7 @@ class TestPlan:
     node: str = DEFAULT_NODE  # Task 100: Node major for NODE_LANGUAGES (config/node_images.toml)
     npm_skip_scripts: tuple[str, ...] = ()  # D-102: name@version unpacked with scripts not run
     java: str = DEFAULT_JAVA  # Task 302: JDK major for JAVA_LANGUAGES (config/java_images.toml)
+    left_out: tuple[str, ...] = ()  # Task 105: what the operator's test_args leave out
 
     @property
     def pack(self) -> LanguagePack:
@@ -367,8 +368,12 @@ class TestPlan:
                 return runners.command(self.runner, self.args, target)
             if self.deps_dir is None:
                 raise TestSetupError(f"test runner {self.runner} needs the repo's dependencies")
+            modules = Path(self.deps_dir)
             return runners.command(
-                self.runner, self.args, bin=runners.runner_bin(Path(self.deps_dir), self.runner)
+                self.runner,
+                self.args,
+                bin=runners.runner_bin(modules, self.runner),
+                extra=runners.runner_extra(modules, self.runner),  # Task 105
             )
         if self.runner == "unittest":
             if target is None and self.args:
@@ -492,6 +497,7 @@ def plan_for(
     language: str | None = None,
     node: str | None = None,
     java: str | None = None,
+    left_out: tuple[str, ...] | None = None,
     path: Path = POLICY_PATH,
 ) -> TestPlan:
     """The plan for one run: CLI flags, then the operator's settings, then the repo's files."""
@@ -513,6 +519,7 @@ def plan_for(
     argv = args if args is not None else s.get("test_args", [])
     deps = dependencies if dependencies is not None else s.get("dependencies", "off")
     skip = s.get("npm_skip_install_scripts", [])  # D-102: tenant policy only, never repo files
+    out = list(left_out) if left_out is not None else s.get("test_left_out", [])
     if isinstance(deps, str):
         deps = (deps,)
     if isinstance(deps, list | tuple) and list(deps) == ["off"]:
@@ -522,6 +529,8 @@ def plan_for(
         or not (version is None or isinstance(version, str))
         or not isinstance(skip, list)
         or not all(isinstance(x, str) for x in skip)
+        or not isinstance(out, list)
+        or not all(isinstance(x, str) and x.strip() for x in out)
         or not isinstance(argv, list | tuple)
         or not all(isinstance(a, str) for a in argv)
         or not isinstance(deps, list | tuple)
@@ -530,8 +539,10 @@ def plan_for(
         raise TestSetupError(
             'tenant_policies.toml: test_runner and python are strings (python = "3.12"), '
             'test_args a list of strings, dependencies "off", "auto" or a list of files, '
-            'npm_skip_install_scripts a list of "name@version"'
+            'npm_skip_install_scripts a list of "name@version", test_left_out a list of strings'
         )
+    if out and not argv:  # Task 105: "left out" only means something for a narrowed run
+        raise TestSetupError("test_left_out names what test_args leave out: set test_args too")
     extras, groups = s.get("dependency_extras", []), s.get("dependency_groups", [])
     env = s.get("test_env", {})
     svc = list(services) if services is not None else s.get("services", [])
@@ -570,6 +581,7 @@ def plan_for(
         postgres_url_env=url_env,
         mysql_url_env=mysql_env,
         npm_skip_scripts=tuple(skip),
+        left_out=tuple(out),
     )
 
 

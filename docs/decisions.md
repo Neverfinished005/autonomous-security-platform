@@ -28,6 +28,7 @@ Node, the SQLi Gate 2 rule for Node drivers, and a MySQL service (amends D-051);
 responses (amends D-041); D-108 (2026-12-24) npm lock upgrades with npm in a networked run (amends
 D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaScript (amends D-043);
 D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-102 and D-108);
+D-111 (2026-12-26) narrowed runs are READY (narrowed), and the runner follows `npm test`;
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
@@ -37,6 +38,14 @@ on the exact commit.
 (none)
 
 ## DECIDED
+- **D-111 Narrowed runs and the runner hint (DECIDED 2026-12-26, founder, approving Task 105).**
+  - *Narrowing:* when a repo's default suite includes browser or end-to-end tests, the operator
+    may narrow the run to unit and integration tests with `test_args`, and names what is left out
+    in `test_left_out`. check-repo then reports READY (narrowed) with that list, never plain
+    READY; `test_left_out` without `test_args` is refused.
+  - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
+    never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
+  - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
 - **D-110 pnpm and yarn 1 lock files (DECIDED 2026-12-25, founder, approving the Task 104 brief;
   amends D-102 and D-108).** A JavaScript repo that locks with pnpm or yarn classic is tested and
   upgraded as an npm one is. Founder's answers:

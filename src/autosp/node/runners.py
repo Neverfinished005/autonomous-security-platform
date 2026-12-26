@@ -26,6 +26,25 @@ from autosp.unittest_output import UnitTestRun
 
 RUNNERS = frozenset({"node", "jest", "vitest", "mocha"})
 DEFAULT_RUNNER = "node"
+_SCRIPT_RUNNER = re.compile(r"(?<![\w-])(vitest|jest|_?mocha)(?![\w-])|\bnode\b[^|&;]*\s--test\b")
+
+
+def runner_hint(package: dict[str, object], runner: str) -> str | None:
+    """Task 105: one line when `npm test` runs another runner. A hint only: the operator setting
+    is what runs, never the repo's script."""
+    scripts = package.get("scripts")
+    script = scripts.get("test") if isinstance(scripts, dict) else None
+    if not isinstance(script, str):
+        return None
+    m = _SCRIPT_RUNNER.search(script)
+    if m is None:
+        return None
+    found = (m[1] or "node").lstrip("_")
+    if found == runner:
+        return None
+    return f"npm test runs {found} ({script[:80]!r}); the operator setting {runner} is what runs"
+
+
 # The files autosp writes itself (RED's test, Gate 2, the trace): <stem>.test.cjs
 OWN_TEST_GLOB = "**/*.test.cjs"
 _NODE_TEST = ("node", "--test", f"--test-reporter={AUTOSP_DIR}/reporter-node.mjs")
@@ -58,12 +77,30 @@ def runner_bin(node_modules: Path, runner: str) -> str:
     return f"{NODE_MODULES_TARGET}/{runner}/{path}"
 
 
+# Task 105: vite 6 and later writes the vitest config it compiles to node_modules/.vite-temp, which
+# is read-only here (D-102); vitest 3.1 added a loader that compiles it in memory instead.
+_IN_MEMORY_CONFIG = ("--configLoader", "runner")
+
+
+def runner_extra(node_modules: Path, runner: str) -> tuple[str, ...]:
+    """Flags the installed runner needs in autosp's sandbox (checked after runner_bin)."""
+    if runner != "vitest":
+        return ()
+    try:
+        version = json.loads((node_modules / runner / "package.json").read_text("utf-8"))["version"]
+        major, minor = (int(x) for x in str(version).split(".")[:2])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ()
+    return _IN_MEMORY_CONFIG if (major, minor) >= (3, 1) else ()
+
+
 def command(
     runner: str,
     args: tuple[str, ...],
     target: str | None = None,
     node_flags: tuple[str, ...] = (),
     bin: str | None = None,
+    extra: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """The repo's suite under `runner`, or (target) only autosp's own test folder, always under
     `node --test`. `node_flags` go before the test arguments (a pack's loader, for example);
@@ -84,7 +121,7 @@ def command(
             f"--reporters={AUTOSP_DIR}/reporter-jest.cjs",
         )
     if runner == "vitest":
-        return (*start, "run", f"--reporter={AUTOSP_DIR}/reporter-vitest.mjs", *args)
+        return (*start, "run", *extra, f"--reporter={AUTOSP_DIR}/reporter-vitest.mjs", *args)
     return (*start, f"--reporter={AUTOSP_DIR}/reporter-mocha.cjs", *args)
 
 
