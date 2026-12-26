@@ -77,12 +77,30 @@ def runner_bin(node_modules: Path, runner: str) -> str:
     return f"{NODE_MODULES_TARGET}/{runner}/{path}"
 
 
+# Task 105: vite 6 and later writes the vitest config it compiles to node_modules/.vite-temp, which
+# is read-only here (D-102); vitest 3.1 added a loader that compiles it in memory instead.
+_IN_MEMORY_CONFIG = ("--configLoader", "runner")
+
+
+def runner_extra(node_modules: Path, runner: str) -> tuple[str, ...]:
+    """Flags the installed runner needs in autosp's sandbox (checked after runner_bin)."""
+    if runner != "vitest":
+        return ()
+    try:
+        version = json.loads((node_modules / runner / "package.json").read_text("utf-8"))["version"]
+        major, minor = (int(x) for x in str(version).split(".")[:2])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ()
+    return _IN_MEMORY_CONFIG if (major, minor) >= (3, 1) else ()
+
+
 def command(
     runner: str,
     args: tuple[str, ...],
     target: str | None = None,
     node_flags: tuple[str, ...] = (),
     bin: str | None = None,
+    extra: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """The repo's suite under `runner`, or (target) only autosp's own test folder, always under
     `node --test`. `node_flags` go before the test arguments (a pack's loader, for example);
@@ -103,7 +121,7 @@ def command(
             f"--reporters={AUTOSP_DIR}/reporter-jest.cjs",
         )
     if runner == "vitest":
-        return (*start, "run", f"--reporter={AUTOSP_DIR}/reporter-vitest.mjs", *args)
+        return (*start, "run", *extra, f"--reporter={AUTOSP_DIR}/reporter-vitest.mjs", *args)
     return (*start, f"--reporter={AUTOSP_DIR}/reporter-mocha.cjs", *args)
 
 

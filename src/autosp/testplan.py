@@ -310,8 +310,12 @@ class TestPlan:
                 return runners.command(self.runner, self.args, target)
             if self.deps_dir is None:
                 raise TestSetupError(f"test runner {self.runner} needs the repo's dependencies")
+            modules = Path(self.deps_dir)
             return runners.command(
-                self.runner, self.args, bin=runners.runner_bin(Path(self.deps_dir), self.runner)
+                self.runner,
+                self.args,
+                bin=runners.runner_bin(modules, self.runner),
+                extra=runners.runner_extra(modules, self.runner),  # Task 105
             )
         if self.runner == "unittest":
             if target is None and self.args:

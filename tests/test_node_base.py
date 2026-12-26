@@ -169,6 +169,34 @@ def test_the_runner_hint_names_what_npm_test_runs(
     assert got == hint if hint is None else got is not None and got.startswith(hint)
 
 
+@pytest.mark.parametrize(
+    ("runner", "version", "extra"),
+    [
+        ("vitest", "3.0.9", ()),  # no --configLoader before 3.1 (read from the published tarballs)
+        ("vitest", "3.1.0", ("--configLoader", "runner")),
+        ("vitest", "5.1.2", ("--configLoader", "runner")),
+        ("jest", "30.5.2", ()),
+        ("vitest", "not-a-version", ()),
+    ],
+)
+def test_vitest_compiles_its_config_in_memory_from_3_1(
+    tmp_path: Path, runner: str, version: str, extra: tuple[str, ...]
+) -> None:
+    (tmp_path / runner).mkdir()
+    (tmp_path / runner / "package.json").write_text(json.dumps({"version": version}))
+    assert runners.runner_extra(tmp_path, runner) == extra
+    if runner == "vitest":
+        cmd = runners.command("vitest", ("t/",), bin="v", extra=extra)
+        assert cmd == (
+            "node",
+            "v",
+            "run",
+            *extra,
+            "--reporter=/opt/autosp/node/reporter-vitest.mjs",
+            "t/",
+        )
+
+
 def test_no_runner_hint_without_a_test_script() -> None:
     assert runners.runner_hint({}, "node") is None
     assert runners.runner_hint({"scripts": ["jest"]}, "node") is None

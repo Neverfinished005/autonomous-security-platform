@@ -515,6 +515,23 @@ def test_runners_from_the_lock_pass_on_the_node_image(
     assert (run.ran, run.failures, run.errors) == (2, 0, 0) and run.all_passed, run.output
 
 
+def test_vitest_with_a_config_file_runs_from_read_only_node_modules(
+    runners_app: Any, tmp_path: Path
+) -> None:
+    """Task 105 (repo C): vite compiles vitest.config.* into node_modules/.vite-temp, which is
+    read-only here (EROFS); autosp's vitest command compiles it in memory instead."""
+    ready, _, _ = runners_app
+    repo = tmp_path / "repo"
+    shutil.copytree(RUNNERS_APP, repo, ignore=shutil.ignore_patterns("node_modules"))
+    (repo / "vitest.config.mjs").write_text(
+        "export default { test: { include: ['vitest/**/*.test.js'] } }\n"
+    )
+    plan = replace(ready, runner="vitest", args=())
+    run = measure_baseline(repo, job_id="j", finding_id="f", usage=UsageLog(), plan=plan).run
+    assert (run.ran, run.failures, run.errors) == (2, 0, 0) and run.all_passed, run.output
+    assert "--configLoader" in plan.command()  # without it: EROFS, ran=0 (checked)
+
+
 def test_no_runner_picks_up_a_retained_test(runners_app: Any, tmp_path: Path) -> None:
     """Task 103 (D-109): jest, vitest, mocha and a bare `node --test`, run as a customer runs them
     (no paths), never load autosp-tests/<finding>.cjs. jest 30 and vitest 5 do load a
