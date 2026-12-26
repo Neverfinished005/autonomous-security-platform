@@ -326,6 +326,26 @@ def test_fetch_keeps_only_files_that_match_the_lock(tmp_path: Path) -> None:
     npm.fetch(lock, plan, cache, scripted())  # all cached: no download at all
 
 
+def test_an_unpack_timeout_names_the_package_count(tmp_path: Path) -> None:
+    """Task 105: repo A's 1179 packages ran out of time; the message said only "(timed out): "."""
+    data = b"a tarball"
+    sha = hashlib.sha512(data).hexdigest()
+    lock = npm.Lock(
+        "package-lock.json",
+        "0" * 64,
+        (npm.NpmPackage("node_modules/a", "a", "1.0.0", sha, False),),
+        (),
+    )
+    cache = npm.npm_cache(tmp_path / "cache")
+    (tmp_path / f"{sha}.tgz").write_bytes(data)
+    cache.put(tmp_path / f"{sha}.tgz", sha)
+    slow = scripted(SandboxResult(-1, "", "", True, 600.0, "c"))
+    (dest := tmp_path / "dest").mkdir()
+    with pytest.raises(DepsError) as exc:
+        npm.unpack(lock, cache, dest, slow)
+    assert str(exc.value) == "unpacking the npm packages failed (over 600 s for 1 packages)"
+
+
 # ---------- runners and the plan ----------
 
 
