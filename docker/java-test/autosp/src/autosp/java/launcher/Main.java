@@ -79,7 +79,22 @@ public final class Main {
         err.finish();
         report.summary();
         raw.flush();
+        trace();
         Runtime.getRuntime().halt(code);
+    }
+
+    /**
+     * Task 304: the E2 agent's one line, when RED's traced run loaded it (JAVA_TOOL_OPTIONS).
+     * Called here because the halt skips shutdown hooks. Without the agent the class isn't on the
+     * class path and nothing is printed.
+     */
+    static void trace() {
+        try {
+            Class.forName("autosp.java.agent.Recorder", true, ClassLoader.getSystemClassLoader())
+                    .getMethod("report").invoke(null);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            // no agent, or it failed: no line, so the answer is "unknown"
+        }
     }
 
     static int run(String[] args, PrintStream raw, Report report) throws Exception {

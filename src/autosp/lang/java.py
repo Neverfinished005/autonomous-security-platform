@@ -2,8 +2,8 @@
 autosp's launcher and run in a fresh class loader next to the app's classes.
 
 RED's file is saved under other names later (`test_file("red")`, `test_file("mut_000")`), so its
-class must not be public: a public class must match its file name (tasks/300, trap 1). The tracer
-is a stub until Task 304: every traced run answers "unknown", so no Java finding reaches E2 yet.
+class must not be public: a public class must match its file name (tasks/300, trap 1). E2 comes
+from autosp's agent (Task 304, D-303), docker/java-test/autosp/agent/.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import re
 import secrets
 from pathlib import Path
 
+from autosp.java.images import AUTOSP_DIR
 from autosp.lang import Env
 
 # RED's attack input: exactly one line `static final String PAYLOAD = "<JSON string>";`, with
@@ -25,6 +26,24 @@ _PAYLOAD_LINE = re.compile(
 )
 _PAYLOAD_NAME = re.compile(r"\bPAYLOAD\b")
 _COMMENT_ONLY = ("//", "/*", "*")
+AGENT_JAR = f"{AUTOSP_DIR}/autosp-agent.jar"
+# The launcher's own lines start a line and can't be forged by a test: Guard defuses "autosp-" in
+# everything code under test prints (D-301).
+_TEST_LINE = re.compile(r"^AUTOSP-TEST (\{.*\})[ \t]*$", re.M)
+# Why the code under test could not load, read from a failing run's output: (pattern, reason).
+_LOAD_PROBLEMS = (
+    (
+        re.compile(r"UnsupportedClassVersionError|class file has wrong version"),
+        "a class or jar needs a newer Java than the one autosp chose",
+    ),
+    (
+        re.compile(
+            r"NoClassDefFoundError: ([\w/$.]{1,200})|ClassNotFoundException: ([\w$.]{1,200})"
+        ),
+        "a class the code needs is missing at run time ({0}): a jar the lock doesn't list, or "
+        "generated code",
+    ),
+)
 
 
 def _camel(stem: str) -> str:
@@ -92,19 +111,42 @@ class JavaPack:
     def install_tracer(
         self, ws: Path, target: str, lines: frozenset[int], env: Env
     ) -> tuple[Env, str]:
-        """shortcut: no agent until Task 304. The marker is one the run never prints, so
-        `executed` answers "unknown": never E2."""
-        return env, f"AUTOSPTRACE{secrets.token_hex(8)}"
+        """D-303: autosp's agent, loaded through JAVA_TOOL_OPTIONS (reserved: a repo's test_env
+        can't set it). Nothing is written to the workspace. The marker stays out of
+        JAVA_TOOL_OPTIONS, which the JVM echoes on stderr (trap 9)."""
+        marker = f"AUTOSPTRACE{secrets.token_hex(8)}"
+        traced = {
+            "JAVA_TOOL_OPTIONS": f"-javaagent:{AGENT_JAR}",
+            "AUTOSP_TRACE_FILE": target,
+            "AUTOSP_TRACE_LINES": ",".join(str(n) for n in sorted(lines)),
+            "AUTOSP_TRACE_MARKER": marker,
+        }
+        return (*((k, v) for k, v in env if k not in traced), *traced.items()), marker
 
     def remove_tracer(self, ws: Path) -> None:
         return None  # nothing was written
 
     def executed(self, output: str, marker: str) -> str:
-        """shortcut: always "unknown" until Task 304's agent prints a result."""
-        return "unknown"
+        """yes | no | unknown, from the agent's one line. Only `<marker> executed=0|1` counts:
+        `executed=unknown`, a garbled line or none at all is "unknown", never E2."""
+        seen = set(re.findall(re.escape(marker) + r" executed=([01])\b", output))
+        return "yes" if "1" in seen else "no" if seen else "unknown"
 
     def load_problem(self, output: str) -> str | None:
-        return None  # Task 304 reads compile errors in the app here
+        """Why the app could not be compiled or loaded, from a failing run's output; None if
+        none. RED's own file failing to compile is RED's problem, never the app's."""
+        for raw in _TEST_LINE.findall(output):
+            try:
+                line = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(line, dict) and line.get("name") == "compile src/main/java":
+                first = str(line.get("message") or "")[:300]
+                return f"the app's src/main/java does not compile ({first})"
+        for pattern, reason in _LOAD_PROBLEMS:
+            if m := pattern.search(output):
+                return reason.format(*(g for g in m.groups() if g))
+        return None
 
 
 JAVA = JavaPack()
