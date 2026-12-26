@@ -1,9 +1,53 @@
 # Task 200: the TypeScript pack (plan for Tasks 200-204, and Task 200 itself)
 
-Owner: Rudra (TypeScript pack, D-100). Status: PROPOSED 2026-12-26, waiting for Rudra's answers
-(section 5); section 6 names what touches the founder's Node base. Builds on Task 100 (Node base,
+Owner: Rudra (TypeScript pack, D-100). Status: APPROVED 2026-12-26 with Rudra's answers (below),
+recorded as D-200; Task 200 BUILT. Section 6 names what touches the founder's Node base. Builds on Task 100 (Node base,
 D-101 to D-105), Task 101 (XSS and command injection for Node), Tasks 102-104 (npm, pnpm and yarn
 locks). No model call, no paid service, no new Python or npm dependency for autosp.
+
+## Rudra's answers (2026-12-26); they override the proposal below where they differ
+1. RED's test: the proposal ("do what fits best"): CommonJS `.test.cjs` that requires the `.ts` code.
+2. Non-erasable syntax: the proposal ("do what fits best"): the repo's own `typescript` from its
+   lock, those files only, with source maps for E2 (Task 201).
+3. A fix that adds type errors: REGRESSION, the fix fails.
+4. `.tsx`: refused by name for now.
+
+## As built
+
+### Task 200 (2026-12-26): TypeScript on the Node base
+Tested in tests/test_typescript_pack.py (Docker: the three Node images).
+- **`docker/node-test/autosp/ts-hooks.cjs`:** one `module.registerHooks` resolve hook. Only after
+  Node's own resolution throws `MODULE_NOT_FOUND`/`ERR_MODULE_NOT_FOUND`: relative, absolute and
+  `file:` specifiers try the `.ts`/`.mts`/`.cts` twin of a `.js`/`.mjs`/`.cjs` import, then the
+  path itself, path + extension, path/index + extension; bare specifiers try tsconfig `paths`
+  (longest prefix before `*` wins, targets in order, relative to `baseUrl` or else to the file that
+  sets `paths`) and then `baseUrl`. The tsconfig is the nearest `tsconfig.json` above the importing
+  file, read with comments and trailing commas, `extends` as a string or a list, relative or from
+  `node_modules`, at most 10 deep. A `.d.ts` is never returned, nor any file outside the root
+  (`AUTOSP_TS_ROOT`, default `/workspace`); otherwise Node's original error stands. The hook hands
+  `require()` a path, not a `file:` URL.
+- **`src/autosp/lang/typescript.py`:** `TypeScriptPack(JavaScriptPack)` / `TYPESCRIPT`, registered
+  in `get_pack`. `node_options` (`--require /opt/autosp/node/ts-hooks.cjs`); `install_tracer` puts
+  the hook before `trace.cjs` in one `NODE_OPTIONS`; `red_note` adds the TypeScript sentence;
+  `load_problem` reads non-erasable syntax, `.tsx` and TypeScript inside `node_modules` before
+  JavaScript's reasons. `repo_warnings(repo)` for check-repo: `.tsx` files, files with enums,
+  parameter properties, decorators or namespaces (`declare` forms and `.d.ts` files don't count),
+  aliases in a TypeScript jest or vite config.
+- **Shared, one line each (founder's base, D-100):** `testplan.NODE_LANGUAGES` gets `typescript`;
+  `TestPlan.env` adds the pack's `node_options` as `NODE_OPTIONS` (already reserved from a repo's
+  `test_env`); `JavaScriptPack.node_options = ""`; check-repo's `red loading` step appends
+  TypeScript's warnings for a TypeScript plan.
+- **Checked on the real images:** testapps/ts_plain_app (imports `./text.js` for `text.ts`, an
+  extensionless `../src/words`, the alias `@lib/*` from `tsconfig.base.json` through `extends`)
+  passes 3 of 3 under node --test on Node 22, 24 and 26, and the same suite can't load without
+  the hook; RED's CommonJS test loads the `.ts` code; the hook's 13 cases (twin, extensionless,
+  index, `.mts`, `.cts`, paths, exact alias, `baseUrl` from an `extends` in `node_modules`, an ES
+  module package, an alias to `/etc` refused, `.d.ts` refused, a missing file, a real package).
+- **Rebased 2026-12-28** on Tasks 105-109 and Java (302-304): the same tests pass on the Debian
+  trixie Node images of Task 108. `TestPlan.env` is also what D-116's `test_setup` commands get.
+- **Not yet (Tasks 201-204):** non-erasable syntax (INCONCLUSIVE, named); `run` still refuses
+  TypeScript before any model call, because `checks_for("typescript")` has no verifier checks
+  until Task 202; npm findings of a TypeScript repo (`pipeline.py:697`) and retention (Task 204).
 
 ## 1. Goal
 A TypeScript repo gets what a JavaScript repo gets today: its tests run, RED reproduces a finding

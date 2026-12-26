@@ -38,6 +38,9 @@ D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, auto
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
 on the exact commit.
+D-200 (2026-12-26) the TypeScript pack: Node's own type stripping plus autosp's resolve hook,
+RED's test stays CommonJS, the repo's own compiler only for non-erasable syntax, type errors a
+fix adds fail it.
 
 ## OPEN
 - **D-114 Known dependency advisories with no safe fix (recommendations 2026-12-27, for the founder
@@ -124,6 +127,28 @@ on the exact commit.
   - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
     never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
   - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
+- **D-200 The TypeScript pack: how TypeScript code runs on the Node base (DECIDED 2026-12-26,
+  Rudra, approving the Task 200 brief; builds on D-100 and D-101 to D-110).**
+  - *Loading:* Node strips the types itself (on by default on 22.24, 24.24 and 26.15; offsets kept,
+    so the D-103 tracer reads `.ts` files unchanged). autosp adds one resolve hook,
+    `docker/node-test/autosp/ts-hooks.cjs`, preloaded through `NODE_OPTIONS=--require` in every
+    Node process of a TypeScript run: after Node's own resolution fails with "not found", it tries
+    the `.ts` twin of a `.js` import, an extensionless import, a folder's `index.ts`, and tsconfig
+    `paths`/`baseUrl` (with the `extends` chain), and returns only files inside the repo root. No
+    npm package, no new dependency.
+  - *RED's test:* a CommonJS `*.test.cjs` that require()s the `.ts` code, as for JavaScript, so
+    the PAYLOAD rule, the Gate 2 driver, the write_test schema and retention are reused.
+  - *Non-erasable syntax* (enums, parameter properties, decorators, namespaces with values): those
+    files only, compiled with the repo's own `typescript` package from its lock, with source maps
+    so E2 still names the finding's line (Task 201). Until then, and with no `typescript` in the
+    lock, INCONCLUSIVE with the syntax named.
+  - *Type check:* a fix that adds a `tsc --noEmit` error in a file it changed is REGRESSION (Task
+    203). Errors already on the original don't count; no compiler or tsconfig is "types not
+    checked", never a pass of that check.
+  - *`.tsx`:* refused by name.
+  - *Why:* Node's own stripping keeps every offset and needs no compiler, and most TypeScript
+    backends need only it plus import resolution (tested); the repo's own compiler, where needed,
+    compiles the code the way the repo does, with nothing new for autosp to trust.
 - **D-110 pnpm and yarn 1 lock files (DECIDED 2026-12-25, founder, approving the Task 104 brief;
   amends D-102 and D-108).** A JavaScript repo that locks with pnpm or yarn classic is tested and
   upgraded as an npm one is. Founder's answers:
