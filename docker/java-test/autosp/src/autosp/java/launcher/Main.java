@@ -33,6 +33,10 @@ import org.junit.platform.launcher.core.LauncherFactory;
  *   Main --release N own DIR      each .java file under DIR alone (autosp's own tests)
  * </pre>
  *
+ * <p>Dependencies (Task 303, D-302): when /deps/classpath.txt exists, main code compiles against
+ * its compile and provided jars, and tests compile and run with compile, provided, runtime and
+ * test jars. Processor jars are never used: annotation processors don't run.
+ *
  * Run from the repo's writable copy (/workspace). Compiled classes go to .autosp-out/ there, never
  * beside the sources: autosp's own folders are mounted read-only (tasks/300, trap 4).
  *
@@ -47,6 +51,7 @@ import org.junit.platform.launcher.core.LauncherFactory;
  */
 public final class Main {
     static final Path HOME = Paths.get("/opt/autosp/java");
+    static final Path DEPS = Paths.get("/deps");  // Task 303: the lock's jars, read-only
     static final Path OUT = Paths.get(".autosp-out");
     // Surefire's default includes, so the suite is the one `mvn test` runs; nested classes (with
     // "$") are reached through their outer class, as there.
@@ -97,16 +102,21 @@ public final class Main {
                     "no src/main/java: autosp reads Maven-layout repos (tasks/300)");
             return 1;
         }
+        Deps deps = Deps.read(DEPS);
         Path mainOut = OUT.resolve("main");
-        String problem = javac.compile(Javac.sources(mainSrc), mainOut, List.of());
+        String problem = javac.compile(Javac.sources(mainSrc), mainOut, deps.main());
         if (problem != null) {
             report.file("src/main/java");
             report.line("compile src/main/java", "errors", problem);
             return 1;
         }
+        // Maven's test order: test classes and resources, then main's, then the jars (tests run
+        // with every jar but processors), so a test resource overrides a main one.
         List<Path> app = existing(mainOut, Paths.get("src/main/resources"));
+        app.addAll(deps.test());
         List<Path> compileCp = new ArrayList<>(List.of(mainOut));
-        compileCp.addAll(junit);
+        compileCp.addAll(junit);  // autosp's JUnit first: the loader's parent holds it, so it wins
+        compileCp.addAll(deps.test());
         Launcher launcher = LauncherFactory.create();
 
         if (suite) {
@@ -117,8 +127,8 @@ public final class Main {
                 report.line("compile src/test/java", "errors", problem);
                 return 1;
             }
-            List<Path> loader = new ArrayList<>(app);
-            loader.addAll(existing(testOut, Paths.get("src/test/resources")));
+            List<Path> loader = existing(testOut, Paths.get("src/test/resources"));
+            loader.addAll(app);
             execute(launcher, report, loader, testOut, true);
         } else {
             Path dir = Paths.get(args[3]);
@@ -132,6 +142,7 @@ public final class Main {
                     report.line("compile " + file.getFileName(), "errors", problem);
                     continue;
                 }
+                // App first: an own file can't replace an app class by declaring its name.
                 List<Path> loader = new ArrayList<>(app);
                 loader.add(classes);
                 execute(launcher, report, loader, classes, false);

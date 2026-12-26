@@ -1,6 +1,7 @@
 # Task 303: Java dependencies and check-repo (push 2)
 
-Status: WAITING for task 302 and tasks/301's S6.
+Status: IN PROGRESS (Task 302 built, S6 passed). Code and non-Docker tests done 2026-12-26; the
+image build, the test app's lock and the Docker tests wait for Yug's go.
 Copy the pattern of: src/autosp/node/npm.py, node/extract.py, tests/test_node_npm.py. This path is
 security-critical: D-048 is the rule.
 
