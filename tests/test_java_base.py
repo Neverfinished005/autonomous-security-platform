@@ -230,7 +230,7 @@ def test_java_plan() -> None:
         ({"runner": "auto"}, "test runner must be one of"),
         ({"java": "11"}, "Java 11 is not supported; autosp runs 17, 21, 25"),
         ({"java": "8"}, "Java 8 is not supported"),
-        ({"dependencies": ("auto",)}, 'only "off" for now'),
+        ({"dependencies": ("requirements.txt",)}, 'Java: "off" or "auto"'),
         ({"args": ("-x",)}, "test_args are not offered for Java"),
         ({"extras": ("dev",)}, "uv.lock"),
         ({"npm_skip_scripts": ("esbuild@0.25.0",)}, "for JavaScript"),

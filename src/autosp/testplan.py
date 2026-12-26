@@ -308,10 +308,10 @@ class TestPlan:
             raise TestSetupError(
                 f"Java {self.java} is not supported; autosp runs {', '.join(load_java_images())}"
             )
-        if self.dependencies:
+        if self.dependencies not in ((), ("auto",)):
             raise TestSetupError(
-                'dependencies for Java: only "off" for now; a hash-pinned autosp-java.lock '
-                "is read from Task 303 on"
+                'dependencies for Java: "off" or "auto" (from autosp-java.lock, which '
+                "python -m autosp java-lock makes)"
             )
         if self.args:
             raise TestSetupError("test_args are not offered for Java: autosp runs the whole suite")
