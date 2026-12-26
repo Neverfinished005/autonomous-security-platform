@@ -3,6 +3,7 @@
 import functools
 import json
 import os
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -167,6 +168,12 @@ def test_left_out_needs_narrowing_args(tmp_path: Path) -> None:
         plan_for(SQLI, None, None, left_out=("browser tests",), path=tmp_path / "none.toml")
     plan = plan_for(SQLI, None, None, args=("t",), left_out=("e2e",), path=tmp_path / "none.toml")
     assert plan.left_out == ("e2e",) and TestPlan().left_out == ()  # nothing changes by default
+    tenant = uuid.uuid4()
+    policy = tmp_path / "tenant_policies.toml"
+    policy.write_text(
+        f'[tenant."{tenant}".repo."o/n"]\ntest_args = ["t"]\ntest_left_out = ["browser tests"]\n'
+    )
+    assert plan_for(SQLI, tenant, "o/n", path=policy).left_out == ("browser tests",)
 
 
 def test_flaky_is_not_ready_and_names_the_tests() -> None:
