@@ -149,6 +149,26 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
     )
 
 
+def _java_lock(args: argparse.Namespace) -> int:
+    """Task 303 (D-302): write autosp-java.lock and print it; exit 0, or 3 refused."""
+    from autosp.java.lockgen import make_lock
+
+    try:
+        if not args.repo.is_dir():
+            raise TestSetupError(f"repository {args.repo} is not available")
+        text = make_lock(args.repo)
+    except TestSetupError as exc:
+        print(f"rejected: {exc}", file=sys.stderr)
+        if exc.fix:
+            print(f"fix: {exc.fix}", file=sys.stderr)
+        return check_repo.REFUSED
+    out = args.out or args.repo / "autosp-java.lock"
+    out.write_text(text, "utf-8", newline="\n")
+    print(text, end="")
+    print(f"wrote {out}: review it, then keep it with the repo", file=sys.stderr)
+    return 0
+
+
 def _check_repo(args: argparse.Namespace) -> int:
     """Task 055: the readiness report; exit 0 ready, 1 not ready, 3 refused."""
     try:
@@ -265,6 +285,11 @@ def build_parser() -> argparse.ArgumentParser:
     ck.add_argument("--github-repo", help="owner/name, for the tenant's per-repo settings")
     ck.add_argument("--json", action="store_true", help="print the report as JSON")
     _test_flags(ck)
+    jl = sub.add_parser(
+        "java-lock", help="operator: make autosp-java.lock from pom.xml, for review (303)"
+    )
+    jl.add_argument("--repo", type=Path, required=True, help="local checkout with pom.xml")
+    jl.add_argument("--out", type=Path, help="where to write (default: <repo>/autosp-java.lock)")
     sc = sub.add_parser("scan", help="scan-only: list what autosp's own scanners find (D0.1)")
     sc.add_argument("--repo", type=Path, required=True)
     sc.add_argument("--tenant", type=uuid.UUID, required=True)
@@ -744,6 +769,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return doctor.report(doctor.run_checks())
     if args.command == "check-repo":  # no database, no GitHub, no model client
         return _check_repo(args)
+    if args.command == "java-lock":  # no database, no GitHub, no model client
+        return _java_lock(args)
     dsn = os.environ.get("AUTOSP_DATABASE_URL")
     if not dsn:
         print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)

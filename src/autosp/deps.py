@@ -533,6 +533,12 @@ def prepared(
         with npm.prepared(repo, plan, runner=runner, fetcher=fetcher, cache=cache) as ready:
             yield ready
         return
+    if plan.on_java:  # Task 303 (D-302): autosp-java.lock, jars copied as they are
+        from autosp.java import maven
+
+        with maven.prepared(repo, plan, runner=runner, fetcher=fetcher, cache=cache) as ready:
+            yield ready
+        return
     cache = cache or WheelCache()
     reqs, sources = read_requirements(repo, plan, runner)
     target = probe_target(plan, runner)

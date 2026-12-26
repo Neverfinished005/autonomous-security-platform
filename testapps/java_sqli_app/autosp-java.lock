@@ -1,0 +1,18 @@
+# autosp-java-lock v1
+# hashes recorded by autosp on 2026-12-26 from Maven Central files whose sha1 matched the .sha1 Central publishes; not the publisher's sha256. Review before keeping.
+com.h2database:h2:2.6.260:jar sha256=f56d88d44918981255857ae400f0df7f81cc4b085dd93b0aedccd76f76b9dbc7 scope=runtime
+commons-logging:commons-logging:1.3.5:jar sha256=6d7a744e4027649fbb50895df9497d109f98c766a637062fe8d2eabbb3140ba4 scope=compile
+org.apiguardian:apiguardian-api:1.1.2:jar sha256=b509448ac506d607319f182537f0b35d71007582ec741832a1f111e5b5b70b38 scope=test
+org.jspecify:jspecify:1.0.1:jar sha256=070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66 scope=compile
+org.junit.jupiter:junit-jupiter-api:6.1.3:jar sha256=555d6cf20fa1710884dd01b86cc5785397ba73e21ada2d4b784f5f1a14dcafc4 scope=test
+org.junit.jupiter:junit-jupiter-engine:6.1.3:jar sha256=414559e78bbfa3bdb2eab009ac3ab1e22369ac31117c270a0bd666da115c5c6c scope=test
+org.junit.jupiter:junit-jupiter-params:6.1.3:jar sha256=05c51cedba2c06a9770707391e006cee825876937dea580b94a265ce145d4939 scope=test
+org.junit.jupiter:junit-jupiter:6.1.3:jar sha256=6b0a14075c74221de53047e363860b7d19fce802bebc152df2c35c4089c6c379 scope=test
+org.junit.platform:junit-platform-commons:6.1.3:jar sha256=a4774ae923c109544034aeae7c762cf017fbcdd1342403ba90e0921984b608c3 scope=test
+org.junit.platform:junit-platform-engine:6.1.3:jar sha256=21ad7ad3a35beda16387979317be1833a72a71d812f9a66ee4b9a7bafb56334c scope=test
+org.junit.platform:junit-platform-launcher:6.1.3:jar sha256=1dec64b1fc0b7c47a11302aa5b4d37d8160c041b396e27067709ce775601a7b6 scope=test
+org.opentest4j:opentest4j:1.3.0:jar sha256=48e2df636cab6563ced64dcdff8abb2355627cb236ef0bf37598682ddf742f1b scope=test
+org.springframework:spring-beans:7.1.1:jar sha256=62abcf01b50bfbec2833e4a20feb81ba7a0115716b20f6e1b3e5bbbdafd3481b scope=compile
+org.springframework:spring-core:7.1.1:jar sha256=a3509bf54dddca757288445a9866f60eead836685884344bc3be8419a3764b62 scope=compile
+org.springframework:spring-jdbc:7.1.1:jar sha256=079b3325743d3049d4a03af81eb68db0994d08489246f0845614c09790507858 scope=compile
+org.springframework:spring-tx:7.1.1:jar sha256=a921da9f3c51d6a75b6e5ef63bac2666346f366e0f6c7df9fbb37bd83156d246 scope=compile

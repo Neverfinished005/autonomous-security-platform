@@ -291,7 +291,9 @@ def run_relock(spec: SandboxSpec) -> SandboxResult:
 
     Same rule as run_fetch: every other control stays. The workspace holds only the lock inputs
     autosp copied (pyproject.toml and the lock, or requirements.in and .txt), and the tool runs
-    with source builds off, so no package code runs here."""
+    with source builds off, so no package code runs here. D-302 (Task 303) widens it to the
+    operator's `java-lock`: autosp's LockGen, given only a copy of pom.xml, with no Maven plugin
+    or build extension loaded."""
     return _run_networked(spec, "relock")
 
 
