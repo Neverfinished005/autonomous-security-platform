@@ -26,6 +26,25 @@ from autosp.unittest_output import UnitTestRun
 
 RUNNERS = frozenset({"node", "jest", "vitest", "mocha"})
 DEFAULT_RUNNER = "node"
+_SCRIPT_RUNNER = re.compile(r"(?<![\w-])(vitest|jest|_?mocha)(?![\w-])|\bnode\b[^|&;]*\s--test\b")
+
+
+def runner_hint(package: dict[str, object], runner: str) -> str | None:
+    """Task 105: one line when `npm test` runs another runner. A hint only: the operator setting
+    is what runs, never the repo's script."""
+    scripts = package.get("scripts")
+    script = scripts.get("test") if isinstance(scripts, dict) else None
+    if not isinstance(script, str):
+        return None
+    m = _SCRIPT_RUNNER.search(script)
+    if m is None:
+        return None
+    found = (m[1] or "node").lstrip("_")
+    if found == runner:
+        return None
+    return f"npm test runs {found} ({script[:80]!r}); the operator setting {runner} is what runs"
+
+
 # The files autosp writes itself (RED's test, Gate 2, the trace): <stem>.test.cjs
 OWN_TEST_GLOB = "**/*.test.cjs"
 _NODE_TEST = ("node", "--test", f"--test-reporter={AUTOSP_DIR}/reporter-node.mjs")

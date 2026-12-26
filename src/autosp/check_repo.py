@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from autosp.deps import prepared
+from autosp.deps import DepsError, prepared
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import WORKSPACE_MIB, run_fetch
@@ -337,7 +337,15 @@ def check(
         report.steps.append(Step(stage, "PASS", used))
         if plan.on_node:  # Task 100: code RED's node --test files can't load, said before any run
             from autosp.node.loading import repo_warnings
+            from autosp.node.locks import package_json
+            from autosp.node.runners import runner_hint
 
+            try:
+                pkg = package_json(repo)
+            except DepsError:  # refused at the dependencies step, with its own message
+                pkg = {}
+            if hint := runner_hint(pkg, plan.runner):  # Task 105
+                report.steps.append(Step("runner", "WARN", hint))
             found = repo_warnings(repo)
             detail = "; ".join(found) + "; findings there close INCONCLUSIVE" if found else "ok"
             report.steps.append(Step("red loading", "WARN" if found else "PASS", detail))
