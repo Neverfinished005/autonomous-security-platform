@@ -12,20 +12,25 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Task 304 (D-303): autosp's E2 agent. Loaded with {@code JAVA_TOOL_OPTIONS=-javaagent:...} for
- * RED's traced run only; nothing is written to the workspace. It reads three variables autosp
- * sets (a repo's test_env can't: JAVA_TOOL_OPTIONS is reserved, and these are set last):
- * {@code AUTOSP_TRACE_FILE} (the finding's file, {@code src/main/java/<package>/<Name>.java}),
- * {@code AUTOSP_TRACE_LINES} (comma-separated line numbers) and {@code AUTOSP_TRACE_MARKER}.
+ * autosp's Java agent: E2 for RED (Task 304, D-303) and SQL capture for Gate 2 (Task 305, D-304).
  *
- * <p>The probe that rewrites classes uses ASM, which is loaded by a class loader of its own over
- * autosp's ASM jar and the probe's classes, with the platform loader as parent. So autosp's ASM
- * never meets a copy the app brings (the brief asked for ASM renamed; this keeps them apart with
- * no relocation tool). The probed code calls {@link Recorder}, which is on the JVM's class path
- * with this class, so every loader of the app reaches it.
+ * <p>Every Java run starts it, idle (runners.py's {@code -javaagent}). Idle, it registers nothing,
+ * so classes load untouched. Two things wake it:
+ * <ul>
+ *   <li>RED's traced run sets {@code AUTOSP_TRACE_FILE}, {@code AUTOSP_TRACE_LINES} and
+ *       {@code AUTOSP_TRACE_MARKER} (and {@code JAVA_TOOL_OPTIONS}, which loads this jar a second
+ *       time: the second call changes nothing). The line probe goes on at start.
+ *   <li>Gate 2's oracle calls {@link #captureSql()} in its own run; SQL capture goes on then, for
+ *       classes loaded after that (each variant loads the app and its driver in a fresh loader).
+ * </ul>
  *
- * <p>Anything wrong in the set-up leaves the agent off: no line is printed, and the run's answer
- * is "unknown", never E2.
+ * <p>The probes use ASM, loaded by a class loader of their own over autosp's ASM jar and the
+ * probes' classes, with the platform loader as parent: autosp's ASM never meets a copy the app
+ * brings (D-303 asked for ASM renamed; this keeps them apart with no relocation tool). The probed
+ * code calls {@link Recorder}, which is on the JVM's class path with this class.
+ *
+ * <p>Anything wrong in the set-up leaves that probe off: no E2 line ("unknown"), or no SQL
+ * captured (Gate 2 skips: never a pass).
  */
 public final class Agent {
     static final Path HOME = Paths.get("/opt/autosp/java");
@@ -33,16 +38,23 @@ public final class Agent {
             "src/main/java/((?:[A-Za-z_$][A-Za-z0-9_$]*/)*)([A-Za-z_$][A-Za-z0-9_$]*\\.java)");
     private static final Pattern LINES = Pattern.compile("[1-9][0-9]{0,6}(?:,[1-9][0-9]{0,6}){0,63}");
     private static final Pattern MARKER = Pattern.compile("AUTOSPTRACE[0-9a-f]{16}");
+    private static volatile Instrumentation inst;
+    private static URLClassLoader probes;
+    private static boolean sql;
 
     private Agent() {}
 
-    public static void premain(String args, Instrumentation inst) {
+    public static synchronized void premain(String args, Instrumentation instrumentation) {
+        if (inst != null) {
+            return;  // loaded twice (the command line and JAVA_TOOL_OPTIONS)
+        }
+        inst = instrumentation;
         String file = System.getenv("AUTOSP_TRACE_FILE");
         String lines = System.getenv("AUTOSP_TRACE_LINES");
         String marker = System.getenv("AUTOSP_TRACE_MARKER");
         if (file == null || lines == null || marker == null || !MARKER.matcher(marker).matches()
                 || !LINES.matcher(lines).matches()) {
-            return;
+            return;  // not a traced run
         }
         Matcher m = FILE.matcher(file);
         if (!m.matches()) {
@@ -54,20 +66,50 @@ public final class Agent {
             wanted.add(Integer.parseInt(n));
         }
         try {
-            URL[] path = {
-                HOME.resolve("asm").resolve("asm-9.11.1.jar").toUri().toURL(),
-                HOME.resolve("agent-probe-classes").toUri().toURL(),
-            };
-            @SuppressWarnings("resource")  // lives as long as the JVM: the probe runs until exit
-            URLClassLoader probes = new URLClassLoader(path, ClassLoader.getPlatformClassLoader());
-            ClassFileTransformer probe = (ClassFileTransformer) probes
+            ClassFileTransformer probe = (ClassFileTransformer) probeLoader()
                     .loadClass("autosp.java.agent.probe.Probe")
                     .getConstructor(String.class, String.class, Set.class, Set.class, Set.class)
                     .newInstance(m.group(1), m.group(2), wanted, Recorder.SEEN, Recorder.LOADED);
             Recorder.start(marker, true);
-            inst.addTransformer(probe);
+            instrumentation.addTransformer(probe);
         } catch (ReflectiveOperationException | java.io.IOException | RuntimeException e) {
             Recorder.start(marker, false);
         }
+    }
+
+    /**
+     * Gate 2: turns SQL capture on for classes loaded from now on. False if the agent isn't
+     * loaded or the probe can't start; the oracle then skips every variant.
+     */
+    public static synchronized boolean captureSql() {
+        if (sql) {
+            return true;
+        }
+        Instrumentation i = inst;
+        if (i == null) {
+            return false;
+        }
+        try {
+            ClassFileTransformer probe = (ClassFileTransformer) probeLoader()
+                    .loadClass("autosp.java.agent.probe.Sql")
+                    .getConstructor(Set.class)
+                    .newInstance(Recorder.INSTRUMENTED);
+            i.addTransformer(probe);
+            sql = true;
+            return true;
+        } catch (ReflectiveOperationException | java.io.IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static synchronized URLClassLoader probeLoader() throws java.io.IOException {
+        if (probes == null) {
+            URL[] path = {
+                HOME.resolve("asm").resolve("asm-9.11.1.jar").toUri().toURL(),
+                HOME.resolve("agent-probe-classes").toUri().toURL(),
+            };
+            probes = new URLClassLoader(path, ClassLoader.getPlatformClassLoader());  // lives until exit
+        }
+        return probes;
     }
 }

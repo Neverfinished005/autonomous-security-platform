@@ -170,6 +170,7 @@ def test_command() -> None:
     java = suite.index("java")
     assert "-Djava.io.tmpdir=/workspace/.autosp-tmp" in suite[java:]  # trap 5: /tmp is noexec
     assert "-XX:+UseSerialGC" in suite and any(a.startswith("-Xmx") for a in suite)
+    assert "-javaagent:/opt/autosp/java/autosp-agent.jar" in suite  # idle: Task 305
     assert suite[-4:] == ("autosp.java.launcher.Main", "--release", "21", "suite")
     assert runners.command("17", "autosp_red")[-4:] == ("--release", "17", "own", "autosp_red")
 
