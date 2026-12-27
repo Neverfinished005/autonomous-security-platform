@@ -362,9 +362,10 @@ def test_sqlite3_and_bcrypt_load_and_work_with_no_network(
     # here with "GLIBC_2.38 not found"); autosp refuses it before fetching anything
     image = npm.probe_platform(plan, sandbox_run)
     assert (image.napi, image.glibc_version) == (10, "2.36")
-    with pytest.raises(DepsError, match=f"needs glibc 2.38; autosp's Node {node} image has"):
+    with pytest.raises(DepsError, match=f"needs glibc 2.38; autosp's Node {node} image has") as e:
         binaries.select([("sqlite3", "sqlite3@6.0.1")], image.key, image.napi, image.abi,
                         image.glibc_version, node, binaries.load())  # fmt: skip
+    assert e.value.fix.startswith("every autosp Node image has glibc 2.36: use a version")
 
 
 # ---------- what the customer reads: check-repo, the evidence pack, narrowed runs ----------
@@ -413,9 +414,11 @@ def test_a_narrowed_run_is_in_the_record_the_pr_and_the_evidence_pack_only_when_
     assert "**Narrowed test run:**" in body and "Left out: Playwright e2e tests." in body
     finding.verification_record = narrowed
     assert "Left out: Playwright e2e tests." in group_pr_body("g", [finding], patch, None)
-    row = {"finding_id": "f1", "class": "SQLi", "location": "a.js:1", "pr_url": None,
-           "approver": None, "evidence_tier": None, "gates": {}, "gate2_rule": None,
-           "rescan": None, "retention": "-", "false_closure_verdict": None}  # fmt: skip
+    row: dict[str, Any] = {
+        "finding_id": "f1", "class": "SQLi", "location": "a.js:1", "pr_url": None,
+        "approver": None, "evidence_tier": None, "gates": {}, "gate2_rule": None,
+        "rescan": None, "retention": "-", "false_closure_verdict": None,
+    }  # fmt: skip
     assert not any("narrowed" in line for line in _fix_table([row]))
     lines = _fix_table([row | {"tests_left_out": ["Playwright e2e tests"]}])
     assert lines[-1] == (

@@ -95,6 +95,8 @@ dependencies = "auto"
 test_runner = "mocha"
 test_args = ["--recursive", "--timeout", "80000", "--exit", "test/"]
 services = ["postgres"]
+# Task 106: their postinstall scripts only print messages (bcrypt now comes from autosp's list)
+npm_skip_install_scripts = ["core-js@3.28.0", "es5-ext@0.10.62", "es5-ext@0.10.64"]
 
 # [tenant."<tenant uuid>"]
 # major_version_jumps = "review"

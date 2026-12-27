@@ -161,6 +161,10 @@ def select(
             "native modules autosp can't supply: " + "; ".join(why),
             fix_for(sorted(unlisted))
             if unlisted
+            else f"every autosp Node image has glibc {glibc or 'unknown'}: use a version of the "
+            "package whose listed binary loads on it (config/node_binaries.toml has each "
+            "binary's glibc)"
+            if any("needs glibc" in p for p in problems)
             else "use a Node line the binary supports (node_version), or a version of the "
             "package autosp has a binary for",
         )
