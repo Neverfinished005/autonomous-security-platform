@@ -8,5 +8,9 @@
   "dependencies": {
     "bcrypt": "5.1.0",
     "sqlite3": "5.1.7"
+  },
+  "overrides": {
+    "@tootallnate/once": "2.0.1",
+    "tar": "8.2.2"
   }
 }
