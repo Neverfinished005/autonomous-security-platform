@@ -131,6 +131,10 @@ was opened and nothing was sent to those repos. Linux Docker, 4 cores.
 - Added while building: a lock that is executable or a symlink in git is refused (the pull request
   would change its mode); a GitHub refusal midway is audited, and the message names the branch
   prefix to look for.
+- **Found by push.sh's checks, fixed in its own commit (shared Node base):** `node --test` ran
+  autosp's variant files in parallel on a host with cgroup v1, where Node doesn't see the sandbox's
+  1-CPU limit; they share one Postgres and collided, so a good fix could be called NOT_FIXED. The
+  same test fails on main there. `--test-concurrency=1` now says what cgroup v2 hosts already do.
 - **Not covered:** pnpm-lock.yaml; lockfileVersion 1; npm-shrinkwrap.json; locks with other problems
   too; the pull request against the real GitHub (tested on the local fake only); these pull requests
   in the evidence pack and dashboard; a closed refresh is not offered again for the same lock.

@@ -13,7 +13,8 @@ Resume from: AGENTS.md, then this file.
   and E (104), and none is READY: A is NOT READY (Jest's global setup starts docker-compose), D is
   REFUSED (sqlite3 6.0.1 needs glibc 2.38), E is NOT READY (Babel build step, then Redis).
   tasks/107 sections 9 and 10 have the table and what isn't covered. No pull request was opened on
-  a real customer repo, so the flow is tested against the fake GitHub only.
+  a real customer repo, so the flow is tested against the fake GitHub only. Also fixed: `node --test`
+  runs one file at a time on cgroup v1 hosts too (variants raced on the shared Postgres).
 - 2026-12-27, Task 106 (D-112, extends D-104), one push with the 3 Dependabot fixes: native modules
   for JavaScript. autosp supplies a native package's prebuilt binary from its own reviewed list
   (config/node_binaries.toml: exact version, platform, N-API, oldest glibc, official URL, sha256,
