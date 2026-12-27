@@ -232,7 +232,7 @@ def test_range_pinned_manifest_closes_inconclusive(
 @pytest.mark.parametrize(
     ("app", "lock", "tool"),
     [
-        (UV_APP, "uv.lock", "uv 0.11.8"),
+        (UV_APP, "uv.lock", "uv 0.13.17"),
         (POETRY_APP, "poetry.lock", "poetry 2.5.3"),
         (PIP_TOOLS_APP, "requirements.txt", "pip-tools 7.7.0"),
     ],

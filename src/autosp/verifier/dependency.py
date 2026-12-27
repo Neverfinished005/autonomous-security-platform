@@ -13,10 +13,8 @@ environment; the upgraded version itself is validated by the customer's CI on th
 from __future__ import annotations
 
 import ast
-import json
 import re
 from collections.abc import Callable
-from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -40,7 +38,7 @@ from autosp.state_machine import Job, State, transition
 from autosp.testing import RegressionOutcome, RegressionReport
 from autosp.usage import UsageLog
 from autosp.verifier.osv_rescan import OsvConfig, osv_rescan
-from autosp.verifier.trigate import GateResult, VerificationResult
+from autosp.verifier.trigate import GateResult, VerificationResult, record_json
 from autosp.workspace import EXCLUDED
 
 VO = VerificationOutcome
@@ -124,6 +122,7 @@ def verify_dependency_upgrade(
     now: datetime | None = None,
     lock: dict[str, Any] | None = None,
     installed: dict[str, Any] | None = None,
+    tests_left_out: tuple[str, ...] = (),
 ) -> VerificationResult:
     """lock: the lock tool's record (D-052); installed: the wheels the regression ran with when
     dependencies are on (autosp.deps.prepared on the patched tree), else None."""
@@ -240,8 +239,9 @@ def verify_dependency_upgrade(
         profile=PROFILE,
         rescan=scan.record,
         upgrade=upgrade,
+        tests_left_out=tests_left_out,  # Task 106: a narrowed regression suite says so
     )
     job.verification = outcome
-    finding.verification_record = json.dumps(asdict(result), sort_keys=True)
+    finding.verification_record = record_json(result)
     transition(job, State.MERGE_REVIEW if outcome is VO.VERIFIED_FIXED else State.ESCALATED)
     return result

@@ -142,6 +142,10 @@ def installed(record: dict[str, Any]) -> str:
     line = f"{len(record['packages'])} npm packages installed"
     if record["install_scripts_skipped"]:
         line += ", install scripts not run for " + ", ".join(record["install_scripts_skipped"])
+    if record.get("native_binaries"):  # Task 106 (D-112)
+        line += ", autosp's listed binaries for " + ", ".join(
+            b["spec"] for b in record["native_binaries"]
+        )
     return line
 
 

@@ -135,6 +135,14 @@ think it's worth doing. Section 3 ranks them.
   from GitHub, or a compile), and autosp never runs install scripts. Repos whose lock holds it are
   refused at the dependency step, by name. Its SQL capture is tested on a stand-in module only.
   better-sqlite3 13 and later ships its binaries in the npm tarball and is supported.
+  *Update 2026-12-27 (Task 106, D-112):* sqlite3 and bcrypt are supported through autosp's own
+  list of prebuilt binaries (config/node_binaries.toml), still with no install script run and
+  nothing compiled. Listed: sqlite3 6.0.1, 5.1.7, 5.1.6 and bcrypt 5.1.0, 5.1.1, 5.0.1 (5.0.1 x64
+  only). Still not covered: **sqlite3 6.0.1's official binary needs glibc 2.38 and autosp's Node
+  images (Debian bookworm) have 2.36,** so it is refused by name; it would load on Debian trixie
+  images (a change to the shared Node base, not made). Also not covered: musl and Windows, binaries
+  built per Node ABI (none listed yet), and native packages autosp has no entry for (each needs
+  `autosp node-binary NAME@VERSION` and a person's review).
 - **Update 2026-12-23 (Task 101, D-106, D-107):** command injection and XSS for JavaScript, both
   opt-in. Known gap, by decision: **XSS in browser-only code is out of scope.** Gate 2 judges the
   HTML the server side produces (what the repo's functions return, node:http response bodies).

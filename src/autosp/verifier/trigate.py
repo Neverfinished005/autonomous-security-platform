@@ -101,6 +101,16 @@ class VerificationResult:
     rescan: dict[str, Any] | None = None  # Gate 3 scanner re-scan record (D-039)
     upgrade: dict[str, Any] | None = None  # dependency upgrades: from/to/major_jump (Task 030)
     gate2_rule: str | None = None  # "red-assertions" or a code-owned rule version (D-041)
+    # Task 106 (Task 105's gap): what the operator's test_args left out of Gate 3's suite. In the
+    # record only when set, so records of full runs are unchanged.
+    tests_left_out: tuple[str, ...] = ()
+
+
+def record_json(result: VerificationResult) -> str:
+    data = asdict(result)
+    if not result.tests_left_out:
+        del data["tests_left_out"]
+    return json.dumps(data, sort_keys=True)
 
 
 def load_corpus(cwe: str, extra: str = "") -> tuple[list[str], str]:
@@ -398,9 +408,10 @@ def verify(
         at=datetime.now(UTC).isoformat(),
         rescan=scan.record,
         gate2_rule=gate2_rule,
+        tests_left_out=plan.left_out if plan else (),
     )
     job.verification = outcome
-    finding.verification_record = json.dumps(asdict(result), sort_keys=True)
+    finding.verification_record = record_json(result)
 
     if outcome is VO.VERIFIED_FIXED:
         transition(job, State.MERGE_REVIEW)

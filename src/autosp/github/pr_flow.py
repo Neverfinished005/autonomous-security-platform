@@ -47,6 +47,20 @@ class PullRequestRecord:
     check_run_id: int
 
 
+def narrowed_lines(left_out: object) -> list[str]:
+    """Task 106 (Task 105's gap): a narrowed regression suite is said plainly, with what it left
+    out. Nothing for a full run."""
+    if not left_out or not isinstance(left_out, list):
+        return []
+    return [
+        "",
+        "**Narrowed test run:** the operator's test settings left part of the test suite out of "
+        "the regression check (gate3), so those tests did not run against this fix. Left out: "
+        + "; ".join(str(x) for x in left_out)
+        + ". Your CI on this pull request runs the whole suite.",
+    ]
+
+
 def pr_body(
     finding: Finding, patch: BluePatch, verification_json: str, cost_usd: float | None
 ) -> str:
@@ -93,6 +107,7 @@ def pr_body(
             f"- Checks not applicable: {', '.join(not_applicable) or 'none'}",
             *gate2_rule_lines(record.get("gate2_rule")),
             *rescan_lines(record.get("rescan"), str(record.get("profile") or "tri-gate")),
+            *narrowed_lines(record.get("tests_left_out")),
             "",
             "Full record:",
             "```json",
@@ -148,9 +163,12 @@ def group_pr_body(
 ) -> str:
     """Task 046: one row per verified finding, each with its own gates. Only verified members."""
     cost = f"${cost_usd:.4f} so far" if cost_usd is not None else "not yet complete"
-    rows = []
+    rows: list[str] = []
+    left_out: list[str] = []
     for f in findings:
-        gates = (json.loads(f.verification_record or "{}")).get("gates") or []
+        record = json.loads(f.verification_record or "{}")
+        left_out = left_out or record.get("tests_left_out") or []  # one plan for the whole group
+        gates = record.get("gates") or []
         status = ", ".join(f"{g['gate']} {g['status']}" for g in gates) or "none recorded"
         rows.append(f"| `{f.finding_id}` | {f.category} | `{f.location}` | {status} |")
     return "\n".join(
@@ -169,6 +187,7 @@ def group_pr_body(
             "| Finding | Class | Location | Checks |",
             "|---|---|---|---|",
             *rows,
+            *narrowed_lines(left_out),
             "",
             "### Limitations",
             "- Verification covers the tested scope only; it is not a guarantee that the "
