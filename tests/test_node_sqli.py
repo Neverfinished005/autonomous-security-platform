@@ -3,8 +3,8 @@
 The known-bad-fix table of Tasks 033 and 060, re-run on better-sqlite3, pg (Postgres service) and
 mysql2 (MySQL service), in the real sandbox with testapps/node_sqli_app's hash-checked packages
 from the npm registry. sqlite3's capture is checked on a stand-in module here; since Task 106
-(D-112) sqlite3 itself runs with autosp's listed binary (tests/test_node_binaries.py). Since push 5, Gate 3 for JavaScript is real, so a good fix is
-VERIFIED_FIXED."""
+(D-112) sqlite3 itself runs with autosp's listed binary (tests/test_node_binaries.py). Since
+push 5, Gate 3 for JavaScript is real, so a good fix is VERIFIED_FIXED."""
 
 from __future__ import annotations
 
