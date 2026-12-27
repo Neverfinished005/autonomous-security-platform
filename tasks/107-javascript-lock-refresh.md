@@ -137,3 +137,5 @@ was opened and nothing was sent to those repos. Linux Docker, 4 cores.
 - **Follow-ups:** suites that start their own docker-compose services, a newer-glibc Node image, a
   Babel build step, Redis. check-repo says "no tests found" for A and E when the real cause is an
   error before any test ran (Task 106 noted this for E).
+- **Seen, not changed here:** `scripts/setup-scanners.sh` fails with "invalid reference format": it
+  reads both images in config/scanners.toml (Semgrep's and osv-scanner's) as one name.

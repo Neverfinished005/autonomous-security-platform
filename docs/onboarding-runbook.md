@@ -227,7 +227,8 @@ python -m autosp refresh-lock --repo <checkout> --authorization <scope document 
 - The first form only prints what would change (`--out FILE` saves the new lock); the repo is never
   written. The second opens one pull request with only the lock file. No model calls.
 - No package version changes. Look at the packages marked NO EARLIER HASH: the old lock had nothing
-  to compare their files with. The pull request names them too.
+  to compare their files with. Check they are the public npm packages, not private ones of the same
+  name. The pull request says so too.
 - "doesn't match the lock's sha1" means the registry's file isn't the one the repo locked: stop, and
   have a person look at that package. Nothing is refreshed.
 - The checkout must be clean and at the base branch's head. On Windows, clone with

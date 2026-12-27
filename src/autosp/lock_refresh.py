@@ -108,7 +108,8 @@ def pr_body(r: Refresh, head: str) -> str:
                 [
                     f"- **Look at these {len(r.unmatched)}:** the lock had no hash for them, so "
                     "there was nothing to compare with. Their new hash is what the registry "
-                    f"publishes today: {unmatched}."
+                    f"publishes today: {unmatched}. Check that you do use the public npm "
+                    "package, not a private one of the same name."
                 ]
                 if r.unmatched
                 else []

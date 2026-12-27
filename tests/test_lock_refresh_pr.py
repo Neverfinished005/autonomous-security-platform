@@ -73,6 +73,7 @@ def test_the_pr_text_claims_only_what_was_checked(repo: Path) -> None:
     assert "**No package version changes.**" in text
     assert "For 1 of 2 packages, that file also matches the hash" in text
     assert "**Look at these 1:** the lock had no hash for them" in text
+    assert "not a private one of the same name" in text
     assert "| `a@1.0.0` | matches sha1 |" in text and "| `b@2.0.0` | **none** |" in text
     assert "not a security fix" in text and "did not run this repo's tests" in text
     assert "reviewed and merged by a human" in text
