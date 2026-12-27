@@ -646,6 +646,7 @@ def test_the_record_and_the_cache(runners_app: Any) -> None:
     ready, record, cache = runners_app
     assert record["install_scripts_skipped"] == [WATCHER]
     assert record["platform"] in ("linux-x64-glibc", "linux-arm64-glibc")
+    assert record["glibc"] == "2.41"  # Task 108: the evidence pack states it
     assert len(record["packages"]) > 300 and record["sources"][0]["path"] == "package-lock.json"
     plan = TestPlan("jest", language=JS, dependencies=("auto",), npm_skip_scripts=(WATCHER,))
     with prepared(RUNNERS_APP, plan, cache=cache, fetcher=scripted()) as (again, _):

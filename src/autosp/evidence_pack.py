@@ -567,9 +567,11 @@ def dependency_lines(with_deps: list[dict[str, Any]]) -> list[str]:
                 f"Python {d['python']} on {d['platform']}"
             )
             continue
+        glibc = d.get("glibc")  # the image's own version (Task 108); older records have none
         line = (
             f"- {a['assessment_id']}: {len(d['packages'])} npm packages from {locks}, "
-            f"Node {d['node']} on {d['platform']}; install scripts never run"
+            f"Node {d['node']} on {d['platform']}{f' {glibc}' if glibc else ''}; "
+            "install scripts never run"
         )
         if d["install_scripts_skipped"]:
             line += (

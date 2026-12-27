@@ -448,6 +448,7 @@ def prepared(
             "sources": [{"path": lock.path, "sha256": lock.sha256}],
             "node": plan.node,
             "platform": f"{platform.os}-{platform.cpu}-{platform.libc}",
+            "glibc": platform.glibc_version,  # Task 108: what the tests ran on
             "packages": [
                 {"name": p.name, "version": p.version, "sha512": p.sha512} for p in lock.packages
             ],
