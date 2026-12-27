@@ -63,6 +63,11 @@ _NODE_STATUS = {"passed": "ok", "failed": "FAIL", "errors": "ERROR", "skipped": 
 _NODE_MISSING = re.compile(r"Cannot find (?:module|package) '([^'\\]+)'")
 _NODE_SERVICE = re.compile(r"ECONNREFUSED|ENOTFOUND|EAI_AGAIN|getaddrinfo")
 _NODE_SYNTAX = re.compile(r"SyntaxError: ")
+# jest, vitest; mocha ("No test files found"); node --test. Each runner's own words for "none"
+_NODE_NO_TESTS = re.compile(r"No tests? (?:files? )?found|^Could not find '", re.M)
+# The first error's headline, e.g. "Error: Jest: Got error running globalSetup - ..., reason: ..."
+_NODE_ERROR = re.compile(r"^\W*(?:ERROR: )?((?:[A-Z][A-Za-z]*)?Error(?: \[\w+\])?: .+)$", re.M)
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # What a package says when it needed its install script (a native build or a downloaded binary)
 _NODE_NATIVE = re.compile(
     r"Could not locate the bindings file|No native build was found|was compiled against a "
@@ -190,6 +195,26 @@ def _node_diagnose(run: UnitTestRun, plan: TestPlan, skipped: list[str]) -> tupl
     return "", "", False
 
 
+def _node_nothing_ran(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
+    """ran=0 on Node: no tests, or an error before the first one (a config, a global setup, a
+    loader). Only the runner's own words, or a run that ended cleanly, count as "no tests"."""
+    out = _ANSI.sub("", run.output)
+    none = f"no tests found by {plan.runner}", "set test_args to where the tests are", True
+    if _NODE_NO_TESTS.search(out):
+        return none
+    fix = (
+        "the suite fails before any test runs: if it needs an environment variable, set test_env "
+        "for this repo; if it needs another Node version, set node. autosp runs no build step and "
+        "starts no containers for the suite"
+    )
+    if m := _NODE_ERROR.search(out):
+        what = _clean(m[1][:200], 200)
+        return f"the test run stopped with an error before any test ran: {what}", fix, False
+    if not out.strip() or run.exit_code == 0 or "AUTOSP-SUMMARY " in out:  # it ended normally
+        return none  # (vitest exits 1, with a summary of zeros, when it finds no file)
+    return "the test run stopped before any test ran: see the output below", fix, False
+
+
 def _clean(text: str, limit: int = 600) -> str:
     """The tail of untrusted output, printable characters only."""
     tail = text[-limit:]
@@ -220,7 +245,7 @@ def diagnose(
     if plan.on_node and (node_cause := _node_diagnose(run, plan, skipped or []))[0]:
         return node_cause
     if plan.on_node and run.ran == 0:
-        return f"no tests found by {plan.runner}", "set test_args to where the tests are", True
+        return _node_nothing_ran(run, plan)
     if plan.on_java:  # Task 303: Java's causes, then the shared failures line below
         from autosp.java.repo_check import diagnose as java_diagnose
 
