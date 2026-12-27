@@ -34,6 +34,11 @@ Source: blueprint Part C.5-C.11.
   human gate, audited; per-tenant `retention` policy; runs after the webhook reply). JavaScript
   (Task 103, D-109): `autosp-tests/<finding>.cjs`, re-run with `node --test` whatever the repo's
   runner (`node/retain.py`); a test needing Postgres or MySQL only when that service is set.
+- **Lock refresh** (`node/refresh.py`, `lock_refresh.py`, Task 107, D-113): the operator command
+  `autosp refresh-lock` upgrades old hashes in a JavaScript repo's package-lock.json or yarn.lock in
+  place (no version change) and, with `--open-pr`, offers the file as a pull request. The fetch
+  sandbox gets registry URLs only; every tarball is checked against the old lock's own hashes and
+  the registry's sha512. No finding, no job, no VERIFIED_FIXED; the webhook audits merge or close.
 - **Evidence and reporting:**
   - Per-job reports and assessment export (`report.py`, `export.py`).
   - Built-in scanning (`discovery.py`, Task 038, D0.1 under D-044): `run --scan` / `autosp scan`

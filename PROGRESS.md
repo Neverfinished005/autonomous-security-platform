@@ -3,6 +3,18 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-27, Task 107 (D-113, extends D-102), one push: lock-refresh pull requests for JavaScript.
+  `autosp refresh-lock` upgrades old entries (sha1 only, no hash, no URL) in package-lock.json v2/v3
+  and yarn.lock v1 in place: no manager runs, no version changes. Each registry tarball must match
+  the lock's own old hash and the registry's sha512, or everything is refused; packages with no
+  earlier hash are named. `--open-pr` offers the one file as a pull request (operator only,
+  authorization recorded, audited, human merge); the webhook audits merge or close; check-repo's fix
+  line names the command. Real check on copies: the lock blocker is cleared on A (21 entries), D (2)
+  and E (104), and none is READY: A is NOT READY (Jest's global setup starts docker-compose), D is
+  REFUSED (sqlite3 6.0.1 needs glibc 2.38), E is NOT READY (Babel build step, then Redis).
+  tasks/107 sections 9 and 10 have the table and what isn't covered. No pull request was opened on
+  a real customer repo, so the flow is tested against the fake GitHub only. Also fixed: `node --test`
+  runs one file at a time on cgroup v1 hosts too (variants raced on the shared Postgres).
 - 2026-12-27, Task 106 (D-112, extends D-104), one push with the 3 Dependabot fixes: native modules
   for JavaScript. autosp supplies a native package's prebuilt binary from its own reviewed list
   (config/node_binaries.toml: exact version, platform, N-API, oldest glibc, official URL, sha256,

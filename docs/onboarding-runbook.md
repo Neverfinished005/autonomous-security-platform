@@ -216,6 +216,25 @@ python -m autosp check-repo --repo <checkout> --authorization <scope document id
 - Fix what it reports (usually in `config/tenant_policies.toml`) and run it again until it says
   READY. A run on a repo that isn't ready spends model calls and ends INCONCLUSIVE.
 
+### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
+When check-repo refuses a package-lock.json or yarn.lock for "sha1 integrity only", "no integrity"
+or "no resolved URL":
+```
+python -m autosp refresh-lock --repo <checkout> --authorization <scope document id>
+python -m autosp refresh-lock --repo <checkout> --authorization <scope document id> \
+    --open-pr --tenant <tenant id> --github-repo owner/name     # --base-branch if not main
+```
+- The first form only prints what would change (`--out FILE` saves the new lock); the repo is never
+  written. The second opens one pull request with only the lock file. No model calls.
+- No package version changes. Look at the packages marked NO EARLIER HASH: the old lock had nothing
+  to compare their files with. Check they are the public npm packages, not private ones of the same
+  name. The pull request says so too.
+- "doesn't match the lock's sha1" means the registry's file isn't the one the repo locked: stop, and
+  have a person look at that package. Nothing is refreshed.
+- The checkout must be clean and at the base branch's head. On Windows, clone with
+  `git -c core.autocrlf=false clone`, or the lock's converted line endings are refused.
+- The customer reviews and merges. Pull, then run check-repo again: another blocker can follow.
+
 ### B2. Running an assessment
 - **Pull first.** `--repo` is a local clone, and it must be at the remote default branch's head,
   with no local changes:

@@ -51,7 +51,7 @@ PNPM_FIX = "regenerate the lock with pnpm 9 to 11: pnpm install --lockfile-only"
 YARN_FIX = "refresh the lock with yarn 1.22: delete yarn.lock and run yarn install"
 # Task 105: yarn 1.22 keeps an entry's sha1 integrity on install; a removed entry is fetched
 # again with the registry's sha512 (tested on a real lock: 104 entries).
-YARN_STALE_FIX = (
+YARN_STALE_FIX = npm.REFRESH_FIX + (
     "delete the entries named above from yarn.lock, then run yarn install with yarn 1.22 (yarn "
     "keeps what an entry already has; versions may move within their ranges, so review the diff)"
 )

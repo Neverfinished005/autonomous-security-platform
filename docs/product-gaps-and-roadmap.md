@@ -115,6 +115,10 @@ think it's worth doing. Section 3 ranks them.
 - **Update (Task 105, 2026-12-26, readiness only, no model):** of 5 real JavaScript repos, 1 is
   READY and 1 READY (narrowed) after this task's fixes; 3 are refused on their own old locks, and
   behind those sit native modules (sqlite3, bcrypt) and a suite that starts its own Postgres.
+- **Update (Task 107, 2026-12-27, D-113):** old locks can now be refreshed by a pull request
+  (`autosp refresh-lock`). With their locks refreshed (on copies), none of the 3 is READY: A's Jest
+  global setup starts Postgres through docker-compose, D needs a newer glibc for sqlite3 6.0.1, E
+  needs a Babel build step, then Redis.
 
 ### L5. Python only
 - **Where:** evidence_pack.py:29 (`LANGUAGE_NOTE`); docs/stack-estimate.md lists the 8
@@ -261,6 +265,9 @@ think it's worth doing. Section 3 ranks them.
 - **Update 2026-12-25 (Task 104, D-110):** pnpm-lock.yaml 9.0 and yarn.lock v1 too, for tests and
   upgrades (autosp's pinned pnpm 9-11 or yarn 1 re-locks; the same checks). Not covered: yarn berry,
   pnpm workspaces and catalogs, bun; tasks/104.
+- **Update 2026-12-27 (Task 107, D-113):** old sha1-only or bare entries in package-lock.json and
+  yarn.lock can be offered as a lock-refresh pull request, with no version change. Not covered:
+  pnpm, lockfileVersion 1, npm-shrinkwrap.json, locks with other problems too; tasks/107.
 
 ### L12. GitHub only; a local git checkout is required
 - **Where:** src/autosp/github/ (App, webhooks, PR flow), D-033, D-035; `run --github-repo` needs

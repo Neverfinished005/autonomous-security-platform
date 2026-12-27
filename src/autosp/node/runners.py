@@ -47,7 +47,14 @@ def runner_hint(package: dict[str, object], runner: str) -> str | None:
 
 # The files autosp writes itself (RED's test, Gate 2, the trace): <stem>.test.cjs
 OWN_TEST_GLOB = "**/*.test.cjs"
-_NODE_TEST = ("node", "--test", f"--test-reporter={AUTOSP_DIR}/reporter-node.mjs")
+# One file at a time: a run's test files share one database (services). Node does that by itself
+# only where it sees the sandbox's 1-CPU limit (cgroup v2); on cgroup v1 it counts host cores.
+_NODE_TEST = (
+    "node",
+    "--test",
+    "--test-concurrency=1",
+    f"--test-reporter={AUTOSP_DIR}/reporter-node.mjs",
+)
 _TEST = re.compile(r"^AUTOSP-TEST (\{.*\})\s*$", re.M)
 _SUMMARY = re.compile(r"^AUTOSP-SUMMARY (\{.*\})\s*$", re.M)
 # The majors each reporter was checked with (2026-12-22): jest 30, vitest 5, mocha 12 run in tests.
