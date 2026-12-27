@@ -3,6 +3,20 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-27, Task 106 (D-112, extends D-104), one push with the 3 Dependabot fixes: native modules
+  for JavaScript. autosp supplies a native package's prebuilt binary from its own reviewed list
+  (config/node_binaries.toml: exact version, platform, N-API, oldest glibc, official URL, sha256,
+  exact files) instead of running its install script; nothing is compiled and no install script
+  runs. New operator command `autosp node-binary NAME@VERSION` prints an entry from the package's
+  own manifest, downloading the file without running it. Listed: sqlite3 6.0.1, 5.1.7, 5.1.6 and
+  bcrypt 5.1.0, 5.1.1, 5.0.1. sqlite3 5.1.7 and bcrypt 5.1.0 load and work on Node 22, 24 and 26
+  with no network (testapps/node_native_app). Found while testing: sqlite3 6.0.1's official
+  binary needs glibc 2.38 and the bookworm images have 2.36, so it is refused by name (glibc is
+  now checked for every binary). Real check on the refreshed-lock copies: D is still REFUSED, now
+  for that glibc reason; E gets past dependencies (bcrypt from the list) and is NOT READY: its
+  tests need a Babel build step (babel-node), then Redis. Also: a narrowed run (Task 105's gap) is
+  stated in the verification record, the fix PR text and the evidence pack. tasks/106 sections 6
+  and 7 have the table and what isn't covered.
 - 2026-12-26, Task 105 (D-111), one push: check-repo on 5 real JavaScript repos (4 Node servers
   with Postgres), before and after fixes. Before: 0 READY (B NOT READY, 4 REFUSED). After: C READY
   (Express 5, Vitest, 149 tests), B READY (narrowed) (Playwright tests left out), A, D and E still
