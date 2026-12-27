@@ -30,6 +30,7 @@ D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaSc
 D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-102 and D-108);
 D-111 (2026-12-26) narrowed runs are READY (narrowed), and the runner follows `npm test`;
 D-112 (2026-12-27) native modules from autosp's own binary list (extends D-104);
+D-113 (2026-12-27) lock-refresh pull requests: old hashes upgraded in place (extends D-102);
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
@@ -39,6 +40,21 @@ on the exact commit.
 (none)
 
 ## DECIDED
+- **D-113 Lock-refresh pull requests (DECIDED 2026-12-27, founder, with Task 107; extends D-102,
+  whose sha512 rule is unchanged).**
+  - *What:* `autosp refresh-lock` upgrades the hashes of old entries (sha1 only, no hash, or npm
+    entries with no URL) in package-lock.json v2/v3 and yarn.lock v1. It edits them in place: no
+    package manager runs and no version changes. D-108 rejected editing a lock because autosp would
+    own npm's resolution rules; nothing is resolved here, so that reason doesn't apply.
+  - *Trust:* each tarball comes from registry.npmjs.org (URL rendered by autosp), in the fetch
+    sandbox, and is never unpacked. It must match every hash the old lock had for it, and the
+    sha512 the registry publishes. One mismatch refuses the whole refresh. A package the lock had
+    no hash for relies on the registry alone, and the pull request names it.
+  - *All or nothing:* a lock with any other problem is refused by name before a download; the new
+    lock must pass the unchanged D-102/D-110 checks, and only those fields may differ.
+  - *Pull request:* only when an operator asks (`--open-pr`, authorization recorded, audited), from
+    the exact commit that was read, one file, its own branch prefix and check name. It says that no
+    tests were run and no vulnerability is fixed. A human merges it, never autosp.
 - **D-112 Native modules from autosp's own binary list (DECIDED 2026-12-27, founder, with Task
   106; extends D-104, which refused sqlite3 outright).**
   - *Install scripts still never run,* not even in the fetch sandbox, and nothing is compiled. A

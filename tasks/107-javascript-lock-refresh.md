@@ -104,3 +104,36 @@ Python and Java, listing these PRs in the evidence pack or the dashboard.
 Free: registry downloads only. The risk is trusting the registry today for a hash the repo never
 had; the old sha1 covers almost all entries (sha1 collisions are possible to craft, but matching an
 existing file's sha1 is not known to be), and the rest are named in the PR for the reviewer.
+
+## 9. Results on A, D and E (2026-12-27)
+Clones at Task 105's commits, never changed; the refreshed lock was put on a copy of each, and
+check-repo run on both with the operator entries `p5/js-A`, `p5/js-D` and `p5/js-E`. No pull request
+was opened and nothing was sent to those repos. Linux Docker, 4 cores.
+
+| Repo | Refreshed | check-repo before | check-repo after | Lock blocker | Next blocker |
+|---|---|---|---|---|---|
+| A | 21 entries, all match the old sha1 | REFUSED, 21 lock problems | NOT READY, 24 s | cleared | Jest's global setup runs docker-compose for its own Postgres (`spawn docker ENOENT`) |
+| D | 2 entries, neither had a hash | REFUSED, 2 lock problems | REFUSED, 2 s | cleared | sqlite3@6.0.1's binary needs glibc 2.38; the images have 2.36 |
+| E | 104 entries, all match the old sha1 | REFUSED, 104 lock problems | NOT READY, 17 s | cleared | the tests are ES modules and JSX run by babel-node (a Babel build step); then Redis (`test/setup.js`) |
+
+- None is READY. Behind A's and E's next blocker there may be more; only what ran is reported.
+- **A:** its 1191 packages install here within the 24 s; Task 105's 600 s unpack timeout was on
+  Windows Docker and did not appear.
+- **Real managers on the refreshed locks:** yarn 1.22.22 (`--frozen-lockfile`) leaves E's unchanged
+  and npm leaves D's unchanged. npm rewrites other lines of A's lock (it drops unused optional
+  entries), and makes exactly the same edits to A's original lock, so that is not the refresh.
+- **Diffs:** A 42 lines (21 entries, in both sections), D 8 lines added, E 104 lines; nothing else.
+
+## 10. As built
+- `node/refresh.py` (find, download, check, rewrite), `lock_refresh.py` (pull request, audit,
+  webhook), the `refresh-lock` command, and the fix lines in `node/npm.py` and `node/locks.py`.
+- The download script is passed to the Node image as an argument, so the shared image is unchanged.
+- Added while building: a lock that is executable or a symlink in git is refused (the pull request
+  would change its mode); a GitHub refusal midway is audited, and the message names the branch
+  prefix to look for.
+- **Not covered:** pnpm-lock.yaml; lockfileVersion 1; npm-shrinkwrap.json; locks with other problems
+  too; the pull request against the real GitHub (tested on the local fake only); these pull requests
+  in the evidence pack and dashboard; a closed refresh is not offered again for the same lock.
+- **Follow-ups:** suites that start their own docker-compose services, a newer-glibc Node image, a
+  Babel build step, Redis. check-repo says "no tests found" for A and E when the real cause is an
+  error before any test ran (Task 106 noted this for E).
