@@ -21,10 +21,10 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from autosp.agents.blue import BluePatch
@@ -186,6 +186,31 @@ def _unobservable_reason(output: str) -> str | None:
         if marker in line:
             return line.split(marker, 1)[1].strip(" '\"")[:120]
     return None
+
+
+_SETUP_DIRS = frozenset(
+    {"migrations", "migration", "migrate", "seeds", "seed", "seeders", "seeder", "alembic",
+     "prisma"}
+)  # fmt: skip
+
+
+def setup_files(setup: tuple[tuple[str, ...], ...], changed: Iterable[str]) -> list[str]:
+    """The changed files a repo's setup commands (Task 109) likely use: a path one of them names,
+    anything below it, or a migration or seed folder. Such a fix could pass by changing the data
+    the tests start from, so a person looks."""
+    if not setup:
+        return []
+    named = set()
+    for arg in (a for cmd in setup for a in cmd):
+        path = PurePosixPath(arg.rpartition("=")[2])  # --migrations-path=db/migrations
+        if path.parts and ".." not in path.parts and not path.is_absolute():
+            named.add(path)
+    return sorted(
+        rel for rel in changed
+        if (p := PurePosixPath(rel)) in named
+        or named & set(p.parents)
+        or _SETUP_DIRS & {part.lower() for part in p.parts[:-1]}
+    )  # fmt: skip
 
 
 # ---------- verifier ----------
@@ -374,6 +399,9 @@ def verify(
         from autosp.verifier.javascript_checks import undeclared
 
         problems += undeclared(original, patch, red_src)
+    if touched := setup_files(plan.setup, patch.patched_files):  # Task 109 (D-116)
+        problems.append((VO.NEEDS_HUMAN_REVIEW, f"the fix changes what the test setup uses: "
+                         f"{', '.join(touched[:5])}"))  # fmt: skip
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,

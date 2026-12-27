@@ -18,11 +18,13 @@ from typing import Any
 from autosp.deps import DepsError, prepared
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
-from autosp.sandbox.docker_runner import WORKSPACE_MIB, run_fetch
+from autosp.sandbox.docker_runner import SETUP_FAILED, WORKSPACE_MIB, run_fetch
 from autosp.testing import measure_baseline
 from autosp.testplan import (
     JAVA_LANGUAGES,
+    MAX_TEST_MEMORY_MB,
     NODE_LANGUAGES,
+    TEST_MEMORY_MB,
     TestPlan,
     TestSetupError,
     check_workspace_size,
@@ -62,6 +64,19 @@ _NODE_TEST_LINE = re.compile(r"^AUTOSP-TEST (\{.*\})\s*$", re.M)
 _NODE_STATUS = {"passed": "ok", "failed": "FAIL", "errors": "ERROR", "skipped": "skipped"}
 _NODE_MISSING = re.compile(r"Cannot find (?:module|package) '([^'\\]+)'")
 _NODE_SERVICE = re.compile(r"ECONNREFUSED|ENOTFOUND|EAI_AGAIN|getaddrinfo")
+# Task 109: a suite that looks for its database on its own machine
+_LOCAL_DB = re.compile(
+    r"ECONNREFUSED (?:127\.0\.0\.1|::1|localhost):\d+|"
+    r"connection to server at \"(?:localhost|127\.0\.0\.1|::1)\"|"
+    r"Can't connect to (?:local )?MySQL server on '?(?:localhost|127\.0\.0\.1)"
+)
+# Out of memory, in Node's, Jest's and Python's words (exit code 137: killed at the limit)
+_MEMORY = re.compile(
+    r"JavaScript heap out of memory|ERR_WORKER_OUT_OF_MEMORY|^MemoryError\b|"
+    r"[Jj]est worker process \(pid=\d+\) was terminated by another process: "
+    r"signal=SIG(?:TERM|KILL)",
+    re.M,
+)
 _NODE_SYNTAX = re.compile(r"SyntaxError: ")
 # jest, vitest; mocha ("No test files found"); node --test. Each runner's own words for "none"
 _NODE_NO_TESTS = re.compile(r"No tests? (?:files? )?found|^Could not find '", re.M)
@@ -234,6 +249,35 @@ def _looks_like_pytest(repo: Path) -> bool:
     return False
 
 
+def _limits(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
+    """Task 109: causes the operator's own settings answer, in any language."""
+    if run.ran == 0 and run.output.startswith(SETUP_FAILED):
+        return (
+            run.output.partition("\n")[0].removeprefix("autosp: "),
+            "correct test_setup for this repo: each command is a list of strings, run without a "
+            "shell in the repo's root, with no internet (node_modules/.bin isn't there: name the "
+            "tool's own file)",
+            True,
+        )
+    if run.exit_code == 137 or _MEMORY.search(run.output):
+        more = plan.memory_mb < MAX_TEST_MEMORY_MB
+        return (
+            f"the suite ran out of its {plan.memory_mb} MB of memory",
+            f"set test_memory_mb for this repo (at most {MAX_TEST_MEMORY_MB})"
+            if more
+            else "it already has the most autosp allows: run fewer workers or narrow test_args",
+            False,
+        )
+    if plan.services and plan.service_login is None and _LOCAL_DB.search(run.output):
+        return (
+            "the suite looks for its database at localhost, not at the address autosp gives it",
+            'set service_address = "localhost" for this repo, with the service_port, service_user, '
+            "service_password and service_database its tests expect",
+            False,
+        )
+    return "", "", False
+
+
 def diagnose(
     run: UnitTestRun, plan: TestPlan, repo: Path, skipped: list[str] | None = None
 ) -> tuple[str, str, bool]:
@@ -242,6 +286,8 @@ def diagnose(
     out = run.output
     if run.timed_out:
         return "the suite did not finish within the time limit", "shorten or split the suite", True
+    if (limit := _limits(run, plan))[0]:
+        return limit
     if plan.on_node and (node_cause := _node_diagnose(run, plan, skipped or []))[0]:
         return node_cause
     if plan.on_node and run.ran == 0:
@@ -373,6 +419,13 @@ def check(
     if plan.services:
         url_env = plan.mysql_url_env if "mysql" in plan.services else plan.postgres_url_env
         detail += f", services {', '.join(plan.services)} at ${url_env}"
+        if plan.service_login is not None:  # never the password
+            own = plan.service_login
+            detail += f" and localhost:{own.port} (user {own.user}, database {own.database})"
+    if plan.setup:
+        detail += f", setup {'; '.join(' '.join(c) for c in plan.setup)}"
+    if plan.memory_mb != TEST_MEMORY_MB:
+        detail += f", memory {plan.memory_mb} MB"
     report.steps.append(Step("test plan", "PASS", detail + (f" ({origin})" if origin else "")))
     stage = "test image"
     try:
