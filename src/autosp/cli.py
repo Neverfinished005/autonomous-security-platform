@@ -149,6 +149,21 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
     )
 
 
+def _node_binary(spec: str) -> int:
+    """Task 106 (D-112): find spec's official prebuilt binary, download it without running it and
+    print the entry for config/node_binaries.toml. A person reviews and commits it."""
+    from autosp.deps import DepsError
+    from autosp.node import binaries
+
+    try:
+        print(binaries.find(spec))
+    except DepsError as exc:
+        print(f"node-binary: {exc}" + (f"\n  fix: {exc.fix}" if exc.fix else ""), file=sys.stderr)
+        return 1
+    print("# review: the URL is the project's own release, then add to config/node_binaries.toml")
+    return 0
+
+
 def _java_lock(args: argparse.Namespace) -> int:
     """Task 303 (D-302): write autosp-java.lock and print it; exit 0, or 3 refused."""
     from autosp.java.lockgen import make_lock
@@ -290,6 +305,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     jl.add_argument("--repo", type=Path, required=True, help="local checkout with pom.xml")
     jl.add_argument("--out", type=Path, help="where to write (default: <repo>/autosp-java.lock)")
+    nb = sub.add_parser(
+        "node-binary", help="operator: print the binary-list entry for a native npm package (106)"
+    )
+    nb.add_argument("spec", help="exact name@version, e.g. sqlite3@6.0.1")
     sc = sub.add_parser("scan", help="scan-only: list what autosp's own scanners find (D0.1)")
     sc.add_argument("--repo", type=Path, required=True)
     sc.add_argument("--tenant", type=uuid.UUID, required=True)
@@ -771,6 +790,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check_repo(args)
     if args.command == "java-lock":  # no database, no GitHub, no model client
         return _java_lock(args)
+    if args.command == "node-binary":  # no database, no GitHub, no model client
+        return _node_binary(args.spec)
     dsn = os.environ.get("AUTOSP_DATABASE_URL")
     if not dsn:
         print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)
