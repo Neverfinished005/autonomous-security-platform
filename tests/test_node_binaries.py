@@ -365,3 +365,60 @@ def test_sqlite3_and_bcrypt_load_and_work_with_no_network(
     with pytest.raises(DepsError, match=f"needs glibc 2.38; autosp's Node {node} image has"):
         binaries.select([("sqlite3", "sqlite3@6.0.1")], image.key, image.napi, image.abi,
                         image.glibc_version, node, binaries.load())  # fmt: skip
+
+
+# ---------- what the customer reads: check-repo, the evidence pack, narrowed runs ----------
+
+
+def test_check_repo_and_the_evidence_pack_name_each_supplied_binary() -> None:
+    from autosp.check_repo import installed
+    from autosp.evidence_pack import dependency_lines
+
+    b = binary("bcrypt@5.1.0").as_record()
+    record = {"sources": [{"path": "package-lock.json", "sha256": "a" * 64}], "node": "24",
+              "platform": "linux-x64-glibc", "packages": [{}] * 3, "install_scripts_skipped": [],
+              "native_binaries": [b]}  # fmt: skip
+    assert installed(record) == (
+        "3 npm packages installed, autosp's listed binaries for bcrypt@5.1.0"
+    )
+    lines = dependency_lines([{"assessment_id": "js", "dependencies": record}])
+    assert lines[3] == (
+        "  - native binary for bcrypt@5.1.0 (linux-x64-glibc, N-API 6, glibc 2.17), from autosp's "
+        f"reviewed list, its install script not run: {b['url']} sha256 {b['sha256']}"
+    )
+    del record["native_binaries"]
+    assert len(dependency_lines([{"assessment_id": "js", "dependencies": record}])) == 3
+
+
+def test_a_narrowed_run_is_in_the_record_the_pr_and_the_evidence_pack_only_when_narrowed() -> None:
+    """Task 105's gap: a verified fix whose suite the operator narrowed says so, with what was left
+    out. A full run's record, PR text and evidence pack are as before."""
+    from autosp.evidence_pack import _fix_table
+    from autosp.github.pr_flow import group_pr_body, pr_body
+    from autosp.models import VerificationOutcome
+    from autosp.verifier.trigate import VerificationResult, record_json
+    from tests.test_red import sqli_finding
+    from tests.test_testing import patch_with
+
+    def result(left_out: tuple[str, ...]) -> VerificationResult:
+        return VerificationResult(VerificationOutcome.VERIFIED_FIXED, [], "c", None, "p", "now",
+                                  tests_left_out=left_out)  # fmt: skip
+
+    full, narrowed = record_json(result(())), record_json(result(("Playwright e2e tests",)))
+    assert "tests_left_out" not in json.loads(full)
+    assert json.loads(narrowed)["tests_left_out"] == ["Playwright e2e tests"]
+    finding, patch = sqli_finding(), patch_with({"app/db.py": "x = 1\n"})
+    assert "Narrowed test run" not in pr_body(finding, patch, full, None)
+    body = pr_body(finding, patch, narrowed, None)
+    assert "**Narrowed test run:**" in body and "Left out: Playwright e2e tests." in body
+    finding.verification_record = narrowed
+    assert "Left out: Playwright e2e tests." in group_pr_body("g", [finding], patch, None)
+    row = {"finding_id": "f1", "class": "SQLi", "location": "a.js:1", "pr_url": None,
+           "approver": None, "evidence_tier": None, "gates": {}, "gate2_rule": None,
+           "rescan": None, "retention": "-", "false_closure_verdict": None}  # fmt: skip
+    assert not any("narrowed" in line for line in _fix_table([row]))
+    lines = _fix_table([row | {"tests_left_out": ["Playwright e2e tests"]}])
+    assert lines[-1] == (
+        "- f1: **narrowed test run**, the operator's test settings left out of the regression "
+        "check (gate3): Playwright e2e tests"
+    )

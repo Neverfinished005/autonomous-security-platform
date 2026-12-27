@@ -1424,6 +1424,7 @@ def _process_dependency(
         osv=cfg.osv,
         lock=plan.lock,
         installed=installed,
+        tests_left_out=cfg.tests.left_out,
     )
     _persist(cfg, deps, run, "verification.completed", {"outcome": run.verification.outcome.value})
     return _finish(cfg, deps, run)

@@ -331,6 +331,7 @@ def collect(
                 "retention": _retention(audits),
                 "false_closure_verdict": verdict_for(conn, j["job_id"]),
                 "upgrade": record.get("upgrade"),
+                "tests_left_out": record.get("tests_left_out") or [],  # Task 106
             }
             (fixes if j["state"] == "COMPLETED" else awaiting).append(row)
         elif j["state"] in TERMINAL_NOT_FIXED:
@@ -576,6 +577,13 @@ def dependency_lines(with_deps: list[dict[str, Any]]) -> list[str]:
                 "npm_skip_install_scripts): " + ", ".join(d["install_scripts_skipped"])
             )
         lines.append(line)
+        for b in d.get("native_binaries", []):  # Task 106 (D-112): supplied in place of a script
+            need = f"N-API {b['napi']}" if "napi" in b else f"Node ABI {b['abi']}"
+            lines.append(
+                f"  - native binary for {b['spec']} ({b['platform']}, {need}, glibc "
+                f"{b['glibc']}), from autosp's reviewed list, its install script not run: "
+                f"{b['url']} sha256 {b['sha256']}"
+            )
     return lines
 
 
@@ -752,6 +760,12 @@ def _fix_table(rows: list[dict[str, Any]]) -> list[str]:
             f"{r['gate2_rule'] or '-'} | {r['rescan'] or '-'} | {r['retention']} | "
             f"{r['false_closure_verdict'] or 'not audited'} |"
         )
+    for r in rows:  # Task 106 (Task 105's gap): a narrowed regression suite, said plainly
+        if r.get("tests_left_out"):
+            out.append(
+                f"- {r['finding_id']}: **narrowed test run**, the operator's test settings left "
+                f"out of the regression check (gate3): {'; '.join(r['tests_left_out'])}"
+            )
     return out
 
 
