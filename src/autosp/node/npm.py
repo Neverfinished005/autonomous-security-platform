@@ -50,7 +50,12 @@ PROBE = (  # Task 106: N-API version, ABI and glibc, for native binaries
 LOCK_FIX = "regenerate the lock with npm 9 or later: npm install --package-lock-only"
 # Task 105: npm 11 keeps an entry's sha1 or missing integrity when it regenerates; removing the
 # entries makes it fetch them again (tested on two real locks, same versions).
-STALE_FIX = (
+# Task 107 (D-113): autosp can offer that change itself, with every version kept.
+REFRESH_FIX = (
+    "offer the refreshed lock as a pull request: python -m autosp refresh-lock --repo <checkout> "
+    "--authorization <record> (only these entries' hashes change); or by hand: "
+)
+STALE_FIX = REFRESH_FIX + (
     "delete the entries named above from package-lock.json, then run npm install "
     "--package-lock-only (npm keeps what an entry already has, so regenerating alone doesn't help)"
 )
