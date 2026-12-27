@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import shutil
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -23,8 +24,9 @@ from autosp.testplan import TestPlan
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE_APP = ROOT / "testapps" / "node_native_app"
+NATIVE_LOCKS = ROOT / "tests" / "fixtures" / "node_native"  # its other listed versions
 JS = "javascript"
-NODE22 = npm.Platform(napi=10, abi=127, glibc_version="2.36")  # bookworm
+NODE22 = npm.Platform(napi=10, abi=127, glibc_version="2.41")  # trixie
 
 
 def targz(members: dict[str, bytes], link: str | None = None) -> bytes:
@@ -330,9 +332,28 @@ def native_caches(tmp_path_factory: pytest.TempPathFactory) -> tuple[Any, Any]:
             binaries.binary_cache(tmp_path_factory.mktemp("bins")))  # fmt: skip
 
 
+# Every listed version, loaded and used (Task 108). None: the app's own lock.
+LISTED_PAIRS = [
+    (None, "bcrypt@5.1.0", "sqlite3@5.1.7"),
+    ("newest", "bcrypt@5.1.1", "sqlite3@6.0.1"),
+    ("oldest", "bcrypt@5.0.1", "sqlite3@5.1.6"),
+]
+
+
+def test_the_load_tests_cover_every_listed_version() -> None:
+    assert {spec for _, *pair in LISTED_PAIRS for spec in pair} == set(binaries.load())
+
+
 @pytest.mark.parametrize("node", ["22", "24", "26"])
+@pytest.mark.parametrize(("lock", "bcrypt", "sqlite3"), LISTED_PAIRS)
 def test_sqlite3_and_bcrypt_load_and_work_with_no_network(
-    docker: None, native_caches: tuple[Any, Any], node: str
+    docker: None,
+    native_caches: tuple[Any, Any],
+    tmp_path: Path,
+    node: str,
+    lock: str | None,
+    bcrypt: str,
+    sqlite3: str,
 ) -> None:
     """The real binaries from autosp's list, on each Node line autosp runs. The tests run with
     network none (the sandbox's default); the packages hold only their own files and the listed
@@ -344,28 +365,74 @@ def test_sqlite3_and_bcrypt_load_and_work_with_no_network(
     from autosp.usage import UsageLog
 
     build_node_image(node)
+    app = NATIVE_APP
+    if lock:
+        app = tmp_path / "app"
+        shutil.copytree(NATIVE_APP, app, ignore=shutil.ignore_patterns("node_modules"))
+        shutil.copytree(NATIVE_LOCKS / lock, app, dirs_exist_ok=True)
     cache, bins = native_caches
     plan = TestPlan("node", language=JS, dependencies=("auto",), node=node)
-    with npm.prepared(NATIVE_APP, plan, cache=cache, native_cache=bins) as (ready, record):
+    if lock == "oldest" and npm.probe_platform(plan, sandbox_run).cpu == "arm64":
+        with pytest.raises(DepsError, match="no linux-arm64-glibc binary"):  # none was published
+            with npm.prepared(app, plan, cache=cache, native_cache=bins):
+                pass
+        return
+    with npm.prepared(app, plan, cache=cache, native_cache=bins) as (ready, record):
         assert record is not None and record["install_scripts_skipped"] == []
-        assert [b["spec"] for b in record["native_binaries"]] == ["bcrypt@5.1.0", "sqlite3@5.1.7"]
+        assert [b["spec"] for b in record["native_binaries"]] == [bcrypt, sqlite3]
         modules = Path(str(ready.deps_dir))
-        assert sorted(p.name for p in (modules / "sqlite3" / "build").rglob("*")) == [
-            "Release", "node_sqlite3.node"]  # fmt: skip
-        assert sorted(p.name for p in (modules / "bcrypt" / "lib" / "binding").rglob("*")) == [
-            "bcrypt_lib.node", "napi-v3"]  # fmt: skip
+        listed = {spec: binaries.load()[spec][0] for spec in (bcrypt, sqlite3)}
+        for name, spec in (("bcrypt", bcrypt), ("sqlite3", sqlite3)):
+            found = [f.name for f in (modules / name).rglob("*.node")]
+            assert found == [Path(f).name for f in listed[spec].files]
+            assert not list((modules / name).rglob("config.gypi"))
+            assert not (modules / name / "build" / "Makefile").exists()
+        run = measure_baseline(app, job_id="j", finding_id="f", usage=UsageLog(), plan=ready).run
+    assert (run.ran, run.failures, run.errors) == (1, 0, 0) and run.all_passed, run.output
+
+
+@pytest.mark.parametrize("node", ["22", "24", "26"])
+def test_better_sqlite3_loads_on_every_node_line(
+    docker: None, native_caches: tuple[Any, Any], tmp_path: Path, node: str
+) -> None:
+    """It ships its binaries in the npm package, so autosp's list isn't used (D-104)."""
+    from autosp.node.images import build_node_image
+    from autosp.testing import measure_baseline
+    from autosp.usage import UsageLog
+
+    build_node_image(node)
+    for name in ("package.json", "package-lock.json"):
+        shutil.copy(ROOT / "testapps" / "node_sqli_app" / name, tmp_path / name)
+    (tmp_path / "db.test.cjs").write_text(
+        'const db = new (require("better-sqlite3"))(":memory:");\n'
+        'require("node:test")("a query", () => {\n'
+        '  require("node:assert").equal(db.prepare("SELECT 40 + ? AS n").get(2).n, 42);\n'
+        "});\n"
+    )
+    plan = TestPlan("node", language=JS, dependencies=("auto",), node=node)
+    cache, bins = native_caches
+    with npm.prepared(tmp_path, plan, cache=cache, native_cache=bins) as (ready, _):
         run = measure_baseline(
-            NATIVE_APP, job_id="j", finding_id="f", usage=UsageLog(), plan=ready
+            tmp_path, job_id="j", finding_id="f", usage=UsageLog(), plan=ready
         ).run
     assert (run.ran, run.failures, run.errors) == (1, 0, 0) and run.all_passed, run.output
-    # repo D's sqlite3 6.0.1: its official binary needs glibc 2.38 (checked: it fails to load
-    # here with "GLIBC_2.38 not found"); autosp refuses it before fetching anything
-    image = npm.probe_platform(plan, sandbox_run)
-    assert (image.napi, image.glibc_version) == (10, "2.36")
-    with pytest.raises(DepsError, match=f"needs glibc 2.38; autosp's Node {node} image has") as e:
-        binaries.select([("sqlite3", "sqlite3@6.0.1")], image.key, image.napi, image.abi,
-                        image.glibc_version, node, binaries.load())  # fmt: skip
-    assert e.value.fix.startswith("every autosp Node image has glibc 2.36: use a version")
+
+
+@pytest.mark.parametrize("node", ["22", "24", "26"])
+def test_a_binary_too_new_for_the_image_is_still_refused(docker: None, node: str) -> None:
+    from autosp.node.images import build_node_image
+    from autosp.sandbox import run as sandbox_run
+
+    build_node_image(node)
+    image = npm.probe_platform(
+        TestPlan("node", language=JS, dependencies=("auto",), node=node), sandbox_run
+    )
+    assert (image.napi, image.glibc_version) == (10, "2.41")
+    too_new = binary(platform=image.key, glibc="2.42")  # made up: no listed one needs it
+    with pytest.raises(DepsError, match=f"needs glibc 2.42; autosp's Node {node} image has") as e:
+        binaries.select([("x", "x@1.0.0")], image.key, image.napi, image.abi,
+                        image.glibc_version, node, {"x@1.0.0": (too_new,)})  # fmt: skip
+    assert e.value.fix.startswith("every autosp Node image has glibc 2.41: use a version")
 
 
 # ---------- what the customer reads: check-repo, the evidence pack, narrowed runs ----------
@@ -387,6 +454,9 @@ def test_check_repo_and_the_evidence_pack_name_each_supplied_binary() -> None:
         "  - native binary for bcrypt@5.1.0 (linux-x64-glibc, N-API 6, glibc 2.17), from autosp's "
         f"reviewed list, its install script not run: {b['url']} sha256 {b['sha256']}"
     )
+    assert "Node 24 on linux-x64-glibc; install" in "".join(lines)  # a record from before Task 108
+    newer = dependency_lines([{"assessment_id": "js", "dependencies": record | {"glibc": "2.41"}}])
+    assert "Node 24 on linux-x64-glibc 2.41; install scripts never run" in "".join(newer)
     del record["native_binaries"]
     assert len(dependency_lines([{"assessment_id": "js", "dependencies": record}])) == 3
 

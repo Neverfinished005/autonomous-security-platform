@@ -7,8 +7,8 @@
 # sha256; glibc, the oldest glibc it loads on (the newest GLIBC_ version its .node files ask for);
 # `into`, the folder in the package the archive's files go to; `files`, exactly the archive's
 # files. A version of a listed package that isn't here is refused by name; a binary the image's
-# glibc is too old for is refused too (sqlite3 6.0.1 needs 2.38; autosp's bookworm images have
-# 2.36).
+# glibc is too old for is refused too (autosp's trixie images have 2.41, Task 108; sqlite3 6.0.1
+# needs 2.38).
 # Reviewed 2026-12-27: URLs are each project's GitHub releases; sqlite3 6.0.1's sha256 values match
 # the digests GitHub publishes for those assets.
 

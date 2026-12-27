@@ -3,6 +3,13 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-27, Task 108 (D-115, amends D-101 and D-112), one push: the Node 22, 24 and 26 images moved
+  from Debian bookworm (glibc 2.36) to trixie (2.41), same Node versions. sqlite3 6.0.1 loads and
+  works; every listed native module version, and better-sqlite3, is load-tested on all three lines.
+  A binary that needs a newer glibc is still refused by name. The dependency record and the evidence
+  pack state the image's glibc. Everyone runs `bash scripts/setup-test-images.sh node` once. Repo D
+  (on a copy) gets past sqlite3 and is NOT READY: with unrs-resolver's script skipped, its tests want
+  Postgres at 127.0.0.1:5432. Not run on arm64. tasks/108 sections 14 to 16.
 - 2026-12-27, alerts and small issues (no task number), one push:
   - *Dependency audit* outside testapps/: nothing critical and nothing with a safe upgrade; what is
     left, whether it can affect us and what to do are in D-114 (OPEN, for the founder). GitHub's

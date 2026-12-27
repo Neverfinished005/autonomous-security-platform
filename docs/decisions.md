@@ -32,6 +32,7 @@ D-111 (2026-12-26) narrowed runs are READY (narrowed), and the runner follows `n
 D-112 (2026-12-27) native modules from autosp's own binary list (extends D-104);
 D-113 (2026-12-27) lock-refresh pull requests: old hashes upgraded in place (extends D-102);
 D-114 (2026-12-27, OPEN) known dependency advisories with no safe fix;
+D-115 (2026-12-27) Node images on Debian trixie, glibc 2.41 (amends D-101 and D-112);
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
@@ -56,6 +57,15 @@ on the exact commit.
   fixed. tar in testapps/node_native_app was not deliberate and is fixed by an override.
 
 ## DECIDED
+- **D-115 Node images on Debian trixie (DECIDED 2026-12-27, founder, with Task 108; amends D-101 and
+  D-112).** The Node 22, 24 and 26 images are built from digest-pinned `node:<major>-trixie-slim`
+  (glibc 2.41) instead of bookworm (2.36), with the same Node versions, so sqlite3 6.0.1's official
+  binary (glibc 2.38) loads. The three lines always move together: one glibc to support. Unchanged: a
+  binary that needs a newer glibc than the image is refused by name before any download, no install
+  script runs and nothing is compiled. Every listed version must have a load test (a unit test checks
+  it). The dependency record and evidence pack state the image's glibc, because a module that loads
+  here can fail on a customer's older system. Rollback: revert the image change; the old images are
+  pinned by digest. The images are shared with TypeScript (D-100).
 - **D-113 Lock-refresh pull requests (DECIDED 2026-12-27, founder, with Task 107; extends D-102,
   whose sha512 rule is unchanged).**
   - *What:* `autosp refresh-lock` upgrades the hashes of old entries (sha1 only, no hash, or npm
@@ -89,7 +99,7 @@ on the exact commit.
     platform with no entry, an N-API version above the Node line's, a different ABI, and a glibc
     newer than the image's. sqlite3 6.0.1's official binary needs glibc 2.38 and autosp's bookworm
     images have 2.36, so it is refused (moving the Node images to trixie would change the shared
-    base; not done).
+    base; not done). *Amended by D-115: the images are trixie now, and 6.0.1 loads.*
   - *Narrowed runs (Task 105's gap):* a verified fix whose suite the operator narrowed carries
     `tests_left_out` in its verification record (only when set: full runs' records are unchanged),
     and the PR text and evidence pack say "narrowed test run" with what was left out.
@@ -249,7 +259,7 @@ on the exact commit.
 - **D-101 to D-105: the JavaScript pack (DECIDED 2026-12-22, founder, approving the Task 100 brief
   with the answers below; built in Task 100's pushes 1-5).** Details are in tasks/100.
   - **D-101 Node images and runners (amends D-047 for Node).** Node 22, 24 and 26, each a
-    digest-pinned `node:<major>-bookworm-slim` (config/node_images.toml) plus autosp's files, built
+    digest-pinned `node:<major>-bookworm-slim` (trixie since D-115; config/node_images.toml) plus autosp's files, built
     by scripts/setup-test-images.sh, run with `--pull never`; default 24. Version: operator
     setting, `.nvmrc`, `engines.node`; a repo whose `.nvmrc` or engines allows none of these is
     refused, saying so. Runner (`node`, `jest`, `vitest`, `mocha`) and language are operator
