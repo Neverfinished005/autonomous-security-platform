@@ -6,3 +6,6 @@ sqlite3 5.1.7 and bcrypt 5.1.0, both native modules. autosp supplies their prebu
 binary needs glibc 2.38 and autosp's bookworm images have 2.36, so autosp refuses it (tested).
 The lock was made with `npm install --package-lock-only --ignore-scripts` (npm 11), so no script
 ran to make it.
+
+`overrides` moves tar and @tootallnate/once to fixed versions. They come only with the two packages'
+install tools (node-pre-gyp, node-gyp), which autosp never runs.
