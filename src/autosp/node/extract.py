@@ -29,17 +29,24 @@ class ExtractError(Exception):
     pass
 
 
-def extract(tgz: Path, dest: Path, budget: list[int]) -> None:
-    """One package tarball into dest; npm drops each member's first folder (usually package/)."""
+def extract(tgz: Path, dest: Path, budget: list[int], only: frozenset[str] | None = None) -> None:
+    """One package tarball into dest; npm drops each member's first folder (usually package/).
+    Task 106: a native binary's archive (`only` set) keeps its paths and must hold exactly the
+    files autosp's binary list names."""
+    written = set()
     with tarfile.open(tgz, "r:gz") as tar:
         for member in tar:
             name = member.name
             parts = PurePosixPath(name).parts
             if name.startswith("/") or "\\" in name or any(p in ("..", ".") for p in parts):
                 raise ExtractError(f"{name!r}: path outside the package")
-            rel = parts[1:]
+            rel = parts[1:] if only is None else parts
             if not rel:
                 continue  # the top folder itself
+            if only is not None and not member.isdir():
+                if name not in only:
+                    raise ExtractError(f"{name!r}: not a file autosp's binary list names")
+                written.add(name)
             target = dest.joinpath(*rel)
             if member.isdir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -58,6 +65,8 @@ def extract(tgz: Path, dest: Path, budget: list[int]) -> None:
             with source, open(target, "wb") as out:
                 shutil.copyfileobj(source, out)
             target.chmod(0o755 if member.mode & 0o111 else 0o644)
+    if only is not None and written != only:
+        raise ExtractError(f"missing from the binary archive: {sorted(only - written)}")
 
 
 def install_script(package_dir: Path) -> str | None:
@@ -84,6 +93,16 @@ def main(root: Path) -> dict[str, object]:
         if path.is_absolute() or ".." in path.parts or path.parts[0] != "node_modules":
             raise ExtractError(f"{item['path']!r}: not a node_modules path")
         dest = root.joinpath(*path.parts)
+        if "binary" in item:  # Task 106: a listed binary, written into its unpacked package
+            into = PurePosixPath(item["into"])
+            if into.is_absolute() or ".." in into.parts or not dest.is_dir():
+                raise ExtractError(f"{item['spec']}: bad binary target {item['into']!r}")
+            try:
+                extract(root / item["binary"], dest.joinpath(*into.parts), budget,
+                        frozenset(item["files"]))  # fmt: skip
+            except (ExtractError, tarfile.TarError, OSError) as exc:
+                raise ExtractError(f"{item['spec']} binary: {exc}") from exc
+            continue
         try:
             extract(root / item["tarball"], dest, budget)
         except (ExtractError, tarfile.TarError, OSError) as exc:

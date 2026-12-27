@@ -1,0 +1,12 @@
+{
+  "name": "autosp-node-native-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 106): native modules sqlite3 and bcrypt, from autosp's binary list",
+  "main": "src/users.js",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "bcrypt": "5.1.0",
+    "sqlite3": "5.1.7"
+  }
+}

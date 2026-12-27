@@ -2,8 +2,8 @@
 
 The known-bad-fix table of Tasks 033 and 060, re-run on better-sqlite3, pg (Postgres service) and
 mysql2 (MySQL service), in the real sandbox with testapps/node_sqli_app's hash-checked packages
-from the npm registry. sqlite3 is refused (it needs its install script); its capture is checked
-on a stand-in module only. Since push 5, Gate 3 for JavaScript is real, so a good fix is
+from the npm registry. sqlite3's capture is checked on a stand-in module here; since Task 106
+(D-112) sqlite3 itself runs with autosp's listed binary (tests/test_node_binaries.py). Since push 5, Gate 3 for JavaScript is real, so a good fix is
 VERIFIED_FIXED."""
 
 from __future__ import annotations
@@ -81,16 +81,20 @@ def test_the_gate2_file_holds_only_data() -> None:
     }
 
 
-def test_sqlite3_is_refused_by_name_even_when_listed(tmp_path: Path) -> None:
-    repo = write_lock(tmp_path, {"node_modules/sqlite3": entry("sqlite3", "6.0.1")})
+def test_an_unlisted_sqlite3_is_refused_by_name_even_when_listed(tmp_path: Path) -> None:
+    """Task 106 (D-112, replaces D-104's blanket refusal): a sqlite3 version without a binary on
+    autosp's list is refused, naming the command that prints one; npm_skip_install_scripts can't
+    let it through."""
+    repo = write_lock(tmp_path, {"node_modules/sqlite3": entry("sqlite3", "5.0.0")})
     plan = TestPlan(
-        "node", language=JS, dependencies=("auto",), npm_skip_scripts=("sqlite3@6.0.1",)
+        "node", language=JS, dependencies=("auto",), npm_skip_scripts=("sqlite3@5.0.0",)
     )
-    with pytest.raises(DepsError, match="sqlite3@6.0.1: it needs its install script"):
+    with pytest.raises(DepsError, match="sqlite3@5.0.0: a native module whose version") as exc:
         with npm.prepared(
             repo, plan, runner=scripted(), fetcher=scripted(), platform=npm.Platform()
         ):
             pass
+    assert "uv run python -m autosp node-binary sqlite3@5.0.0" in exc.value.fix
 
 
 def test_mysql_has_postgres_controls() -> None:
