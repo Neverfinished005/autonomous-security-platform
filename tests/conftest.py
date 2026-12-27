@@ -8,6 +8,7 @@ import pytest
 
 from autosp.sandbox.docker_runner import service_image
 from autosp.testplan import DEFAULT_PYTHON, build_image
+from tests.images import pull_image
 
 SANDBOX_IMAGES = (
     "busybox:1.36.1",
@@ -46,7 +47,7 @@ def docker() -> None:
     """Require a Docker daemon. Skips when run by hand; fails in CI and under scripts/verify.sh."""
     if _docker_available():
         for image in SANDBOX_IMAGES:
-            subprocess.run(["docker", "pull", "-q", image], capture_output=True, check=False)
+            pull_image(image)
         build_image(DEFAULT_PYTHON)  # Task 053: the autosp test image every sandboxed run uses
         return
     if os.environ.get("CI") == "true" or os.environ.get("AUTOSP_REQUIRE_DOCKER") == "1":
@@ -67,6 +68,7 @@ def postgres_dsn(docker: None) -> Iterator[str]:
         yield existing
         return
 
+    pull_image(POSTGRES_IMAGE)
     name = f"autosp-pg-{uuid.uuid4().hex[:8]}"
     subprocess.run(
         [
