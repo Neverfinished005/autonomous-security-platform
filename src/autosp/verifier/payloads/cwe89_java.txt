@@ -1,0 +1,11 @@
+# CWE-89 Java additions v1 (Task 305, D-304). Read after cwe89.txt for Java only; the same rules.
+# The database forms of cwe89_node.txt (MySQL's backslash escapes, Postgres dollar quoting and
+# casts, numbers built into SQL), without its JavaScript-only template and JSON shapes.
+\' OR 1=1 -- -
+\\' OR '1'='1
+' OR 1=1 -- -
+$$ OR 1=1 --
+'::text OR '1'='1
+1 OR 1=1
+0) OR (1=1
+'||chr(39)||'

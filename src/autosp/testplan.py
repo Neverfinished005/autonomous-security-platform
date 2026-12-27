@@ -212,6 +212,7 @@ class TestPlan:
             timeout_s=timeout_s,
             service=self.services[0] if self.services else None,
             service_env=self.mysql_url_env if "mysql" in self.services else self.postgres_url_env,
+            service_url="jdbc" if self.language == "java" else "uri",
         )
 
     @property

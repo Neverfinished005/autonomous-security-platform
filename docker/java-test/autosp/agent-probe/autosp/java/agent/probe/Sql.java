@@ -43,12 +43,18 @@ public final class Sql implements ClassFileTransformer {
     static final int CONNECTION = 1;
     static final int STATEMENT = 2;
     static final int PREPARED = 4;
-    // Escaping helpers whose use means the SQL text holds values (class -> methods). pgjdbc's
-    // public API and its internal Utils; OWASP ESAPI's encoder. Called inside a JDBC method (the
-    // driver itself) they don't count: the Recorder's outermost check.
+    /** Connector/J 26.10's own quoting (ConnectionWrapper and pooled ones call ConnectionImpl's). */
+    private static final Set<String> ENQUOTE = Set.of("enquoteLiteral", "enquoteIdentifier", "enquoteNCharLiteral");
+    // Escaping helpers whose use means the SQL text holds values (class -> methods): pgjdbc's
+    // public API and its internal Utils, Connector/J's enquote*, OWASP ESAPI's encoder (names
+    // checked in pgjdbc 42.7.15 and Connector/J 26.10.0). The JDK's default Statement.enquoteLiteral
+    // is not seen (java/ is never changed): its doubled quotes fail the rule, as quote-doubling does.
+    // Called inside a JDBC method (the driver itself) they don't count: the Recorder's outermost check.
     static final Map<String, Set<String>> ESCAPERS = Map.of(
             "org/postgresql/core/Utils", Set.of("escapeLiteral", "escapeIdentifier"),
-            "org/postgresql/jdbc/PgConnection", Set.of("escapeLiteral", "escapeIdentifier"),
+            "org/postgresql/jdbc/PgConnection", Set.of("escapeLiteral", "escapeIdentifier", "escapeString"),
+            "com/mysql/cj/jdbc/ConnectionImpl", ENQUOTE,
+            "com/mysql/cj/jdbc/StatementImpl", ENQUOTE,
             "org/owasp/esapi/reference/DefaultEncoder", Set.of("encodeForSQL"));
 
     private final Map<String, Integer> kinds = new ConcurrentHashMap<>();

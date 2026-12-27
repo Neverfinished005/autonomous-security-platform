@@ -259,7 +259,7 @@ def every_payload() -> list[str]:
     """Every line of every attack list, as Gate 3 reads them, plus the brief's edge cases."""
     found: list[str] = []
     for cwe in ("CWE-89", "CWE-79", "CWE-78", "CWE-639"):
-        found += load_corpus(cwe, "_node")[0]
+        found += load_corpus(cwe, "_node")[0] + load_corpus(cwe, "_java")[0]
     return list(dict.fromkeys(found + EDGE_PAYLOADS))
 
 
@@ -307,7 +307,8 @@ class LiteralTest {{
     assert run.all_passed and run.ran == 1, (raw.stdout or "") + (raw.stderr or "")
 
 
-def test_without_the_agent_nothing_is_printed(java_major: str, tmp_path: Path) -> None:
+def test_an_idle_agent_prints_nothing(java_major: str, tmp_path: Path) -> None:
+    """The agent is always on the command line (Task 305); with no install_tracer it stays idle."""
     repo = tmp_path / "app"
     (repo / "src/main/java/com/example/trace").mkdir(parents=True)
     (repo / TARGET_REL).write_text(TARGET, encoding="utf-8")

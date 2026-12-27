@@ -252,6 +252,42 @@ def test_the_fetch_script_accepts_central_jars_and_sha1() -> None:
     )
 
 
+class _Response:
+    def __init__(self, body: bytes, length: int) -> None:
+        self.body, self.headers = body, {"Content-Length": str(length)}
+
+    def __enter__(self) -> "_Response":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read(self, n: int) -> bytes:
+        return self.body[:n]
+
+
+class _Opener:
+    """Serves the given (body, Content-Length) pairs in turn, as one connection after another."""
+
+    def __init__(self, *responses: tuple[bytes, int]) -> None:
+        self.responses, self.calls = list(responses), 0
+
+    def open(self, url: str, timeout: float) -> "_Response":
+        self.calls += 1
+        return _Response(*self.responses.pop(0))
+
+
+def test_a_cut_off_download_is_fetched_again(tmp_path: Path) -> None:
+    """read(n) gives what came before a connection ended, with no error: never keep that."""
+    url = "https://repo1.maven.org/maven2/org/h2/h2/2.0.0/h2-2.0.0.jar"
+    opener = _Opener((b"PK\x03", 6), (b"PK\x03\x04ok", 6))
+    fetch_script.one(opener, tmp_path, "0.jar", url)  # type: ignore[arg-type]
+    assert opener.calls == 2 and (tmp_path / "0.jar").read_bytes() == b"PK\x03\x04ok"
+    cut = _Opener(*[(b"PK", 6)] * 3)
+    with pytest.raises(fetch_script.FetchError, match="2 of 6 bytes"):
+        fetch_script.one(cut, tmp_path, "1.jar", url)  # type: ignore[arg-type]
+
+
 def test_the_fetch_script_follows_no_redirect() -> None:
     import urllib.request
 

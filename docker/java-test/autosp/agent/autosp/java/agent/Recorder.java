@@ -116,10 +116,18 @@ public final class Recorder {
         ERRORS.add(t.getClass().getName() + (state == null ? "" : " " + state));
     }
 
-    /** An escaping helper; counts only when called outside the driver (by the app). */
+    /**
+     * An escaping helper; counts only when the app calls it. Not when its own library does (pgjdbc
+     * escapes literals itself while it opens a connection, and PgConnection.escapeLiteral calls
+     * Utils.escapeLiteral), nor inside a JDBC method.
+     */
     public static void escaped(String helper) {
         try {
+            String[] parts = helper.split("\\.");
+            String library = parts.length > 2 ? parts[0] + "." + parts[1] + "." : helper;
             boolean inDriver = WALKER.walk(s -> s.skip(2)  // this method and the escaper
+                    .findFirst().map(f -> f.getClassName().startsWith(library)).orElse(true))
+                    || WALKER.walk(s -> s.skip(2)
                     .anyMatch(f -> INSTRUMENTED.contains(f.getClassName() + "#" + f.getMethodName())));
             if (!inDriver) {
                 CLIENT_SIDE.add(helper);
