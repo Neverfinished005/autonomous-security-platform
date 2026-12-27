@@ -183,6 +183,45 @@ def test_flaky_is_not_ready_and_names_the_tests() -> None:
     assert report.steps[-1].name == "stable" and report.steps[-1].status == "FAIL"
 
 
+def long_run(first: int, **changed: str) -> str:
+    """200 tests, over the 4000 characters autosp keeps, in an order that starts at `first`."""
+    ids = [*range(first, 200), *range(first)]
+    lines = [f"test_{i} (t.T.test_{i}) ... {changed.get(f'test_{i}', 'ok')}\n" for i in ids]
+    failed = sum(v == "FAIL" for v in changed.values())
+    skipped = sum(v.startswith("skipped") for v in changed.values())
+    counts = [f"failures={failed}"] * bool(failed) + [f"skipped={skipped}"] * bool(skipped)
+    end = ("FAILED" if failed else "OK") + (f" ({', '.join(counts)})" if counts else "")
+    return "".join(lines) + f"\nRan 200 tests in 1.0s\n\n{end}\n"
+
+
+def test_the_same_results_in_another_order_are_not_flaky() -> None:
+    """Only the end of a long output is kept, and parallel test files finish in any order, so the
+    two ends hold different tests. Nothing changed, so nothing is flaky."""
+    first, second = long_run(0), long_run(120)
+    assert outcomes(first[-4000:]).keys() != outcomes(second[-4000:]).keys()
+    assert outcomes(first) == outcomes(second)
+    report = check(SQLI, TestPlan(), "s", runner=fake_runner(first, second))
+    assert report.exit_code == READY, report.cause
+
+
+@pytest.mark.parametrize("start", [0, 120], ids=["same-order", "another-order"])
+def test_long_runs_whose_results_really_differ_are_still_flaky(start: int) -> None:
+    # a test that failed the second time, wherever it is in the output: the counts differ
+    for name in ("test_5", "test_110"):
+        report = check(
+            SQLI,
+            TestPlan(),
+            "s",
+            runner=fake_runner(long_run(0), long_run(start, **{name: "FAIL"})),
+        )
+        assert report.exit_code == NOT_READY and report.cause.startswith("flaky"), name
+    # the same counts, but another test was skipped: seen in both kept ends
+    no = "skipped 'no'"
+    swapped = fake_runner(long_run(0, test_198=no), long_run(0, test_199=no))
+    report = check(SQLI, TestPlan(), "s", runner=swapped)
+    assert report.cause == "flaky: t.T.test_198, t.T.test_199 changed"
+
+
 def test_failing_suite_is_not_ready() -> None:
     report = check(
         SQLI, TestPlan(), "s", runner=fake_runner(UNITTEST_ONE_FAILS, UNITTEST_ONE_FAILS)

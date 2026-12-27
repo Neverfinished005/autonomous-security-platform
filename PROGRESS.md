@@ -3,6 +3,15 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-27, Task 109 (D-116, amends D-051 and D-105), one push: suites that expect their own
+  database. New operator settings: `service_address = "localhost"` with port, user, password and
+  database (Postgres or MySQL, no network at all), `test_setup` commands before every test run, and
+  `test_memory_mb` up to 4096. A failed setup is never a pass or a reproduction, runs without the
+  tracer, and a fix that changes what it uses goes to a human. check-repo names the setting that
+  helps. Fixed: check-repo called a suite flaky when its output was cut at 4000 characters. On copies
+  with refreshed locks: **A is READY** (50 tests), D reaches its database and is NOT READY (56 of its
+  own tests fail), E is NOT READY (Babel build step). testapps/node_localdb_app runs the whole
+  pipeline. tasks/109 sections 14 to 16.
 - 2026-12-27, Task 108 (D-115, amends D-101 and D-112), one push: the Node 22, 24 and 26 images moved
   from Debian bookworm (glibc 2.36) to trixie (2.41), same Node versions. sqlite3 6.0.1 loads and
   works; every listed native module version, and better-sqlite3, is load-tested on all three lines.

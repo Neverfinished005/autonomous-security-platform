@@ -206,6 +206,10 @@ scripts/setup-test-images.sh from a digest-pinned base plus hash-pinned pytest, 
 `--pull never`. Both parsers (unittest_output.py) give the same counts; under pytest only an
 assertion failure counts as a failure, so a crashing RED test never reaches E2. RED writes
 unittest.TestCase classes in both modes, because the Gate 2 rules drive those.
+A run's own database (D-051, D-105) is at `db` on a per-run `--internal` network, or (Task 109, D-116)
+at `localhost` with no network when the operator sets the address and login the suite hard-codes.
+`test_setup` commands run in the same container before the tests; their failure is an error result
+that no parser reads. `test_memory_mb` raises the 768 MB limit, to 4096 at most.
 
 ### Customer dependencies (Task 054, D-048; src/autosp/deps.py)
 Off unless the operator sets `dependencies` for a repo ("auto": uv.lock, else requirements.txt; or a

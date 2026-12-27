@@ -97,6 +97,8 @@ think it's worth doing. Section 3 ranks them.
 - **Update (Task 105, 2026-12-26):** Postgres (D-051) and MySQL (D-105) are offered. MongoDB is
   not supported, in any language: a repo whose tests need it is NOT READY. No brief planned
   (founder, 2026-12-26).
+- **Update (Task 109, D-116):** the database can also be at `localhost` with the port and login the
+  suite hard-codes, and migrations can run first (`test_setup`). Redis is still not offered.
 
 ### L4. Reproducibility on real code is unmeasured
 - **Where:** all reliability notes (docs/reliability/) use testapps/ only: functions like
@@ -122,6 +124,9 @@ think it's worth doing. Section 3 ranks them.
   fail even in a plain Node container; E needs Node 22 or 24, a Babel build step, then Redis.
 - **Update (Task 108, 2026-12-27, D-115):** the Node images have glibc 2.41, so sqlite3 6.0.1 loads.
   D is still NOT READY: the script setting, then its own Postgres settings and those failing tests.
+- **Update (Task 109, 2026-12-27, D-116):** a suite can have its database at a fixed localhost address
+  and login, setup commands and up to 4 GB. A is READY on a copy with its lock refreshed: 3 of the 5
+  (B narrowed). D reaches its database, then 56 of its own tests fail; E needs a Babel build step.
 
 ### L5. Python only
 - **Where:** evidence_pack.py:29 (`LANGUAGE_NOTE`); docs/stack-estimate.md lists the 8

@@ -216,6 +216,23 @@ python -m autosp check-repo --repo <checkout> --authorization <scope document id
 - Fix what it reports (usually in `config/tenant_policies.toml`) and run it again until it says
   READY. A run on a repo that isn't ready spends model calls and ends INCONCLUSIVE.
 
+**A suite with its own database (Task 109).** If its tests connect to a fixed `localhost` address, or
+need migrations first, set this on the repo's entry (the login is in the repo's test config; it is a
+test value for a throwaway database, never a real password):
+```
+services = ["postgres"]              # or ["mysql"]
+service_address = "localhost"
+service_port = 5432
+service_user = "postgres"
+service_password = "secret"
+service_database = "app_test"
+test_setup = [["node", "node_modules/sequelize-cli/lib/sequelize", "db:migrate"]]
+test_memory_mb = 2048                # only if it runs out of memory; 768 to 4096
+```
+- Read each setup command before adding it: it runs the customer's code, in the sandbox, before every
+  test run. Each is a list of strings, with no shell; `node_modules/.bin` isn't there.
+- A fix that changes a migration or another file the setup names goes to a human.
+
 ### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
 When check-repo refuses a package-lock.json or yarn.lock for "sha1 integrity only", "no integrity"
 or "no resolved URL":

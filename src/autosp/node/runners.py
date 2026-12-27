@@ -22,7 +22,7 @@ from autosp.node.images import AUTOSP_DIR
 from autosp.sandbox import SandboxResult
 from autosp.sandbox.docker_runner import NODE_MODULES_TARGET
 from autosp.testplan import TestSetupError
-from autosp.unittest_output import UnitTestRun
+from autosp.unittest_output import OUTPUT_LIMIT, UnitTestRun
 
 RUNNERS = frozenset({"node", "jest", "vitest", "mocha"})
 DEFAULT_RUNNER = "node"
@@ -168,5 +168,5 @@ def parse(result: SandboxResult) -> UnitTestRun:
         skipped=skipped,
         exit_code=result.exit_code,
         timed_out=result.timed_out,
-        output=out[-4000:],
+        output=out[-OUTPUT_LIMIT:],
     )

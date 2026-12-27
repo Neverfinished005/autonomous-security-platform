@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from autosp.sandbox import SandboxResult
 
+OUTPUT_LIMIT = 4000  # characters kept of a run's output: its end
 _RAN = re.compile(r"Ran (\d+) tests?")
 _SUMMARY = re.compile(r"^(OK|FAILED)(?: \(([^)]*)\))?\s*$", re.M)
 
@@ -64,7 +65,7 @@ def parse_unittest(result: SandboxResult) -> UnitTestRun:
         skipped=skipped,
         exit_code=result.exit_code,
         timed_out=result.timed_out,
-        output=out[-4000:],
+        output=out[-OUTPUT_LIMIT:],
     )
 
 
@@ -107,5 +108,5 @@ def parse_pytest(result: SandboxResult) -> UnitTestRun:
         skipped=skipped,
         exit_code=result.exit_code,
         timed_out=result.timed_out,
-        output=out[-4000:],
+        output=out[-OUTPUT_LIMIT:],
     )

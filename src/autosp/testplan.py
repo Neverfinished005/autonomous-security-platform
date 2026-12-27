@@ -12,6 +12,7 @@ import functools
 import hashlib
 import os
 import re
+import secrets
 import subprocess
 import tomllib
 import uuid
@@ -20,17 +21,21 @@ from pathlib import Path
 from typing import Any
 
 from autosp.lang import LanguagePack, get_pack
-from autosp.sandbox import SandboxResult, SandboxSpec, readable_by_sandbox
+from autosp.sandbox import SandboxPolicyError, SandboxResult, SandboxSpec, readable_by_sandbox
 from autosp.sandbox.docker_runner import (
     DEPS_TARGET,
     NODE_MODULES_TARGET,
+    SERVICE_PORTS,
     SERVICES,
     WORKSPACE_MIB,
     Mount,
+    ServiceLogin,
+    check_login,
+    check_setup,
 )
 from autosp.tenant_policy import DEFAULT_PATH as POLICY_PATH
 from autosp.tenant_policy import TEST_KEYS
-from autosp.unittest_output import UnitTestRun, parse_pytest, parse_unittest
+from autosp.unittest_output import OUTPUT_LIMIT, UnitTestRun, parse_pytest, parse_unittest
 from autosp.workspace import EXCLUDED
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,7 +75,8 @@ JAVA_ENV_RESERVED = re.compile(
     r"JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|CLASSPATH|JAVA_HOME|MAVEN_.*|GRADLE_.*", re.I
 )
 MAX_ENV, MAX_ENV_VALUE = 32, 4096
-TEST_MEMORY = f"{512 + WORKSPACE_MIB}m"  # the writable copy is tmpfs, counted in container memory
+TEST_MEMORY_MB = 512 + WORKSPACE_MIB  # the writable copy is tmpfs, counted in container memory
+MAX_TEST_MEMORY_MB = 4096  # Task 109: the most an operator's test_memory_mb may ask for
 # -vv: the summary keeps each failure's exception type, which the parser needs; -rs: skip reasons,
 # which the SQLi Gate 2 rule reads. No cache: nothing a run writes is kept.
 _PYTEST = (
@@ -176,6 +182,10 @@ class TestPlan:
     npm_skip_scripts: tuple[str, ...] = ()  # D-102: name@version unpacked with scripts not run
     java: str = DEFAULT_JAVA  # Task 302: JDK major for JAVA_LANGUAGES (config/java_images.toml)
     left_out: tuple[str, ...] = ()  # Task 105: what the operator's test_args leave out
+    # Task 109 (D-116), operator settings only: None = the service is at `db` with a random login
+    service_login: ServiceLogin | None = None
+    setup: tuple[tuple[str, ...], ...] = ()  # argv lists run in the sandbox before every test run
+    memory_mb: int = TEST_MEMORY_MB
 
     @property
     def pack(self) -> LanguagePack:
@@ -208,10 +218,13 @@ class TestPlan:
             workspace_copy=True,
             env=self.env,
             extra_mounts=self.mounts,
-            memory=TEST_MEMORY,
+            memory=f"{self.memory_mb}m",
             timeout_s=timeout_s,
             service=self.services[0] if self.services else None,
             service_env=self.mysql_url_env if "mysql" in self.services else self.postgres_url_env,
+            service_login=self.service_login,
+            setup=self.setup,
+            setup_env=self.env if self.setup else (),
         )
 
     @property
@@ -251,6 +264,16 @@ class TestPlan:
         if set(self.services) - SERVICES or len(self.services) > 1:
             raise TestSetupError(
                 f"services: one of {sorted(SERVICES)} per repo (got {self.services!r})"
+            )
+        try:
+            if self.service_login is not None:
+                check_login(self.services[0] if self.services else None, self.service_login)
+            check_setup(self.setup)
+        except SandboxPolicyError as exc:
+            raise TestSetupError(f"tenant_policies.toml: {exc}") from exc
+        if not TEST_MEMORY_MB <= self.memory_mb <= MAX_TEST_MEMORY_MB:
+            raise TestSetupError(
+                f"test_memory_mb: {TEST_MEMORY_MB} to {MAX_TEST_MEMORY_MB} (got {self.memory_mb})"
             )
         for key, url in (("postgres_url_env", self.postgres_url_env),
                          ("mysql_url_env", self.mysql_url_env)):  # fmt: skip
@@ -385,6 +408,9 @@ class TestPlan:
         return (*_PYTEST, *self.args)
 
     def parse(self, result: SandboxResult) -> UnitTestRun:
+        if result.setup_error is not None:  # Task 109: no test ran, whatever setup printed
+            return UnitTestRun(0, 0, 1, 0, result.exit_code, result.timed_out,
+                               result.setup_error[-OUTPUT_LIMIT:])  # fmt: skip
         if self.on_java:
             from autosp.java import runners as java_runners
 
@@ -483,6 +509,52 @@ def load_settings(
     return out
 
 
+LOGIN_KEYS = ("service_port", "service_user", "service_password", "service_database")
+
+
+def _own_database(
+    s: dict[str, Any], services: list[str]
+) -> tuple[ServiceLogin | None, tuple[tuple[str, ...], ...], int]:
+    """Task 109 (D-116): service_address and its login, test_setup and test_memory_mb."""
+    address = s.get("service_address", "db")
+    setup, memory = s.get("test_setup", []), s.get("test_memory_mb", TEST_MEMORY_MB)
+    port, *names = (s.get(k) for k in LOGIN_KEYS)
+    if (
+        address not in ("db", "localhost")
+        or not (port is None or type(port) is int)
+        or not all(n is None or isinstance(n, str) for n in names)
+        or not isinstance(setup, list)
+        or not all(isinstance(c, list) and all(isinstance(a, str) for a in c) for c in setup)
+        or type(memory) is not int
+    ):
+        raise TestSetupError(
+            'tenant_policies.toml: service_address is "db" or "localhost"; service_port and '
+            "test_memory_mb are whole numbers; service_user, service_password and "
+            "service_database strings; test_setup a list of commands, each a list of strings "
+            '(test_setup = [["node", "scripts/migrate.js"]])'
+        )
+    commands = tuple(tuple(c) for c in setup)
+    if address == "db":
+        if used := [k for k in LOGIN_KEYS if k in s]:
+            raise TestSetupError(f'{", ".join(used)}: only with service_address = "localhost"')
+        return None, commands, memory
+    if not services:
+        raise TestSetupError('service_address = "localhost" needs services = ["postgres"] or '
+                             '["mysql"]')  # fmt: skip
+    user, password, database = names
+    mysql = services[0] == "mysql"
+    return (
+        ServiceLogin(
+            port if port is not None else SERVICE_PORTS.get(services[0], 0),
+            user or ("autosp" if mysql else "postgres"),
+            password if password is not None else secrets.token_hex(16),
+            database or ("autosp" if mysql else "postgres"),
+        ),
+        commands,
+        memory,
+    )
+
+
 def plan_for(
     repo: Path,
     tenant_id: uuid.UUID | None,
@@ -561,6 +633,7 @@ def plan_for(
             'names, test_env a table of strings (test_env = { NAME = "value" }), '
             "postgres_url_env and mysql_url_env strings"
         )
+    login, setup, memory = _own_database(s, svc)
     plan = resolve(
         repo,
         runner=chosen,
@@ -582,6 +655,9 @@ def plan_for(
         mysql_url_env=mysql_env,
         npm_skip_scripts=tuple(skip),
         left_out=tuple(out),
+        service_login=login,
+        setup=setup,
+        memory_mb=memory,
     )
 
 

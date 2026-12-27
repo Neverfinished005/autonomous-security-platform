@@ -5,7 +5,8 @@ root fs, size-limited tmpfs, memory/CPU/PID limits, a wall-clock timeout, no Doc
 credential mounts, and either no network at all or a per-job `--internal` network (no route to the
 internet or to 169.254.169.254). Egress allowlists are rejected until a proxy-based allowlist exists
 (Window 2). A test run has network none, except a run with a service (D-051): `_run_with_service`
-alone puts it on its own `--internal` network holding only its own throwaway Postgres.
+alone puts it on its own `--internal` network holding only its own throwaway Postgres or MySQL, or
+(Task 109) on that database's loopback with no network at all.
 
 The docker CLI is invoked with argument lists only (never a shell).
 """
@@ -16,6 +17,7 @@ import contextlib
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -26,6 +28,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
+from urllib.parse import quote
 
 SANDBOX_USER = "65532:65532"
 NETWORK_NONE = "none"
@@ -42,6 +45,13 @@ SERVICE_READY_S = 30.0
 MYSQL_READY_S = 120.0  # MySQL initialises its data directory first: about 30 s on a busy host
 POSTGRES_UID = "999:999"  # the official image's postgres user: no root, so no capability needed
 MYSQL_UID = "999:999"  # the official image's mysql user, likewise
+# Task 109 (D-116): a suite that expects its database at a fixed address and login; setup commands.
+SERVICE_PORTS = {"postgres": 5432, "mysql": 3306}
+_LOGIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,31}")  # 32: MySQL's longest user name
+_LOGIN_PASSWORD = re.compile(r"[!-~]{1,128}")  # printable ASCII, no spaces
+SETUP_FAILED = "autosp: the setup before the tests did not succeed:"
+SETUP_TIMEOUT_S = 120  # all of a run's setup commands together
+MAX_SETUP, MAX_SETUP_ARGS = 10, 64
 _ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
 _ENV_RESERVED = re.compile(r"PATH|HOME|PYTHON.*|LD_.*|AUTOSP_.*")
 # Task 057: a test run's writable copy. The host copy mounts read-only at /src and is copied into a
@@ -101,6 +111,16 @@ class Mount:
 
 
 @dataclass(frozen=True)
+class ServiceLogin:
+    """Task 109: what the suite expects at localhost. Test-only values for a throwaway database."""
+
+    port: int
+    user: str
+    password: str
+    database: str
+
+
+@dataclass(frozen=True)
 class SandboxSpec:
     image: str
     command: tuple[str, ...]
@@ -119,6 +139,9 @@ class SandboxSpec:
     env: tuple[tuple[str, str], ...] = field(default=())
     service: str | None = None  # D-051: test runs only; "postgres"
     service_env: str = ""  # the variable that gets the service's URL
+    service_login: ServiceLogin | None = None  # Task 109: set = the service is at localhost
+    setup: tuple[tuple[str, ...], ...] = ()  # Task 109: argv lists run before the tests
+    setup_env: tuple[tuple[str, str], ...] = ()  # what setup sees: the plan's env, never a tracer's
 
 
 @dataclass(frozen=True)
@@ -129,6 +152,7 @@ class SandboxResult:
     timed_out: bool
     wall_seconds: float
     container_name: str
+    setup_error: str | None = None  # Task 109: setup failed, so no test ran; never parsed as tests
 
 
 def _check_mount_source(src: Path, workspace: Path) -> None:
@@ -152,6 +176,29 @@ def _in_deps_dir(src: Path) -> bool:
     except ValueError:
         return False
     return len(rel.parts) > 0 and rel.parts[0].startswith(DEPS_PREFIX)
+
+
+def check_login(service: str | None, login: ServiceLogin) -> None:
+    if service not in SERVICES:
+        raise SandboxPolicyError("a service login needs a service")
+    if not 1024 <= login.port <= 65535:
+        raise SandboxPolicyError(f"service port {login.port}: 1024 to 65535")
+    if not _LOGIN_NAME.fullmatch(login.user) or not _LOGIN_NAME.fullmatch(login.database):
+        raise SandboxPolicyError(
+            "service user and database: a letter or _, then letters, digits, _ or - (at most 32)"
+        )
+    if not _LOGIN_PASSWORD.fullmatch(login.password):
+        raise SandboxPolicyError("service password: 1 to 128 printable characters, no spaces")
+
+
+def check_setup(setup: tuple[tuple[str, ...], ...]) -> None:
+    if len(setup) > MAX_SETUP:
+        raise SandboxPolicyError(f"at most {MAX_SETUP} setup commands")
+    for cmd in setup:
+        if not cmd or not cmd[0] or len(cmd) > MAX_SETUP_ARGS or any("\0" in a for a in cmd):
+            raise SandboxPolicyError(
+                f"a setup command is a list of 1 to {MAX_SETUP_ARGS} strings without NUL"
+            )
 
 
 def validate(spec: SandboxSpec) -> None:
@@ -178,6 +225,11 @@ def validate(spec: SandboxSpec) -> None:
             raise SandboxPolicyError(f"service {spec.service!r}: {sorted(SERVICES)} for test runs")
         if not _ENV_NAME.fullmatch(spec.service_env) or _ENV_RESERVED.fullmatch(spec.service_env):
             raise SandboxPolicyError(f"service variable {spec.service_env[:40]!r} is not allowed")
+    if spec.service_login is not None:
+        check_login(spec.service, spec.service_login)
+    check_setup(spec.setup)
+    if spec.setup and not spec.workspace_copy:
+        raise SandboxPolicyError("setup commands are for test runs only")
     if spec.network != NETWORK_NONE and not spec.network.startswith(INTERNAL_PREFIX):
         raise SandboxPolicyError(f"network {spec.network!r} is not an autosp internal network")
     if spec.network == NETWORK_NONE and spec.network_alias:
@@ -270,12 +322,69 @@ def stop_container(name: str) -> None:
 
 
 def run(spec: SandboxSpec) -> SandboxResult:
+    if spec.setup:
+        return _run_with_setup(spec)
     if spec.service is not None:
         return _run_with_service(spec)
     name = f"autosp-job-{uuid.uuid4().hex[:12]}"
     args = build_run_args(spec, name)
     _assert_internal(spec.network)
     return _execute(args, spec, name)
+
+
+def _setup_command(spec: SandboxSpec, marker: str) -> tuple[str, ...]:
+    """The test command behind the setup commands, in the same container: setup has exactly the
+    tests' limits and network. autosp quotes each argument; nothing in one is interpreted. Setup
+    sees the plan's own variables, not what a stage added (a tracer would count a line that only
+    setup ran as reached by the test). Its output goes to a file, never into the tests' output."""
+    inner = "\n".join(
+        f"{shlex.join(cmd)} || {{ echo $? {i} > /tmp/autosp-setup.failed; exit 1; }}"
+        for i, cmd in enumerate(spec.setup, 1)
+    )
+    own = dict(spec.setup_env)
+    env = ["env"]
+    for key, value in dict(spec.env).items():
+        if key not in own:
+            env += ["-u", key]
+        elif own[key] != value:
+            env.append(f"{key}={own[key]}")
+    script = (
+        f"{shlex.join(env)} timeout -k 5 {SETUP_TIMEOUT_S} sh -c {shlex.quote(inner)} "
+        "> /tmp/autosp-setup.log 2>&1 < /dev/null || {\n"
+        f'  echo "{marker} $? $(cat /tmp/autosp-setup.failed 2> /dev/null)" >&2\n'
+        "  tail -c 3000 /tmp/autosp-setup.log >&2\n"
+        "  exit 125\n"
+        "}\n"
+        'rm -f /tmp/autosp-setup.log\nexec "$@"'
+    )
+    return ("sh", "-c", script, "autosp-setup", *spec.command)
+
+
+def _run_with_setup(spec: SandboxSpec) -> SandboxResult:
+    """Task 109 (D-116): the operator's setup commands, then the tests. A setup that fails or runs
+    out of time is `setup_error` with no output at all to read as test results: never a pass and
+    never a reproduction."""
+    validate(spec)
+    marker = f"autosp-setup-{secrets.token_hex(8)}"
+    result = run(
+        replace(
+            spec, command=_setup_command(spec, marker), setup=(), setup_env=(),
+            timeout_s=spec.timeout_s + SETUP_TIMEOUT_S,
+        )
+    )  # fmt: skip
+    _, found, rest = result.stderr.partition(marker)
+    if result.exit_code != 125 or not found:
+        return result
+    line, _, tail = rest.partition("\n")
+    codes = line.split()  # timeout's exit code, then the command's own and its number if it ended
+    if len(codes) == 3:
+        number = int(codes[2]) if codes[2].isdigit() else 0
+        name = " ".join(spec.setup[number - 1])[:200] if 0 < number <= len(spec.setup) else "?"
+        why = f"command {number} ({name}) failed with exit code {codes[1]}"
+    else:
+        why = f"not finished within {SETUP_TIMEOUT_S} s"
+    text = f"{SETUP_FAILED} {why}\n{tail}"
+    return replace(result, stdout="", stderr=text, setup_error=text)
 
 
 def run_fetch(spec: SandboxSpec) -> SandboxResult:
@@ -314,7 +423,12 @@ def service_image(service: str, path: Path = SERVICE_IMAGES) -> str:
     return image
 
 
-def _postgres_args(name: str, network: str, password: str) -> list[str]:
+def _service_network(network: str) -> list[str]:
+    alias = [] if network == NETWORK_NONE else ["--network-alias", "db"]
+    return ["--network", network, *alias]
+
+
+def _postgres_args(name: str, network: str, login: ServiceLogin) -> list[str]:
     """The service container: the sandbox's controls, as its own user, data on a tmpfs."""
     uid, gid = POSTGRES_UID.split(":")
     return [
@@ -326,15 +440,24 @@ def _postgres_args(name: str, network: str, password: str) -> list[str]:
         "--tmpfs", f"/var/run/postgresql:rw,nosuid,nodev,uid={uid},gid={gid},size=1m",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m",
         "--memory", "512m", "--memory-swap", "512m", "--cpus", "1", "--pids-limit", "128",
-        "--network", network, "--network-alias", "db",
-        "--env", f"POSTGRES_PASSWORD={password}",
+        *_service_network(network),
+        "--env", f"POSTGRES_USER={login.user}", "--env", f"POSTGRES_PASSWORD={login.password}",
+        "--env", f"POSTGRES_DB={login.database}", "--env", f"PGPORT={login.port}",
         "--pull", "never", service_image("postgres"),
     ]  # fmt: skip
 
 
-def _mysql_args(name: str, network: str, password: str) -> list[str]:
-    """D-105: MySQL with Postgres's controls. The root password is random and never used."""
+def _mysql_args(name: str, network: str, login: ServiceLogin) -> list[str]:
+    """D-105: MySQL with Postgres's controls. The root password is random and never used, unless
+    the suite expects to log in as root (Task 109)."""
     uid, gid = MYSQL_UID.split(":")
+    if login.user == "root":
+        account = ["--env", f"MYSQL_ROOT_PASSWORD={login.password}"]
+    else:
+        account = [
+            "--env", "MYSQL_RANDOM_ROOT_PASSWORD=yes",
+            "--env", f"MYSQL_USER={login.user}", "--env", f"MYSQL_PASSWORD={login.password}",
+        ]  # fmt: skip
     return [
         "docker", "run", "--detach", "--rm", "--name", name,
         "--user", MYSQL_UID, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -344,21 +467,22 @@ def _mysql_args(name: str, network: str, password: str) -> list[str]:
         "--tmpfs", f"/var/lib/mysql-files:rw,nosuid,nodev,uid={uid},gid={gid},size=1m",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
         "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "256",
-        "--network", network, "--network-alias", "db",
-        "--env", "MYSQL_RANDOM_ROOT_PASSWORD=yes", "--env", "MYSQL_DATABASE=autosp",
-        "--env", "MYSQL_USER=autosp", "--env", f"MYSQL_PASSWORD={password}",
-        "--pull", "never", service_image("mysql"),
+        *_service_network(network),
+        *account, "--env", f"MYSQL_DATABASE={login.database}",
+        "--pull", "never", service_image("mysql"), f"--port={login.port}",
     ]  # fmt: skip
 
 
-def _service_ready(name: str, service: str = "postgres", password: str = "") -> bool:
+def _service_ready(name: str, service: str, login: ServiceLogin) -> bool:
     limit = MYSQL_READY_S if service == "mysql" else SERVICE_READY_S
     deadline = time.monotonic() + limit
     while time.monotonic() < deadline:
-        probe = ["docker", "exec", name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]
+        probe = ["docker", "exec", name, "pg_isready", "-q", "-h", "127.0.0.1",
+                 "-p", str(login.port), "-U", login.user]  # fmt: skip
         if service == "mysql":  # TCP: the entrypoint's first, socket-only server doesn't count
-            probe = ["docker", "exec", name, "mysql", "-h127.0.0.1", "-uautosp",
-                     f"-p{password}", "-e", "SELECT 1", "autosp"]  # fmt: skip
+            probe = ["docker", "exec", name, "mysql", "-h127.0.0.1", f"-P{login.port}",
+                     f"-u{login.user}", f"-p{login.password}", "-e", "SELECT 1",
+                     login.database]  # fmt: skip
         if subprocess.run(probe, capture_output=True, check=False).returncode == 0:
             return True
         time.sleep(0.5)
@@ -366,37 +490,49 @@ def _service_ready(name: str, service: str = "postgres", password: str = "") -> 
 
 
 def _run_with_service(spec: SandboxSpec) -> SandboxResult:
-    """D-051: the one place a test run joins a network. A fresh `--internal` network for this run
-    alone, with only this run's Postgres or MySQL on it (alias `db`, random password, data on a
-    tmpfs); both are removed afterwards, also on failure or timeout. Not ready in time: an error
-    result, never a pass."""
+    """D-051: the one place a test run joins a network. By default a fresh `--internal` network for
+    this run alone, with only this run's Postgres or MySQL on it (alias `db`, random password, data
+    on a tmpfs). With `service_login` (Task 109, D-116) there is no network at all: the database has
+    network none and the test container shares its loopback, so `localhost` is that database and
+    nothing else is reachable. Everything is removed afterwards, also on failure or timeout. Not
+    ready in time: an error result, never a pass."""
     validate(spec)
     tag = uuid.uuid4().hex[:12]
-    name, db = f"autosp-job-{tag}", f"autosp-svc-{tag}"
-    password = secrets.token_hex(16)
+    service = spec.service or "postgres"
+    if spec.service_login is not None:
+        return _with_database(spec, service, spec.service_login, tag, None)
+    user, database = ("autosp", "autosp") if service == "mysql" else ("postgres", "postgres")
+    login = ServiceLogin(SERVICE_PORTS[service], user, secrets.token_hex(16), database)
     with internal_network(f"svc-{tag}") as net:
         _assert_internal(net)
-        try:
-            service = spec.service or "postgres"
-            make = _mysql_args if service == "mysql" else _postgres_args
-            started = subprocess.run(
-                make(db, net, password), capture_output=True, text=True, check=False
-            )
-            if started.returncode != 0 or not _service_ready(db, service, password):
-                why = started.stderr.strip()[-500:] or "not ready in time"
-                return SandboxResult(125, "", f"autosp: the {service} service failed: {why}",
-                                     False, 0.0, name)  # fmt: skip
-            url = (
-                f"mysql://autosp:{password}@db:3306/autosp"
-                if service == "mysql"
-                else f"postgresql://postgres:{password}@db:5432/postgres"
-            )
-            test = replace(spec, env=(*spec.env, (spec.service_env, url)))
-            args = build_run_args(test, name)
-            args[args.index("--network") + 1] = net
-            return _execute(args, test, name)
-        finally:
-            stop_container(db)
+        return _with_database(spec, service, login, tag, net)
+
+
+def _with_database(
+    spec: SandboxSpec, service: str, login: ServiceLogin, tag: str, net: str | None
+) -> SandboxResult:
+    """net None: at localhost, sharing the database container's loopback."""
+    name, db = f"autosp-job-{tag}", f"autosp-svc-{tag}"
+    make = _mysql_args if service == "mysql" else _postgres_args
+    try:
+        started = subprocess.run(
+            make(db, net or NETWORK_NONE, login), capture_output=True, text=True, check=False
+        )
+        if started.returncode != 0 or not _service_ready(db, service, login):
+            why = started.stderr.strip()[-500:] or "not ready in time"
+            return SandboxResult(125, "", f"autosp: the {service} service failed: {why}",
+                                 False, 0.0, name)  # fmt: skip
+        scheme = "mysql" if service == "mysql" else "postgresql"
+        host = "db" if net else "localhost"
+        password = quote(login.password, safe="")
+        url = f"{scheme}://{login.user}:{password}@{host}:{login.port}/{login.database}"
+        test = replace(spec, env=(*spec.env, (spec.service_env, url)))
+        args = build_run_args(test, name)
+        args[args.index("--network") + 1] = net or f"container:{db}"
+        return _execute(args, test, name)
+    finally:
+        stop_container(name)
+        stop_container(db)
 
 
 def _execute(args: list[str], spec: SandboxSpec, name: str) -> SandboxResult:

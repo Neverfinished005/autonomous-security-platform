@@ -19,7 +19,7 @@ from autosp.deps import DepsError, prepared
 from autosp.models import VerificationOutcome
 from autosp.node import npm
 from autosp.sandbox import job_workspace
-from autosp.sandbox.docker_runner import DEPS_PREFIX, _mysql_args, readable_by_sandbox
+from autosp.sandbox.docker_runner import DEPS_PREFIX, ServiceLogin, _mysql_args, readable_by_sandbox
 from autosp.state_machine import Job, State
 from autosp.testplan import TestPlan, TestSetupError
 from autosp.usage import UsageLog
@@ -98,7 +98,7 @@ def test_an_unlisted_sqlite3_is_refused_by_name_even_when_listed(tmp_path: Path)
 
 
 def test_mysql_has_postgres_controls() -> None:
-    args = _mysql_args("autosp-svc-x", "autosp-int-x", "pw")
+    args = _mysql_args("autosp-svc-x", "autosp-int-x", ServiceLogin(3306, "autosp", "pw", "autosp"))
     for flag in ("--read-only", "--cap-drop", "no-new-privileges", "--pids-limit", "--memory"):
         assert flag in " ".join(args)
     assert args[args.index("--user") + 1] == "999:999"

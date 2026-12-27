@@ -33,6 +33,7 @@ D-112 (2026-12-27) native modules from autosp's own binary list (extends D-104);
 D-113 (2026-12-27) lock-refresh pull requests: old hashes upgraded in place (extends D-102);
 D-114 (2026-12-27, OPEN) known dependency advisories with no safe fix;
 D-115 (2026-12-27) Node images on Debian trixie, glibc 2.41 (amends D-101 and D-112);
+D-116 (2026-12-27) a suite's own database address, setup commands and memory (amends D-051, D-105);
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
@@ -57,6 +58,18 @@ on the exact commit.
   fixed. tar in testapps/node_native_app was not deliberate and is fixed by an override.
 
 ## DECIDED
+- **D-116 A suite's own database, setup commands and memory (DECIDED 2026-12-27, founder, approving the
+  Task 109 brief; amends D-051 and D-105).** Operator settings only, never read from the repo; without
+  them nothing changes.
+  - *Address:* `service_address = "localhost"` with a port and login. The database has network none
+    and the test container shares its loopback, so there is no network at all: stricter than D-051's
+    `--internal` network. The login is a test value for a throwaway database, never a real one.
+  - *Setup:* `test_setup` commands run in the tests' own container before every test run, with the
+    same limits and no network. Argument lists, no shell. 120 s for all of them. A setup that fails
+    is an error: never a pass, never a reproduction, and its output is never read as test results.
+    It runs without the tracer. A fix that changes what setup uses goes to a human.
+  - *Memory:* `test_memory_mb`, 768 (default) to 4096.
+  - *Not done:* running docker-compose or any container a repo asks for; guessing these settings.
 - **D-115 Node images on Debian trixie (DECIDED 2026-12-27, founder, with Task 108; amends D-101 and
   D-112).** The Node 22, 24 and 26 images are built from digest-pinned `node:<major>-trixie-slim`
   (glibc 2.41) instead of bookworm (2.36), with the same Node versions, so sqlite3 6.0.1's official
