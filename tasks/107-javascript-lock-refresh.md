@@ -114,8 +114,11 @@ was opened and nothing was sent to those repos. Linux Docker, 4 cores.
 |---|---|---|---|---|---|
 | A | 21 entries, all match the old sha1 | REFUSED, 21 lock problems | NOT READY, 24 s | cleared | Jest's global setup runs docker-compose for its own Postgres (`spawn docker ENOENT`) |
 | D | 2 entries, neither had a hash | REFUSED, 2 lock problems | REFUSED, 2 s | cleared | sqlite3@6.0.1's binary needs glibc 2.38; the images have 2.36 |
-| E | 104 entries, all match the old sha1 | REFUSED, 104 lock problems | NOT READY, 17 s | cleared | the tests are ES modules and JSX run by babel-node (a Babel build step); then Redis (`test/setup.js`) |
+| E | 104 entries, all match the old sha1 | REFUSED, 104 lock problems | NOT READY, 17 s | cleared | its old `yargs` can't load on Node 26, the default: set `node` to 22 or 24; then a Babel build step (tests are ES modules and JSX run by babel-node); then Redis (`test/setup.js`) |
 
+- *Corrected 2026-12-27:* E's row first named only the Babel step. The Node 26 error comes before it.
+- *Later on 2026-12-27:* on a throwaway Node image with glibc 2.41, D's sqlite3 loads and its suite runs,
+  but D is still not READY: see PROGRESS.md.
 - None is READY. Behind A's and E's next blocker there may be more; only what ran is reported.
 - **A:** its 1191 packages install here within the 24 s; Task 105's 600 s unpack timeout was on
   Windows Docker and did not appear.
@@ -140,6 +143,7 @@ was opened and nothing was sent to those repos. Linux Docker, 4 cores.
   in the evidence pack and dashboard; a closed refresh is not offered again for the same lock.
 - **Follow-ups:** suites that start their own docker-compose services, a newer-glibc Node image, a
   Babel build step, Redis. check-repo says "no tests found" for A and E when the real cause is an
-  error before any test ran (Task 106 noted this for E).
+  error before any test ran (Task 106 noted this for E). *Fixed 2026-12-27.*
 - **Seen, not changed here:** `scripts/setup-scanners.sh` fails with "invalid reference format": it
   reads both images in config/scanners.toml (Semgrep's and osv-scanner's) as one name.
+  *Fixed 2026-12-27.*

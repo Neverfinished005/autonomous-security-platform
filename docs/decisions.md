@@ -31,13 +31,29 @@ D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-1
 D-111 (2026-12-26) narrowed runs are READY (narrowed), and the runner follows `npm test`;
 D-112 (2026-12-27) native modules from autosp's own binary list (extends D-104);
 D-113 (2026-12-27) lock-refresh pull requests: old hashes upgraded in place (extends D-102);
+D-114 (2026-12-27, OPEN) known dependency advisories with no safe fix;
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
 on the exact commit.
 
 ## OPEN
-(none)
+- **D-114 Known dependency advisories with no safe fix (recommendations 2026-12-27, for the founder
+  to confirm).** Audit of every lock and pinned tool outside testapps/ (npm audit, pip-audit,
+  osv-scanner per file, and the OSV database for tools no scanner sees). uv.lock, dashboard/, the
+  python-test, pip-tools and uv images, and the Java image's jars: none. What is left:
+
+  | Where | Advisories | Can it affect us or a customer? | What a fix breaks | Recommendation |
+  |---|---|---|---|---|
+  | filelock 4.1.0, poetry image, Python 3.10 only (4.7.0 elsewhere) | 44: 1 high, 16 moderate, 27 low | Not found to. The high one is in `ReadWriteLock`; poetry's packages use only `FileLock`. The rest need another local user or a writable shared directory; the container has one user and is thrown away | Every fixed release needs Python 3.11, so poetry upgrades for repos on Python 3.10 would stop | Accept; it goes away when Python 3.10 (ended October 2026) is dropped |
+  | pnpm 9.15.9, Node images | 25: 12 high, 13 moderate | Not found to. It runs only for an upgrade in a repo locked by pnpm 9, with `--lockfile-only --ignore-scripts`, given two files, in a throwaway sandbox with no secrets. The high ones need an install into node_modules, scripts, a patch command, or an .npmrc or workspace file autosp never passes on. Tried with a traversal in a lock key and in `patchedDependencies`: nothing but the two files was written; a second lock document is refused before pnpm runs | Fixed only in pnpm 10: those repos would be re-locked by another major than their own (amends D-110) | Later, as its own small task: re-lock pnpm 9 repos with pnpm 10 if the lock stays the same shape |
+  | glob 10.5.0 and 13.0.7, minimatch 9.0.9 and 10.2.6: testapps/node_runners_app and its copies in tests/fixtures/node_locks/runners | 6 moderate in each of 3 locks | No. Test data only, on fixed patterns we wrote; never shipped or run on a customer's repo | Newest jest and mocha ask for these majors. Forcing newer ones works, but drops the only aliased package (string-width-cjs) that the lock tests check | Accept until jest and mocha move |
+
+  No high-severity advisory was found to affect autosp or a customer in how autosp uses the package.
+  "Not found to" is from reading the advisories and the code that calls each tool, plus the pnpm
+  runs above; it is not a proof. The vulnerable versions of lodash, minimist and setuptools in
+  testapps/ are deliberate (the upgrade tests fix them), so their GitHub alerts are dismissed, not
+  fixed. tar in testapps/node_native_app was not deliberate and is fixed by an override.
 
 ## DECIDED
 - **D-113 Lock-refresh pull requests (DECIDED 2026-12-27, founder, with Task 107; extends D-102,

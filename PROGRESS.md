@@ -3,6 +3,20 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-27, alerts and small issues (no task number), one push:
+  - *Dependency audit* outside testapps/: nothing critical and nothing with a safe upgrade; what is
+    left, whether it can affect us and what to do are in D-114 (OPEN, for the founder). GitHub's
+    alerts are for testapps/: 26 of them (tar, @tootallnate/once in node_native_app) are fixed; the
+    lodash, minimist and setuptools ones are deliberate and are dismissed on GitHub by the founder.
+  - *check-repo* names the error that stopped a JavaScript run before any test, instead of "no tests
+    found" (seen on copies of A and E).
+  - *scripts/setup-scanners.sh* read two images as one name; fixed and run (Semgrep 1.179.0).
+  - *Test setup:* an image download is tried 3 times, then fails with docker's own error. It was
+    ignored, and a MySQL gate test failed on main instead (b7e8ef8; the re-run passed; the download
+    failure is inferred, the log didn't show it).
+  - *Measured, not built:* on throwaway Node images with glibc 2.41, repo D loads sqlite3 6.0.1 and
+    runs its suite, but isn't READY: it needs unrs-resolver's script skipped and its own Postgres
+    settings, and with Postgres off 29 of its 123 tests fail, also in a plain Node container.
 - 2026-12-27, Task 107 (D-113, extends D-102), one push: lock-refresh pull requests for JavaScript.
   `autosp refresh-lock` upgrades old entries (sha1 only, no hash, no URL) in package-lock.json v2/v3
   and yarn.lock v1 in place: no manager runs, no version changes. Each registry tarball must match
@@ -11,7 +25,8 @@ Resume from: AGENTS.md, then this file.
   authorization recorded, audited, human merge); the webhook audits merge or close; check-repo's fix
   line names the command. Real check on copies: the lock blocker is cleared on A (21 entries), D (2)
   and E (104), and none is READY: A is NOT READY (Jest's global setup starts docker-compose), D is
-  REFUSED (sqlite3 6.0.1 needs glibc 2.38), E is NOT READY (Babel build step, then Redis).
+  REFUSED (sqlite3 6.0.1 needs glibc 2.38), E is NOT READY (its yargs needs Node 22 or 24, then a
+  Babel build step, then Redis; corrected 2026-12-27).
   tasks/107 sections 9 and 10 have the table and what isn't covered. No pull request was opened on
   a real customer repo, so the flow is tested against the fake GitHub only. Also fixed: `node --test`
   runs one file at a time on cgroup v1 hosts too (variants raced on the shared Postgres).

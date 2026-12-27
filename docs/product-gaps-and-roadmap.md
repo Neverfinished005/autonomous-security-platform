@@ -117,8 +117,9 @@ think it's worth doing. Section 3 ranks them.
   behind those sit native modules (sqlite3, bcrypt) and a suite that starts its own Postgres.
 - **Update (Task 107, 2026-12-27, D-113):** old locks can now be refreshed by a pull request
   (`autosp refresh-lock`). With their locks refreshed (on copies), none of the 3 is READY: A's Jest
-  global setup starts Postgres through docker-compose, D needs a newer glibc for sqlite3 6.0.1, E
-  needs a Babel build step, then Redis.
+  global setup starts Postgres through docker-compose; D needs a newer glibc for sqlite3 6.0.1, then
+  `npm_skip_install_scripts` for unrs-resolver and its own Postgres settings, and 29 of its tests
+  fail even in a plain Node container; E needs Node 22 or 24, a Babel build step, then Redis.
 
 ### L5. Python only
 - **Where:** evidence_pack.py:29 (`LANGUAGE_NOTE`); docs/stack-estimate.md lists the 8
