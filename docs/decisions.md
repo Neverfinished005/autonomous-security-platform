@@ -29,6 +29,7 @@ responses (amends D-041); D-108 (2026-12-24) npm lock upgrades with npm in a net
 D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaScript (amends D-043);
 D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-102 and D-108);
 D-111 (2026-12-26) narrowed runs are READY (narrowed), and the runner follows `npm test`;
+D-112 (2026-12-27) native modules from autosp's own binary list (extends D-104);
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
@@ -38,6 +39,28 @@ on the exact commit.
 (none)
 
 ## DECIDED
+- **D-112 Native modules from autosp's own binary list (DECIDED 2026-12-27, founder, with Task
+  106; extends D-104, which refused sqlite3 outright).**
+  - *Install scripts still never run,* not even in the fetch sandbox, and nothing is compiled. A
+    native package (sqlite3, bcrypt) gets its `.node` file from autosp instead.
+  - *The list* is `config/node_binaries.toml`, autosp's own, never read from the customer's repo:
+    exact `name@version`, platform (`linux-x64-glibc`, `linux-arm64-glibc`), N-API version (or
+    Node ABI), the oldest glibc it loads on, the official URL, sha256, the folder in the package
+    and exactly the archive's files. A person reviews and commits each entry;
+    `autosp node-binary NAME@VERSION` prints it from the package's own manifest (node-pre-gyp or
+    prebuild-install), downloading the file without running it.
+  - *Fetch and unpack:* the fetch sandbox downloads the listed file (https; GitHub's release
+    redirect followed), autosp re-hashes it, and the network-none extractor writes only the listed
+    files into the package. The package's install script is then exempt from the refusal; the
+    record, check-repo and the evidence pack name the binary with its URL and sha256.
+  - *Refused by name:* a version of a listed package that isn't listed (the fix is the command), a
+    platform with no entry, an N-API version above the Node line's, a different ABI, and a glibc
+    newer than the image's. sqlite3 6.0.1's official binary needs glibc 2.38 and autosp's bookworm
+    images have 2.36, so it is refused (moving the Node images to trixie would change the shared
+    base; not done).
+  - *Narrowed runs (Task 105's gap):* a verified fix whose suite the operator narrowed carries
+    `tests_left_out` in its verification record (only when set: full runs' records are unchanged),
+    and the PR text and evidence pack say "narrowed test run" with what was left out.
 - **D-111 Narrowed runs and the runner hint (DECIDED 2026-12-26, founder, approving Task 105).**
   - *Narrowing:* when a repo's default suite includes browser or end-to-end tests, the operator
     may narrow the run to unit and integration tests with `test_args`, and names what is left out
