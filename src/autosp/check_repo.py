@@ -29,7 +29,7 @@ from autosp.testplan import (
     detect_runner,
     require_image,
 )
-from autosp.unittest_output import UnitTestRun
+from autosp.unittest_output import OUTPUT_LIMIT, UnitTestRun
 from autosp.usage import UsageLog
 
 Runner = Callable[[SandboxSpec], SandboxResult]
@@ -433,7 +433,12 @@ def check(
         return report
     report.steps.append(Step("baseline", "PASS", _counts(first)))
     a, b = outcomes(first.output), outcomes(second.output)
-    changed = sorted(t for t in a.keys() | b.keys() if a.get(t) != b.get(t))
+    tests = a.keys() | b.keys()
+    if any(len(r.output) >= OUTPUT_LIMIT for r in runs):
+        # Task 109: only the end of a long output is kept, and parallel test files finish in any
+        # order, so a test missing from one end didn't change. The counts must still match.
+        tests = a.keys() & b.keys()
+    changed = sorted(t for t in tests if a.get(t) != b.get(t))
     if _counts(first) != _counts(second) or changed:
         report.steps.append(Step("stable", "FAIL", f"second run: {_counts(second)}"))
         report.exit_code = NOT_READY
