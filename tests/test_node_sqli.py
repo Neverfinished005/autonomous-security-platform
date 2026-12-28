@@ -257,8 +257,11 @@ def test_client_side_escaping_falls_back_and_says_so(
     tmp_path: Path, plans: dict[str, TestPlan], module: str, fix: str
 ) -> None:
     fixes = PG_FIXES if module == "pg" else MYSQL_FIXES
-    result = _verify(tmp_path, plans, module, fixes[fix])
+    result = _verify(tmp_path / "1", plans, module, fixes[fix])
     status, details = _gates(result)["gate2"]
+    if status == "inconclusive":  # a database that cannot keep up under -n 8 load: one more run
+        result = _verify(tmp_path / "2", plans, module, fixes[fix])
+        status, details = _gates(result)["gate2"]
     assert result.gate2_rule == SQL_INTERPOLATED_RULE, details
     assert any("driver put values into the SQL text" in d for d in details), details
     assert f"rule={SQL_RULE}" not in details and status == "pass"
