@@ -129,12 +129,22 @@ D-200).
   - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
     never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
   - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
+- **D-203 Gate 3 for TypeScript (2026-12-28, Rudra's pack; the type check is Rudra's answer 3 of
+  2026-12-26).**
+  - *Audit and re-scan:* JavaScript's rules, copied to rules/typescript/ and read as TypeScript; a test
+    keeps the copies equal. One more check: a public method removed from a class is a REGRESSION.
+  - *Types:* the repo's own compiler checks the original and the patched tree under tsconfig.json
+    (`tsc --noEmit`, no network). Any error only the patched tree has is a REGRESSION, in any file, not
+    only a changed one as the brief said: a changed signature breaks its callers. If the check can't
+    run on the original, the record says "types not checked" and why; if it can't run only on the
+    fix, a human decides.
+  - *Not to be talked round:* tsconfig*.json is protected (shared list), and a fix that adds
+    @ts-ignore, @ts-nocheck or @ts-expect-error goes to a human. So does a change to a .tsx file.
 - **D-202 Gate 2 for TypeScript is JavaScript's (2026-12-28, Rudra's pack, planned in the Task 200
   brief).** The rules `sqli-queryshape-node-v1`, `xss-structure-node-v1` and `cmdi-argv-node-v1`, with
   the same ids and payloads, judge the compiled code: what they watch (driver calls, process starts,
   HTML) is the same at run time. typescript 7's own process is started before the command rule
-  replaces child_process, so it is neither blocked nor counted. Every TypeScript fix goes to a human
-  until Gate 3 reads TypeScript (Task 203).
+  replaces child_process, so it is neither blocked nor counted.
   - *Open, for the founder (D-107's rule):* the XSS rule doesn't see HTML that a class method
     returns, only what a required function returns or an HTTP response sends. NestJS code is mostly
     classes. Such a fix goes to a human, never a pass; seeing it means changing the founder's rule.

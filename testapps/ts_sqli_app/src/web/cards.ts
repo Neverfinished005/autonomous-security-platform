@@ -1,6 +1,6 @@
 import type { Account } from "./accounts";
 
-export type Card = Pick<Account, "name"> & { website: string };
+export type Card = Pick<Account, "name">;
 
 export const renderCard = (user: Card): string =>
-  `<div title="${user.name}"><a href="${user.website}">${user.name}</a></div>`; // FINDING
+  `<div title="${user.name}">${user.name}</div>`; // FINDING

@@ -399,6 +399,13 @@ def verify(
         from autosp.verifier.javascript_checks import undeclared
 
         problems += undeclared(original, patch, red_src)
+    if plan.language == "typescript":  # Task 203 (D-203): the repo's own compiler
+        from autosp.verifier.typecheck import type_check
+
+        problems += type_check(
+            original, patch, plan=plan, runner=runner, usage=usage, job_id=job.job_id,
+            finding_id=finding.finding_id,
+        )  # fmt: skip
     if touched := setup_files(plan.setup, patch.patched_files):  # Task 109 (D-116)
         problems.append((VO.NEEDS_HUMAN_REVIEW, f"the fix changes what the test setup uses: "
                          f"{', '.join(touched[:5])}"))  # fmt: skip

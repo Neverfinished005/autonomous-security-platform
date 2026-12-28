@@ -37,6 +37,7 @@ RED_FILE = f"{CONTAINER_ROOT}/autosp_verify/red.test.cjs"
 VO = VerificationOutcome
 JS_FILES = (".js", ".cjs", ".mjs")
 AUDIT_RULES = RULES_DIR / "javascript" / "audit"
+TS_FILES = (".ts", ".cts", ".mts")  # Task 203: read with rules/typescript/audit
 _NAME = re.compile(r"^[A-Za-z_$][\w$]*$")
 _EXPORT_LIST = re.compile(r"\bexport\s*\{([^}]*)\}")
 
@@ -67,6 +68,20 @@ def _functions(hits: list[Hit], source: str) -> dict[tuple[str, int], tuple[int,
     return out
 
 
+_NOT_PUBLIC = re.compile(r"^\s*(?:(?:private|protected)\b|#|(?:const|let|var|function)\b)")
+
+
+def _methods(hits: list[Hit], source: str) -> set[str]:
+    """Public methods of classes, and none for JavaScript, whose inventory has no such rule. A
+    function written inside a method (const, let, function) is not one."""
+    lines = source.splitlines()
+    return {
+        _name(h.message)
+        for h in hits
+        if h.rule == "autosp.audit.method" and not _NOT_PUBLIC.match(lines[h.line - 1])
+    }
+
+
 def undeclared(
     original: Path, patch: BluePatch, red_src: str | None
 ) -> list[tuple[VerificationOutcome, str]]:
@@ -77,7 +92,7 @@ def undeclared(
     sources = {
         rel: ((original / rel).read_text("utf-8") if (original / rel).is_file() else "", new)
         for rel, new in patch.patched_files.items()
-        if new is not None and rel.endswith(JS_FILES)
+        if new is not None and rel.endswith(JS_FILES + TS_FILES)
     }
     if red_src is not None:
         sources["RED's test"] = ("", red_src)
@@ -85,9 +100,15 @@ def undeclared(
 
 
 def audit_diff(
-    original: Path, patch: BluePatch, category: str, scan: Scanner | None
+    original: Path,
+    patch: BluePatch,
+    category: str,
+    scan: Scanner | None,
+    files: tuple[str, ...] = JS_FILES,
+    rules: Path = AUDIT_RULES,
 ) -> list[tuple[VerificationOutcome, str]]:
-    changed = {rel: new for rel, new in patch.patched_files.items() if rel.endswith(JS_FILES)}
+    """files, rules: TypeScript passes its own (Task 203); the audit itself is the same."""
+    changed = {rel: new for rel, new in patch.patched_files.items() if rel.endswith(files)}
     if not changed:
         return []
     if scan is None:
@@ -104,7 +125,7 @@ def audit_diff(
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text(text, "utf-8")
 
-    result = scan(build, AUDIT_RULES)
+    result = scan(build, rules)
     if not result.ok:
         return [(VO.NEEDS_HUMAN_REVIEW, f"code audit could not read the patch: {result.error}")]
     hits: dict[str, list[Hit]] = defaultdict(list)
@@ -124,6 +145,8 @@ def audit_diff(
         new_fns = _functions(new_hits, new_src)
         for name in sorted(exported & {n for n, _ in old_fns} - {n for n, _ in new_fns}):
             problems.append((VO.REGRESSION, f"{rel}: exported function {name}() removed"))
+        for name in sorted(_methods(old_hits, old_src) - _methods(new_hits, new_src)):
+            problems.append((VO.REGRESSION, f"{rel}: public method {name}() removed"))
         old_stubs = {(_name(h.message), h.line) for h in old_hits if h.rule == "autosp.audit.stub"}
         new_stubs = {(_name(h.message), h.line) for h in new_hits if h.rule == "autosp.audit.stub"}
         built = sorted(h.line for h in new_hits if h.rule == _BUILT.get(category, ""))

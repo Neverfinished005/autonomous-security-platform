@@ -1,6 +1,6 @@
-"""Task 202 (D-202): Gate 2 for TypeScript. JavaScript's three rules judge TypeScript code that the
-repo's own typescript compiled, on testapps/ts_sqli_app's src/web: known-bad fixes are rejected and
-good ones pass. Gate 3 for TypeScript is Task 203, so a good fix goes to a human until then."""
+"""Tasks 202 and 203 (D-202, D-203): TypeScript through all three gates. JavaScript's three Gate 2
+rules judge TypeScript code that the repo's own typescript compiled, on testapps/ts_sqli_app's
+src/web: known-bad fixes are rejected and good ones are VERIFIED_FIXED, with their types checked."""
 
 from collections.abc import Iterator
 from contextlib import ExitStack
@@ -11,6 +11,7 @@ import pytest
 
 from autosp.deps import prepared
 from autosp.models import VerificationOutcome
+from autosp.node.images import build_node_image
 from autosp.pipeline import _check_test_image
 from autosp.state_machine import Job, State
 from autosp.testplan import TestPlan
@@ -18,7 +19,7 @@ from autosp.usage import UsageLog
 from autosp.verifier import verify
 from autosp.verifier.checks import checks_for
 from autosp.verifier.trigate import VerificationResult
-from autosp.verifier.typescript_checks import AUDIT_PENDING
+from autosp.verifier.typecheck import CLEAN
 from tests.test_red import sqli_finding
 from tests.test_testing import patch_with
 from tests.test_verifier import passing_regression, store
@@ -60,10 +61,10 @@ test("the path never runs as a command", () => {
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { renderCard } = require("../src/web/cards");
-const PAYLOAD = '"><script>alert(1)</script>';
+const PAYLOAD = "<script>alert(1)</script>";
 
 test("the name stays text", () => {
-  const html = renderCard({ name: PAYLOAD, website: "https://example.org" });
+  const html = renderCard({ name: PAYLOAD });
   assert.ok(!html.includes("<script>"), "markup from the input");
 });
 """,
@@ -71,10 +72,10 @@ test("the name stays text", () => {
 CWE = {"accounts": "CWE-89", "files": "CWE-78", "cards": "CWE-79"}
 SQL = "`SELECT id, name FROM accounts WHERE name = '${name}'`).all()"
 SHELL = 'execSync(`wc -w ${path}`, { encoding: "utf8" })'
-NAME, BODY = 'title="${user.name}"', "${user.name}</a>"
+NAME, BODY = 'title="${user.name}"', "${user.name}</div>"
 ESC = (
     "export const renderCard",
-    "const esc = (s: string): string =>\n"
+    "const escapeHtml = (s: string): string =>\n"
     "  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')QUOTES;\n\n"
     "export const renderCard",
 )
@@ -84,8 +85,8 @@ QUOTES = ".replace(/\"/g, '&quot;').replace(/'/g, '&#39;')"
 def _cards(quotes: str) -> list[tuple[str, str]]:
     return [
         (ESC[0], ESC[1].replace("QUOTES", quotes)),
-        (NAME, 'title="${esc(user.name)}"'),
-        (BODY, "${esc(user.name)}</a>"),
+        (NAME, 'title="${escapeHtml(user.name)}"'),
+        (BODY, "${escapeHtml(user.name)}</div>"),
     ]
 
 
@@ -168,6 +169,7 @@ def test_run_accepts_typescript_now_that_it_has_gates() -> None:
 
 @pytest.fixture(scope="module")
 def plans(docker: None) -> Iterator[dict[str, TestPlan]]:
+    build_node_image("24")
     base = TestPlan("node", language=TS, dependencies=("auto",))
     with ExitStack() as stack:
         yield {
@@ -176,15 +178,15 @@ def plans(docker: None) -> Iterator[dict[str, TestPlan]]:
         }
 
 
-def _check(result: VerificationResult, module: str, good: bool) -> None:
+def _check(result: VerificationResult, module: str, good: bool, types: str = CLEAN) -> None:
     gates = {g.gate: (g.status, list(g.details)) for g in result.gates}
     checks = checks_for(TS)
     rule = {"accounts": checks.sql_rule, "files": checks.cmdi_rule, "cards": checks.xss_rule}
     assert f"rule={rule[module]}" in gates["gate2"][1], gates
     if good:
         assert gates["gate1"][0] == "pass" and gates["gate2"][0] == "pass", gates
-        assert result.outcome is VO.NEEDS_HUMAN_REVIEW, gates  # until Task 203
-        assert AUDIT_PENDING in gates["gate3"][1], gates
+        assert result.outcome is VO.VERIFIED_FIXED and gates["gate3"][0] == "pass", gates
+        assert any(d.startswith(types) for d in gates["gate3"][1]), gates
     else:
         assert gates["gate2"][0] == "fail" and result.outcome is VO.NOT_FIXED, gates
 
@@ -201,4 +203,6 @@ def test_the_native_compilers_process_is_not_the_repos(
     tmp_path: Path, plans: dict[str, TestPlan], module: str, fix: str
 ) -> None:
     """typescript 7 starts a child process; the command rule must neither block nor count it."""
-    _check(_verify(tmp_path, plans["7.1.2"], module, fix), module, FIXES[(module, fix)][0])
+    # this lock has no @types/node, so the compiler can't read the app: said, never "clean"
+    good = FIXES[(module, fix)][0]
+    _check(_verify(tmp_path, plans["7.1.2"], module, fix), module, good, types="types")

@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-28, Tasks 202 and 203 (D-202, D-203): all three gates for TypeScript, for SQL injection, XSS
+  and command injection. Gate 2 is JavaScript's rules on the compiled code. Gate 3 is JavaScript's
+  audit and re-scan read as TypeScript, removed public methods, and the repo's own type check: a fix
+  that adds a type error anywhere fails. testapps/ts_sqli_app goes from a real Semgrep SARIF to a
+  verified fix and a PR with scripted models. Open for the founder: the XSS rule doesn't see HTML a
+  class method returns (goes to a human). Next: Task 204, upgrades and regression-test PRs.
 - 2026-12-28, Task 201 (D-201, amends D-200), one push: RED and E2 for real TypeScript code. With a
   `typescript` in the lock (up to 6.x, or 7.1 and later), ts-hooks.cjs compiles all of the repo's
   own .ts files under its tsconfig, and trace.cjs reads the finding's lines through the source map.
