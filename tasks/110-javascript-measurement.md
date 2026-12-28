@@ -1,6 +1,6 @@
 # Task 110: Measure autosp on real JavaScript repos
 
-Owner: founder (JavaScript pack). Status: BRIEF ONLY, 2026-12-28, waiting for approval. No code written, no model called. Follows Task 056. JavaScript only: Java is Yug's, TypeScript is Rudra's.
+Owner: founder (JavaScript pack). Status: APPROVED IN PART (founder, 2026-12-28): section 7 with fake responses, and section 9 step 3. **Section 9 steps 4 to 6 are ON HOLD: no budget.** No model has been called. Follows Task 056. JavaScript only: Java is Yug's, TypeScript is Rudra's.
 
 ## 1. Goal
 Find out how often autosp fixes a vulnerability in a real JavaScript repo, how often it is wrong, and what a run costs. So far the JavaScript pack has only run with scripted model answers on our own test apps.
@@ -90,7 +90,9 @@ The other direction is checked too: every patch that autosp rejected or sent to 
 - **After the first 2 runs, stop** and give the founder the real cost and a new estimate. They count as results.
 
 ## 7. Needed before paying (a separate, small pull request)
-**autosp can't use the current Opus or Sonnet models today.** This comes from Anthropic's documentation and our code; no call was made.
+**Points 1 to 3 are built (D-117) and tested with fake responses only,** so whether a current model really works is not yet known. Point 4 waits for the model choice.
+
+**Before this, autosp couldn't use the current Opus or Sonnet models.** This comes from Anthropic's documentation and our code; no call was made.
 1. autosp forces a tool call on every request (`tool_choice: any`), and those models reject that with an error. It has to ask in the prompt instead, and handle an answer with no tool call.
 2. autosp treats any answer without a tool call as "finished". A refusal or a cut-off answer must be recorded as what it is, or the results would be wrong.
 3. Thinking can't be turned off on these models and counts towards autosp's limit of 8,192 output tokens a call, so cut-off answers must be visible.
@@ -111,12 +113,12 @@ With fewer than 30 planted runs, the same shares apply.
 **What we could then say:** "On copies of three public JavaScript repos, with bugs we planted, autosp fixed X of 30 and none of the fixes it verified was wrong." **What we couldn't say:** that it never gets one wrong. With 20 correct fixes and no wrong ones, the true error rate could still be about 15%. Without a real finding we also can't say it fixed a real vulnerability. If the bar is missed, the result is an internal list of what to fix.
 
 ## 9. Order of work
-1. Founder approves this brief.
-2. The pull request in section 7. Scripted answers only.
-3. Free: check-repo, the wider search and sorting, plant and prove the bugs, write the hidden tests, commit them all.
-4. Founder approves spending and adds the key. Connection check, then the first 2 runs, then stop for the cost.
-5. The remaining runs, one finding at a time.
-6. Section 5 checks, the report in docs/reliability/, PROGRESS.md.
+1. Founder approves this brief. **Done, up to step 3.**
+2. The pull request in section 7. Fake responses only.
+3. Free, once step 2 is merged: check-repo, the wider search and sorting, plant and prove the bugs, write the hidden tests, commit them all.
+4. **ON HOLD: no budget.** Founder approves spending and adds the key. Connection check, then the first 2 runs, then stop for the cost.
+5. **ON HOLD: no budget.** The remaining runs, one finding at a time.
+6. **ON HOLD: no budget.** Section 5 checks, the report in docs/reliability/, PROGRESS.md.
 
 ## 10. Not in this task
 - Pull requests or messages to the repos' owners. If a real vulnerability is confirmed, the founder decides separately how to report it privately.
@@ -130,6 +132,8 @@ With fewer than 30 planted runs, the same shares apply.
 - **C2 needs a database C's own suite doesn't use.** If the free proof fails, it is reported as a limit.
 
 ## 12. Questions for the founder
+Answered 2026-12-28: 1 and 2 wait for a budget; 3, the founder asks Rudra or Yug; 4, yes. The Gemini free tier is not used instead: Task 058 showed it gives no useful signal.
+
 1. Is $100 in total and $3 a run right?
 2. Is an Opus-class model right? A Sonnet-class one costs half as much, but this should measure what customers would get.
 3. Who is the second reader? Suggested: Rudra or Yug, about an hour.

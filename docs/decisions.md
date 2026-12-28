@@ -34,6 +34,7 @@ D-113 (2026-12-27) lock-refresh pull requests: old hashes upgraded in place (ext
 D-114 (2026-12-27, OPEN) known dependency advisories with no safe fix;
 D-115 (2026-12-27) Node images on Debian trixie, glibc 2.41 (amends D-101 and D-112);
 D-116 (2026-12-27) a suite's own database address, setup commands and memory (amends D-051, D-105);
+D-117 (2026-12-28) a model answer without a usable tool call is never a finish;
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
@@ -58,6 +59,18 @@ on the exact commit.
   fixed. tar in testapps/node_native_app was not deliberate and is fixed by an override.
 
 ## DECIDED
+- **D-117 A model answer without a usable tool call is never a finish (DECIDED 2026-12-28, founder,
+  approving Task 110 section 7).** Applies to every language and both providers.
+  - *Asked, not forced:* Claude requests use tool choice `auto`, at most one call, plus one line in
+    the system prompt. Current Claude models reject a forced choice. Gemini still forces it.
+  - *Three named answers:* no tool call, cut off at the output limit, refused. A call inside an
+    answer that did not stop for a tool call is never run, because it may be incomplete.
+  - *No call, or cut off:* the model is told and may go on inside the same step limit. Each one costs
+    a step and its tokens. BLUE ending on one offers no patch, even if files changed.
+  - *Refused:* never argued with or retried. That finding is INTERRUPTED with the audit entry
+    `provider.refused`; it says nothing about the code, and `resume` can run it again. It does not
+    count towards the three failures in a row that stop an assessment (Task 048).
+  - *Not done:* no paid call was made, so this is tested with fake responses only.
 - **D-116 A suite's own database, setup commands and memory (DECIDED 2026-12-27, founder, approving the
   Task 109 brief; amends D-051 and D-105).** Operator settings only, never read from the repo; without
   them nothing changes.
