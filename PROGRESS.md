@@ -114,6 +114,15 @@ Resume from: AGENTS.md, then this file.
   database (scripts/update-osv-db.sh). testapps/npm_upgrade_app, the whole pipeline (lodash 4.18.0
   -> 4.18.1 verified with a PR; 4.17.20 -> 4.18.0 brings CVE-2026-2950, so a human). Task 101
   follow-ups: a throwing XSS fix never passes (test); Python's double decode in gaps L19.
+- 2026-12-26, Task 304 (Java push 3, D-303): E2 for Java. autosp's agent (loaded through
+  JAVA_TOOL_OPTIONS for RED's traced run only) probes the first instruction of the finding's line
+  in the classes compiled from its file, after the stack map frame; the launcher prints
+  `executed=1|0|unknown` before it halts. A continuation line, a class never loaded or a run that
+  ends in System.exit is "unknown", never E2. ASM sits in the agent's own class loader, not renamed
+  (differs from D-303's wording; tasks/304 "As built"). JavaPack names the app's compile error,
+  a missing class and a class version; RED's own compile error stays RED's. RED with a scripted
+  model reaches E2 on testapps/java_sqli_app on 17, 21 and 25. Java is still refused before any
+  model call. Next: Task 305 (Gate 2 SQL capture at the JDBC driver, D-304).
 - 2026-12-26, Task 303 (Java push 2, D-302): `autosp-java.lock`, one hash-pinned jar per line
   with a scope. `python -m autosp java-lock` makes it: LockGen (Maven's model builder and resolver
   as libraries, no Maven run) lists the jars from pom.xml in the networked sandbox with only a copy

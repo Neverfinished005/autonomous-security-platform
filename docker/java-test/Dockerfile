@@ -66,4 +66,13 @@ RUN javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d /opt/autosp/java/cl
     && javac --release 17 -encoding UTF-8 -Xlint:all -Werror \
       -d /opt/autosp/java/lockgen-classes -cp '/opt/autosp/java/mvnlib/*' \
       $(find /opt/autosp/java/lockgen -name '*.java') \
+    && javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d /tmp/agent-classes \
+      $(find /opt/autosp/java/agent -name '*.java') \
+    && printf 'Premain-Class: autosp.java.agent.Agent\n' > /tmp/agent-manifest.txt \
+    && jar --create --file /opt/autosp/java/autosp-agent.jar --manifest /tmp/agent-manifest.txt \
+      -C /tmp/agent-classes . \
+    && javac --release 17 -encoding UTF-8 -Xlint:all -Werror \
+      -d /opt/autosp/java/agent-probe-classes -cp /opt/autosp/java/asm/asm-9.11.1.jar \
+      $(find /opt/autosp/java/agent-probe -name '*.java') \
+    && rm -r /tmp/agent-classes /tmp/agent-manifest.txt \
     && chmod a+rx /opt/autosp && chmod -R a+rX /opt/autosp/java  # ADD --chmod also sets parents

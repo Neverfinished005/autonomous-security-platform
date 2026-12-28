@@ -408,15 +408,6 @@ def test_java_pack_payload() -> None:
     assert JAVA.payload_value(octal) is None
 
 
-def test_java_pack_tracer_is_a_stub_until_task_304(tmp_path: Path) -> None:
-    env, marker = JAVA.install_tracer(tmp_path, "src/main/java/A.java", frozenset({3}), ())
-    assert env == () and marker.startswith("AUTOSPTRACE")
-    assert JAVA.executed(f"{marker} executed=1", marker) == "unknown"  # never E2 yet
-    assert JAVA.target_lines("class A {\n  // c\n  int x = 1;\n}\n", 3) == frozenset({3})
-    assert JAVA.target_lines("class A {\n  // c\n\n}\n", 2) is None
-    assert JAVA.target_lines("class A {}\n", 9) is None
-
-
 # ---------- Docker on 17, 21 and 25: the real image, launcher and parser ----------
 
 
