@@ -121,8 +121,8 @@ pipeline with fake model answers and a fake GitHub.
 
 | Bug | Correct fix | Task 110's known-bad fix |
 |---|---|---|
-| A1 | VERIFIED_FIXED (same) | PENDING |
-| A2 | NOT_FIXED (same, section 11) | PENDING |
+| A1 | VERIFIED_FIXED (same) | NOT_FIXED (same) |
+| A2 | NOT_FIXED (same, section 11) | NOT_FIXED (same) |
 | B1 | VERIFIED_FIXED (same) | NOT_FIXED (same) |
 | B2 | **VERIFIED_FIXED** (was NOT_FIXED) | NOT_FIXED (same) |
 | C1 | **VERIFIED_FIXED** (was NOT_FIXED), and line 166 is named as not checked | NOT_FIXED (same) |
