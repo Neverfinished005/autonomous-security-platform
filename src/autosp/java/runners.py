@@ -24,7 +24,7 @@ from autosp.unittest_output import UnitTestRun
 RUNNERS = frozenset({"junit"})
 DEFAULT_RUNNER = "junit"
 TMP_DIR = "/workspace/.autosp-tmp"  # tasks/300 trap 5: /tmp is noexec, native libraries unpack
-# Heap and metaspace fit TEST_MEMORY (768 MiB, the 256 MiB tmpfs copy included): Task 301's S5
+# Heap and metaspace fit TEST_MEMORY_MB (768 MiB, the 256 MiB tmpfs copy included): Task 301's S5
 # peaked at 90-201 MiB for 40 variants. SerialGC and C1 only: short runs, one CPU, few threads.
 JVM_FLAGS = (
     "-XX:+UseSerialGC",

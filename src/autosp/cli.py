@@ -35,6 +35,7 @@ from autosp import (
     envfile,
     evidence_pack,
     false_closure,
+    lock_refresh,
     recommend,
     rollback,
     tenant_admin,
@@ -53,7 +54,7 @@ from autosp.db import append_audit, tenant_session
 from autosp.export import export_assessment
 from autosp.false_closure import VERDICTS
 from autosp.github.app_auth import installation_token
-from autosp.github.client import GitHubClient
+from autosp.github.client import GitHubClient, GitHubError
 from autosp.github.service import (
     WEBHOOK_PATH,
     ServiceConfig,
@@ -147,6 +148,85 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         java=args.java,
         left_out=tuple(args.test_left_out) if getattr(args, "test_left_out", None) else None,
     )
+
+
+def _node_binary(spec: str) -> int:
+    """Task 106 (D-112): find spec's official prebuilt binary, download it without running it and
+    print the entry for config/node_binaries.toml. A person reviews and commits it."""
+    from autosp.deps import DepsError
+    from autosp.node import binaries
+
+    try:
+        print(binaries.find(spec))
+    except DepsError as exc:
+        print(f"node-binary: {exc}" + (f"\n  fix: {exc.fix}" if exc.fix else ""), file=sys.stderr)
+        return 1
+    print("# review: the URL is the project's own release, then add to config/node_binaries.toml")
+    return 0
+
+
+def _refresh_lock(args: argparse.Namespace) -> int:
+    """Task 107 (D-113): the repo's lock with old hashes upgraded, no version changed. Exit 0, 2
+    not configured, or 3 refused. Without --open-pr: no database, no GitHub."""
+    from autosp.node.refresh import refresh
+
+    client, dsn = None, os.environ.get("AUTOSP_DATABASE_URL", "")
+    if args.open_pr:
+        if args.tenant is None or not args.github_repo:
+            print("rejected: --open-pr needs --tenant and --github-repo", file=sys.stderr)
+            return check_repo.REFUSED
+        if not dsn:
+            print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)
+            return 2
+    try:
+        if not args.authorization.strip():
+            raise TestSetupError("no authorization basis given")
+        if not args.repo.is_dir():
+            raise TestSetupError(f"repository {args.repo} is not available")
+        if args.open_pr:
+            client = _run_client(dsn, args.tenant, args.github_repo)
+            if client is None:
+                return 2
+            if stale := checkout_mismatch(args.repo, client, args.github_repo, args.base_branch):
+                raise TestSetupError(stale)
+        result = refresh(args.repo)
+        if result is None:
+            print("nothing to refresh: every entry already has a sha512")
+            return 0
+        head = lock_refresh.committed_head(args.repo, result) if client else ""
+    except (TestSetupError, lock_refresh.LockRefreshRefused) as exc:
+        print(f"rejected: {exc}", file=sys.stderr)
+        if fix := getattr(exc, "fix", ""):
+            print(f"fix: {fix}", file=sys.stderr)
+        if client is not None:
+            lock_refresh.audit_refused(
+                dsn, args.tenant, args.github_repo, args.authorization, str(exc)
+            )
+        return check_repo.REFUSED
+    print(f"{result.lock}: {result.entries} old entries refreshed, no version changed")
+    for p in result.packages:
+        old = f"matches the lock's {', '.join(p.matched)}" if p.matched else "NO EARLIER HASH"
+        print(f"  {p.spec}: {old}")
+    if args.out:
+        args.out.write_bytes(result.new)
+        print(f"wrote {args.out}")
+    if client is None:
+        print("the repo was not changed; --open-pr offers this as a pull request")
+        return 0
+    try:
+        offered = lock_refresh.offer(
+            dsn, args.tenant, client, args.github_repo, args.base_branch, result, head,
+            args.authorization,
+        )  # fmt: skip
+    except GitHubError as exc:
+        lock_refresh.audit_refused(dsn, args.tenant, args.github_repo, args.authorization, str(exc))
+        print(f"GitHub refused: {exc}", file=sys.stderr)
+        print(f"check {args.github_repo} for a left-over {lock_refresh.BRANCH_PREFIX} branch",
+              file=sys.stderr)  # fmt: skip
+        return check_repo.REFUSED
+    print(f"pull request {offered.status}: {offered.pr_url}")
+    print("autosp never merges: review and merge (or close) it yourself.")
+    return 0
 
 
 def _java_lock(args: argparse.Namespace) -> int:
@@ -290,6 +370,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     jl.add_argument("--repo", type=Path, required=True, help="local checkout with pom.xml")
     jl.add_argument("--out", type=Path, help="where to write (default: <repo>/autosp-java.lock)")
+    rl = sub.add_parser(
+        "refresh-lock",
+        help="operator: upgrade old hashes in package-lock.json or yarn.lock, no version changes; "
+        "--open-pr offers it as a pull request (107)",
+    )
+    rl.add_argument("--repo", type=Path, required=True, help="local checkout of the repository")
+    rl.add_argument("--authorization", required=True, help="scope/authorization record id")
+    rl.add_argument("--out", type=Path, help="also save the refreshed lock here")
+    rl.add_argument("--open-pr", action="store_true", help="open a pull request (never merged)")
+    rl.add_argument("--tenant", type=uuid.UUID, help="needed with --open-pr")
+    rl.add_argument("--github-repo", help="owner/name, needed with --open-pr")
+    rl.add_argument("--base-branch", default="main")
+    nb = sub.add_parser(
+        "node-binary", help="operator: print the binary-list entry for a native npm package (106)"
+    )
+    nb.add_argument("spec", help="exact name@version, e.g. sqlite3@6.0.1")
     sc = sub.add_parser("scan", help="scan-only: list what autosp's own scanners find (D0.1)")
     sc.add_argument("--repo", type=Path, required=True)
     sc.add_argument("--tenant", type=uuid.UUID, required=True)
@@ -771,6 +867,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check_repo(args)
     if args.command == "java-lock":  # no database, no GitHub, no model client
         return _java_lock(args)
+    if args.command == "refresh-lock":  # database and GitHub only with --open-pr
+        return _refresh_lock(args)
+    if args.command == "node-binary":  # no database, no GitHub, no model client
+        return _node_binary(args.spec)
     dsn = os.environ.get("AUTOSP_DATABASE_URL")
     if not dsn:
         print("AUTOSP_DATABASE_URL is not set", file=sys.stderr)

@@ -204,10 +204,16 @@ def test_no_runner_hint_without_a_test_script() -> None:
 
 def test_commands() -> None:
     reporter = "--test-reporter=/opt/autosp/node/reporter-node.mjs"
-    assert runners.command("node", ()) == ("node", "--test", reporter)
-    assert runners.command("node", ("test/",)) == ("node", "--test", reporter, "test/")
+    assert runners.command("node", ()) == ("node", "--test", "--test-concurrency=1", reporter)
+    assert runners.command("node", ("test/",)) == (
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        reporter,
+        "test/",
+    )
     # autosp's own files always run under node --test, whatever the repo's runner
-    own = ("node", "--test", reporter, "autosp_red/**/*.test.cjs")
+    own = ("node", "--test", "--test-concurrency=1", reporter, "autosp_red/**/*.test.cjs")
     assert runners.command("jest", (), "autosp_red") == own
     assert runners.command("node", (), "autosp_red", ("--flag",))[:2] == ("node", "--flag")
     with pytest.raises(ValueError, match="needs its bin"):

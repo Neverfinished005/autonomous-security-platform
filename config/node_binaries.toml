@@ -1,0 +1,126 @@
+# Native-module binaries autosp supplies in place of a package's install script (Task 106, D-112;
+# extends D-104). autosp's own list, never read from a customer's repo. Each entry is printed by
+# `uv run python -m autosp node-binary NAME@VERSION` (the package's official binary, found from its
+# own manifest, downloaded and checked without running it), then reviewed by a person and committed.
+# Fields: exact package version; platform (autosp's Debian Node images); napi (loads on any Node
+# with at least this N-API version) or abi (exactly this Node ABI); the official URL and its
+# sha256; glibc, the oldest glibc it loads on (the newest GLIBC_ version its .node files ask for);
+# `into`, the folder in the package the archive's files go to; `files`, exactly the archive's
+# files. A version of a listed package that isn't here is refused by name; a binary the image's
+# glibc is too old for is refused too (autosp's trixie images have 2.41, Task 108; sqlite3 6.0.1
+# needs 2.38).
+# Reviewed 2026-12-27: URLs are each project's GitHub releases; sqlite3 6.0.1's sha256 values match
+# the digests GitHub publishes for those assets.
+
+[[binary]]  # prebuild-install, from the package's own manifest
+package = "sqlite3@6.0.1"
+platform = "linux-x64-glibc"
+napi = 6
+url = "https://github.com/TryGhost/node-sqlite3/releases/download/v6.0.1/sqlite3-v6.0.1-napi-v6-linux-x64.tar.gz"
+sha256 = "3b2aba05ec737aeed4d686b7309df57b1c93a217c8d7f3a09aa952a87db071b6"
+glibc = "2.38"
+into = "."
+files = ["build/Release/node_sqlite3.node"]
+
+[[binary]]  # prebuild-install, from the package's own manifest
+package = "sqlite3@6.0.1"
+platform = "linux-arm64-glibc"
+napi = 6
+url = "https://github.com/TryGhost/node-sqlite3/releases/download/v6.0.1/sqlite3-v6.0.1-napi-v6-linux-arm64.tar.gz"
+sha256 = "57b036cc4fd1664be6995d8c3d0ed740a89d8eedfa7c07b7198d1551327f6bb9"
+glibc = "2.38"
+into = "."
+files = ["build/Release/node_sqlite3.node"]
+
+[[binary]]  # prebuild-install, from the package's own manifest
+package = "sqlite3@5.1.7"
+platform = "linux-x64-glibc"
+napi = 6
+url = "https://github.com/TryGhost/node-sqlite3/releases/download/v5.1.7/sqlite3-v5.1.7-napi-v6-linux-x64.tar.gz"
+sha256 = "6d1f7a95e5aca90db1fd6a2839380a021d5ee23d46f2d7c520ded094da813fed"
+glibc = "2.4"
+into = "."
+files = ["build/Release/node_sqlite3.node"]
+
+[[binary]]  # prebuild-install, from the package's own manifest
+package = "sqlite3@5.1.7"
+platform = "linux-arm64-glibc"
+napi = 6
+url = "https://github.com/TryGhost/node-sqlite3/releases/download/v5.1.7/sqlite3-v5.1.7-napi-v6-linux-arm64.tar.gz"
+sha256 = "0f112c63a74bebdffce298792c264b3af4b85d7fe1975a4bca1227438f531dbb"
+glibc = "2.17"
+into = "."
+files = ["build/Release/node_sqlite3.node"]
+
+[[binary]]  # node-pre-gyp, from the package's own manifest
+package = "sqlite3@5.1.6"
+platform = "linux-x64-glibc"
+napi = 6
+url = "https://github.com/TryGhost/node-sqlite3/releases/download/v5.1.6/napi-v6-linux-glibc-x64.tar.gz"
+sha256 = "d31475a48731bda50747d4187f46f028565e84086473b55e165e9e4447430164"
+glibc = "2.4"
+into = "lib/binding"
+files = ["napi-v6-linux-glibc-x64/node_sqlite3.node"]
+
+[[binary]]  # node-pre-gyp, from the package's own manifest
+package = "sqlite3@5.1.6"
+platform = "linux-arm64-glibc"
+napi = 6
+url = "https://github.com/TryGhost/node-sqlite3/releases/download/v5.1.6/napi-v6-linux-glibc-arm64.tar.gz"
+sha256 = "4cfa941ac72e76eac65bb1e6e4668fd5c94c2179c8680c4a445f77644e819d08"
+glibc = "2.17"
+into = "lib/binding"
+files = ["napi-v6-linux-glibc-arm64/node_sqlite3.node"]
+
+[[binary]]  # node-pre-gyp, from the package's own manifest
+package = "bcrypt@5.1.0"
+platform = "linux-x64-glibc"
+napi = 3
+url = "https://github.com/kelektiv/node.bcrypt.js/releases/download/v5.1.0/bcrypt_lib-v5.1.0-napi-v3-linux-x64-glibc.tar.gz"
+sha256 = "23571e322ee1e9f96f28198c214d6a8c05354bacf933382e1c3ba5de0d7330ac"
+glibc = "2.2.5"
+into = "lib/binding"
+files = ["napi-v3/bcrypt_lib.node"]
+
+[[binary]]  # node-pre-gyp, from the package's own manifest
+package = "bcrypt@5.1.0"
+platform = "linux-arm64-glibc"
+napi = 3
+url = "https://github.com/kelektiv/node.bcrypt.js/releases/download/v5.1.0/bcrypt_lib-v5.1.0-napi-v3-linux-arm64-glibc.tar.gz"
+sha256 = "abc051ee420b615f22f28cc392972e29aadfe2cd53811a8ead478baa3756110d"
+glibc = "2.17"
+into = "lib/binding"
+files = ["napi-v3/bcrypt_lib.node"]
+
+[[binary]]  # node-pre-gyp, from the package's own manifest
+package = "bcrypt@5.1.1"
+platform = "linux-x64-glibc"
+napi = 3
+url = "https://github.com/kelektiv/node.bcrypt.js/releases/download/v5.1.1/bcrypt_lib-v5.1.1-napi-v3-linux-x64-glibc.tar.gz"
+sha256 = "0b937a56016d5cf2cb8d9b7465d4535f4f799e34484fed7638db94681063edf4"
+glibc = "2.14"
+into = "lib/binding"
+files = ["napi-v3/bcrypt_lib.node"]
+
+[[binary]]  # node-pre-gyp, from the package's own manifest
+package = "bcrypt@5.1.1"
+platform = "linux-arm64-glibc"
+napi = 3
+url = "https://github.com/kelektiv/node.bcrypt.js/releases/download/v5.1.1/bcrypt_lib-v5.1.1-napi-v3-linux-arm64-glibc.tar.gz"
+sha256 = "4deac3ba33be2244919c762549b00a48ff484bb013ed79d026c67c0fca42a067"
+glibc = "2.17"
+into = "lib/binding"
+files = ["napi-v3/bcrypt_lib.node"]
+
+# no linux-arm64-glibc binary: https://github.com/kelektiv/node.bcrypt.js/releases/download/v5.0.1/bcrypt_lib-v5.0.1-napi-v3-linux-arm64-glibc.tar.gz (HTTP Error 404: Not Found)
+
+[[binary]]  # node-pre-gyp, from the package's own manifest
+package = "bcrypt@5.0.1"
+platform = "linux-x64-glibc"
+napi = 3
+url = "https://github.com/kelektiv/node.bcrypt.js/releases/download/v5.0.1/bcrypt_lib-v5.0.1-napi-v3-linux-x64-glibc.tar.gz"
+sha256 = "dd1ddd059c8f6a7b13b8cefb3669b77fb05b4c39037624f61d022bb62d8eb6d7"
+glibc = "2.2.5"
+into = "lib/binding"
+files = ["napi-v3/bcrypt_lib.node"]
+

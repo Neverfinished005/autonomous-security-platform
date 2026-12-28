@@ -19,14 +19,15 @@ import hashlib
 import json
 import re
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from autosp.deps import DepsError, WheelCache
-from autosp.node import extract
+from autosp.node import binaries, extract
+from autosp.node.binaries import Binary
 from autosp.node.images import AUTOSP_DIR
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
@@ -41,15 +42,20 @@ MAX_PACKAGES = 3000
 MAX_BYTES = 1 << 30
 FETCH_TIMEOUT_S = 600.0
 SKIP_SETTING = "npm_skip_install_scripts"
-# D-104: packages refused even when listed, because they can't work without their script.
-UNSUPPORTED = {
-    "sqlite3": "it needs its install script (a native build), which autosp never runs; "
-    "better-sqlite3 13 or later ships its binary in the package",
-}
+PROBE = (  # Task 106: N-API version, ABI and glibc, for native binaries
+    "[process.platform, process.arch, process.versions.napi, process.versions.modules, "
+    "process.report.getReport().header.glibcVersionRuntime].join(' ')"
+)
+# D-104's blanket sqlite3 refusal is replaced by autosp's binary list (Task 106, D-112).
 LOCK_FIX = "regenerate the lock with npm 9 or later: npm install --package-lock-only"
 # Task 105: npm 11 keeps an entry's sha1 or missing integrity when it regenerates; removing the
 # entries makes it fetch them again (tested on two real locks, same versions).
-STALE_FIX = (
+# Task 107 (D-113): autosp can offer that change itself, with every version kept.
+REFRESH_FIX = (
+    "offer the refreshed lock as a pull request: python -m autosp refresh-lock --repo <checkout> "
+    "--authorization <record> (only these entries' hashes change); or by hand: "
+)
+STALE_FIX = REFRESH_FIX + (
     "delete the entries named above from package-lock.json, then run npm install "
     "--package-lock-only (npm keeps what an entry already has, so regenerating alone doesn't help)"
 )
@@ -97,6 +103,13 @@ class Platform:
     os: str = "linux"
     cpu: str = "x64"
     libc: str = "glibc"
+    napi: int = 0  # Task 106: the Node line's N-API version and ABI (0: not read)
+    abi: int = 0
+    glibc_version: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"{self.os}-{self.cpu}-{self.libc}"
 
     def allows(self, entry: dict[str, Any]) -> bool:
         """npm's os/cpu/libc fields: a list of allowed values, "!x" excludes x."""
@@ -215,7 +228,9 @@ def refuse_scripts(specs: list[tuple[str, str]], allowed: tuple[str, ...]) -> li
             "install scripts, which autosp never runs: "
             + "; ".join(f"{s} ({why})" for s, why in bad),
             f"if these packages work without their scripts, add to the repo's entry in "
-            f"tenant_policies.toml: {SKIP_SETTING} = [{names}] (the scripts still never run)",
+            f"tenant_policies.toml: {SKIP_SETTING} = [{names}] (the scripts still never run); "
+            f"a native module (one that builds a .node file) needs a binary instead: "
+            f"`{binaries.command_for('NAME@VERSION')}`",
         )
     return sorted({s for s, _ in specs})
 
@@ -233,17 +248,31 @@ def npm_cache(root: Path | None = None) -> WheelCache:
     return WheelCache(root, algorithm="sha512", suffix=".tgz", env="AUTOSP_NPM_CACHE", name="npm")
 
 
-def fetch(lock: Lock, plan: TestPlan, cache: WheelCache, fetcher: Runner = run_fetch) -> None:
-    """Download the tarballs the cache doesn't hold; every file is re-hashed here before keeping."""
+def fetch(
+    lock: Lock,
+    plan: TestPlan,
+    cache: WheelCache,
+    fetcher: Runner = run_fetch,
+    native: tuple[Binary, ...] = (),
+    native_cache: WheelCache | None = None,
+) -> None:
+    """Download the tarballs (and Task 106's listed binaries) the caches don't hold; every file is
+    re-hashed here before keeping."""
+    native_cache = native_cache or binaries.binary_cache()
     with job_workspace(prefix="autosp-fetch-") as ws:
         have = ws / "have"
         have.mkdir()
         wanted = {p.sha512: p for p in lock.packages}
         missing = [p for sha, p in sorted(wanted.items()) if not cache.copy_out(sha, have)]
-        if not missing:
+        bins = {b.sha256: b for b in native}
+        bins_missing = [b for s, b in sorted(bins.items()) if not native_cache.copy_out(s, have)]
+        if not missing and not bins_missing:
             return
         lines = [f"{p.sha512} {tarball_url(p.name, p.version)}" for p in missing]
-        (ws / "urls.txt").write_text("\n".join(lines) + "\n", "utf-8", newline="\n")
+        (ws / "urls.txt").write_text("".join(f"{x}\n" for x in lines), "utf-8", newline="\n")
+        (ws / "binaries.txt").write_text(
+            "".join(f"{b.sha256} {b.url}\n" for b in bins_missing), "utf-8", newline="\n"
+        )
         (ws / "out").mkdir()
         readable_by_sandbox(ws)
         (ws / "out").chmod(0o777)  # the sandbox user writes here
@@ -271,20 +300,48 @@ def fetch(lock: Lock, plan: TestPlan, cache: WheelCache, fetcher: Runner = run_f
             if total > MAX_BYTES:
                 raise DepsError("more than 1 GiB of npm packages")
             cache.put(f, p.sha512)
+        for b in bins_missing:
+            f = ws / "out" / f"{b.sha256}.tar.gz"
+            if not f.is_file() or binaries.sha256(f) != b.sha256:
+                raise DepsError(
+                    f"{b.spec}: downloaded binary ({b.platform}) does not match the sha256 in "
+                    f"autosp's binary list",
+                    f"check {b.url} against config/node_binaries.toml; never change the hash "
+                    "without reviewing the new file",
+                )
+            native_cache.put(f, b.sha256)
 
 
-def unpack(lock: Lock, cache: WheelCache, dest: Path, runner: Runner) -> list[dict[str, str]]:
-    """Unpack every tarball into dest/node_modules, network none. Returns the packages whose own
-    package.json has an install script (the lock may not have said so)."""
+def unpack(
+    lock: Lock,
+    cache: WheelCache,
+    dest: Path,
+    runner: Runner,
+    native: dict[str, Binary] | None = None,
+    native_cache: WheelCache | None = None,
+) -> list[dict[str, str]]:
+    """Unpack every tarball into dest/node_modules, network none, then each listed binary's files
+    into its package (Task 106). Returns the packages whose own package.json has an install
+    script (the lock may not have said so)."""
+    native = native or {}
     tarballs = dest / "_tarballs"
     tarballs.mkdir()
-    plan = []
+    plan: list[dict[str, Any]] = []
     for p in sorted(lock.packages, key=lambda p: (p.path.count("/node_modules/"), p.path)):
         if cache.copy_out(p.sha512, tarballs) is None:
             raise DepsError(
                 f"{p.spec}: cached tarball failed its hash check; run again to re-fetch"
             )
         plan.append({"path": p.path, "tarball": f"_tarballs/{p.sha512}.tgz", "spec": p.spec})
+    native_cache = native_cache or binaries.binary_cache()
+    for p in lock.packages:  # after every package: the binary goes into an unpacked folder
+        b = native.get(p.spec)
+        if b is None:
+            continue
+        if native_cache.copy_out(b.sha256, tarballs) is None:
+            raise DepsError(f"{b.spec}: cached binary failed its hash check; run again to re-fetch")
+        plan.append({"path": p.path, "binary": f"_tarballs/{b.sha256}.tar.gz", "into": b.into,
+                     "files": list(b.files), "spec": p.spec})  # fmt: skip
     (dest / "plan.json").write_text(json.dumps(plan), "utf-8")
     (dest / "node_modules").mkdir()
     readable_by_sandbox(dest)
@@ -304,7 +361,7 @@ def unpack(lock: Lock, cache: WheelCache, dest: Path, runner: Runner) -> list[di
     if result.timed_out or result.exit_code != 0:
         how = "timed out" if result.timed_out else f"exit {result.exit_code}"  # 137: out of memory
         if result.timed_out:  # Task 105: repo A, 1179 packages on Windows Docker
-            how = f"over {FETCH_TIMEOUT_S:.0f} s for {len(plan)} packages"
+            how = f"over {FETCH_TIMEOUT_S:.0f} s for {len(lock.packages)} packages"
         tail = (result.stderr or "").strip()[-400:]
         raise DepsError(
             f"unpacking the npm packages failed ({how})" + (f": {tail}" if tail else "")
@@ -324,15 +381,18 @@ def probe_platform(plan: TestPlan, runner: Runner) -> Platform:
         out = runner(
             SandboxSpec(
                 image=plan.image,
-                command=("node", "-p", "process.platform + ' ' + process.arch"),
+                command=("node", "-p", PROBE),
                 workspace=ws,
                 timeout_s=60.0,
             )
         )
     found = (out.stdout or "").strip()
-    if out.exit_code != 0 or found not in ("linux x64", "linux arm64"):
+    m = re.fullmatch(r"linux (x64|arm64) (\d+) (\d+) ([\d.]+)", found)
+    if out.exit_code != 0 or not m:
         raise DepsError(f"could not read the Node image's platform: {found[:80]!r}")
-    return Platform(cpu=found.split()[1])
+    return Platform(
+        cpu=m.group(1), napi=int(m.group(2)), abi=int(m.group(3)), glibc_version=m.group(4)
+    )
 
 
 @contextmanager
@@ -344,6 +404,8 @@ def prepared(
     fetcher: Runner = run_fetch,
     cache: WheelCache | None = None,
     platform: Platform | None = None,
+    native_list: Mapping[str, tuple[Binary, ...]] | None = None,
+    native_cache: WheelCache | None = None,
 ) -> Iterator[tuple[TestPlan, dict[str, Any] | None]]:
     """The plan with its node_modules tree for the length of the block (none when off)."""
     if not plan.dependencies:
@@ -358,31 +420,41 @@ def prepared(
             f"test runner {plan.runner}, but {plan.runner} is not in {lock.path}",
             f'add {plan.runner} to the repo\'s devDependencies, or set test_runner = "node"',
         )
-    unsupported = sorted({p.spec for p in lock.packages if p.name in UNSUPPORTED})
-    if unsupported:
-        why = "; ".join(f"{s}: {UNSUPPORTED[s.rsplit('@', 1)[0]]}" for s in unsupported)
-        raise DepsError(
-            f"autosp can't test repos that use {why}", "see docs/product-gaps-and-roadmap.md L5"
-        )
+    native = binaries.select(  # Task 106 (D-112): autosp's binary replaces the install script
+        ((p.name, p.spec) for p in lock.packages),
+        platform.key,
+        platform.napi,
+        platform.abi,
+        platform.glibc_version,
+        plan.node,
+        binaries.load() if native_list is None else native_list,
+    )
     from_lock = [
-        (p.spec, "hasInstallScript in the lock") for p in lock.packages if p.install_script
+        (p.spec, "hasInstallScript in the lock")
+        for p in lock.packages
+        if p.install_script and p.spec not in native
     ]
     refuse_scripts(from_lock, plan.npm_skip_scripts)
     cache = cache or npm_cache()
-    fetch(lock, plan, cache, fetcher)
+    native_cache = native_cache or binaries.binary_cache()
+    fetch(lock, plan, cache, fetcher, tuple(native.values()), native_cache)
     with job_workspace(prefix=DEPS_PREFIX) as dest:
-        found = unpack(lock, cache, dest, runner)
+        found = unpack(lock, cache, dest, runner, native, native_cache)
         skipped_scripts = refuse_scripts(
-            from_lock + [(s["spec"], s["script"]) for s in found], plan.npm_skip_scripts
+            from_lock + [(s["spec"], s["script"]) for s in found if s["spec"] not in native],
+            plan.npm_skip_scripts,
         )
         record = {
             "sources": [{"path": lock.path, "sha256": lock.sha256}],
             "node": plan.node,
             "platform": f"{platform.os}-{platform.cpu}-{platform.libc}",
+            "glibc": platform.glibc_version,  # Task 108: what the tests ran on
             "packages": [
                 {"name": p.name, "version": p.version, "sha512": p.sha512} for p in lock.packages
             ],
             "skipped_optional": list(lock.skipped),
             "install_scripts_skipped": skipped_scripts,
         }
+        if native:  # Task 106: install script not run, autosp's listed binary used instead
+            record["native_binaries"] = [b.as_record() for _, b in sorted(native.items())]
         yield replace(plan, deps_dir=str(dest / "node_modules")), record

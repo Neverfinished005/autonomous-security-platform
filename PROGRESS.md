@@ -3,6 +3,68 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-28, Task 110 section 7 (D-117), shared code: a model answer with no tool call, a cut-off
+  answer or a refusal is recorded as itself, never as finished and never as a pass. Claude is asked
+  for a tool call, not forced. Fake responses only; no model was called. Task 110's free preparation
+  (section 9 step 3) comes next, once this is merged. Its paid steps 4 to 6 are ON HOLD: no budget.
+- 2026-12-27, Task 109 (D-116, amends D-051 and D-105), one push: suites that expect their own
+  database. New operator settings: `service_address = "localhost"` with port, user, password and
+  database (Postgres or MySQL, no network at all), `test_setup` commands before every test run, and
+  `test_memory_mb` up to 4096. A failed setup is never a pass or a reproduction, runs without the
+  tracer, and a fix that changes what it uses goes to a human. check-repo names the setting that
+  helps. Fixed: check-repo called a suite flaky when its output was cut at 4000 characters. On
+  copies with refreshed locks: **A is READY** (50 tests), D reaches its database and is NOT READY
+  (56 of its own tests fail, the same 56 without autosp: two faults in its test code, tasks/109
+  section 17), E is NOT READY (Babel build step). testapps/node_localdb_app runs the whole pipeline.
+  tasks/109 sections 14 to 16.
+- 2026-12-27, Task 108 (D-115, amends D-101 and D-112), one push: the Node 22, 24 and 26 images moved
+  from Debian bookworm (glibc 2.36) to trixie (2.41), same Node versions. sqlite3 6.0.1 loads and
+  works; every listed native module version, and better-sqlite3, is load-tested on all three lines.
+  A binary that needs a newer glibc is still refused by name. The dependency record and the evidence
+  pack state the image's glibc. Everyone runs `bash scripts/setup-test-images.sh node` once. Repo D
+  (on a copy) gets past sqlite3 and is NOT READY: with unrs-resolver's script skipped, its tests want
+  Postgres at 127.0.0.1:5432. Not run on arm64. tasks/108 sections 14 to 16.
+- 2026-12-27, alerts and small issues (no task number), one push:
+  - *Dependency audit* outside testapps/: nothing critical and nothing with a safe upgrade; what is
+    left, whether it can affect us and what to do are in D-114 (OPEN, for the founder). GitHub's
+    alerts are for testapps/: 26 of them (tar, @tootallnate/once in node_native_app) are fixed; the
+    lodash, minimist and setuptools ones are deliberate and are dismissed on GitHub by the founder.
+  - *check-repo* names the error that stopped a JavaScript run before any test, instead of "no tests
+    found" (seen on copies of A and E).
+  - *scripts/setup-scanners.sh* read two images as one name; fixed and run (Semgrep 1.179.0).
+  - *Test setup:* an image download is tried 3 times, then fails with docker's own error. It was
+    ignored, and a MySQL gate test failed on main instead (b7e8ef8; the re-run passed; the download
+    failure is inferred, the log didn't show it).
+  - *Measured, not built:* on throwaway Node images with glibc 2.41, repo D loads sqlite3 6.0.1 and
+    runs its suite, but isn't READY: it needs unrs-resolver's script skipped and its own Postgres
+    settings, and with Postgres off 29 of its 123 tests fail, also in a plain Node container.
+- 2026-12-27, Task 107 (D-113, extends D-102), one push: lock-refresh pull requests for JavaScript.
+  `autosp refresh-lock` upgrades old entries (sha1 only, no hash, no URL) in package-lock.json v2/v3
+  and yarn.lock v1 in place: no manager runs, no version changes. Each registry tarball must match
+  the lock's own old hash and the registry's sha512, or everything is refused; packages with no
+  earlier hash are named. `--open-pr` offers the one file as a pull request (operator only,
+  authorization recorded, audited, human merge); the webhook audits merge or close; check-repo's fix
+  line names the command. Real check on copies: the lock blocker is cleared on A (21 entries), D (2)
+  and E (104), and none is READY: A is NOT READY (Jest's global setup starts docker-compose), D is
+  REFUSED (sqlite3 6.0.1 needs glibc 2.38), E is NOT READY (its yargs needs Node 22 or 24, then a
+  Babel build step, then Redis; corrected 2026-12-27).
+  tasks/107 sections 9 and 10 have the table and what isn't covered. No pull request was opened on
+  a real customer repo, so the flow is tested against the fake GitHub only. Also fixed: `node --test`
+  runs one file at a time on cgroup v1 hosts too (variants raced on the shared Postgres).
+- 2026-12-27, Task 106 (D-112, extends D-104), one push with the 3 Dependabot fixes: native modules
+  for JavaScript. autosp supplies a native package's prebuilt binary from its own reviewed list
+  (config/node_binaries.toml: exact version, platform, N-API, oldest glibc, official URL, sha256,
+  exact files) instead of running its install script; nothing is compiled and no install script
+  runs. New operator command `autosp node-binary NAME@VERSION` prints an entry from the package's
+  own manifest, downloading the file without running it. Listed: sqlite3 6.0.1, 5.1.7, 5.1.6 and
+  bcrypt 5.1.0, 5.1.1, 5.0.1. sqlite3 5.1.7 and bcrypt 5.1.0 load and work on Node 22, 24 and 26
+  with no network (testapps/node_native_app). Found while testing: sqlite3 6.0.1's official
+  binary needs glibc 2.38 and the bookworm images have 2.36, so it is refused by name (glibc is
+  now checked for every binary). Real check on the refreshed-lock copies: D is still REFUSED, now
+  for that glibc reason; E gets past dependencies (bcrypt from the list) and is NOT READY: its
+  tests need a Babel build step (babel-node), then Redis. Also: a narrowed run (Task 105's gap) is
+  stated in the verification record, the fix PR text and the evidence pack. tasks/106 sections 6
+  and 7 have the table and what isn't covered.
 - 2026-12-26, Task 105 (D-111), one push: check-repo on 5 real JavaScript repos (4 Node servers
   with Postgres), before and after fixes. Before: 0 READY (B NOT READY, 4 REFUSED). After: C READY
   (Express 5, Vitest, 149 tests), B READY (narrowed) (Playwright tests left out), A, D and E still

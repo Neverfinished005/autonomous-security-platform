@@ -24,6 +24,7 @@ from autosp.java import images
 from autosp.models import VerificationOutcome
 from autosp.sandbox.docker_runner import (
     SandboxPolicyError,
+    ServiceLogin,
     job_workspace,
     readable_by_sandbox,
     service_url,
@@ -144,13 +145,18 @@ def test_xss_cmdi_and_the_audit_are_not_built_for_java(tmp_path: Path) -> None:
 
 
 def test_java_gets_jdbc_urls_and_python_and_node_keep_theirs() -> None:
-    assert service_url("postgres", "uri", "pw") == "postgresql://postgres:pw@db:5432/postgres"
-    assert service_url("mysql", "uri", "pw") == "mysql://autosp:pw@db:3306/autosp"
+    pg = ServiceLogin(5432, "postgres", "p@ss/w", "postgres")
+    my = ServiceLogin(3306, "autosp", "pw", "autosp")
     assert (
-        service_url("postgres", "jdbc", "pw")
-        == "jdbc:postgresql://db:5432/postgres?user=postgres&password=pw"
+        service_url("postgres", "uri", pg, "db")
+        == "postgresql://postgres:p%40ss%2Fw@db:5432/postgres"
     )
-    assert service_url("mysql", "jdbc", "pw") == (
+    assert service_url("mysql", "uri", my, "localhost") == "mysql://autosp:pw@localhost:3306/autosp"
+    assert (
+        service_url("postgres", "jdbc", pg, "db")
+        == "jdbc:postgresql://db:5432/postgres?user=postgres&password=p%40ss%2Fw"
+    )
+    assert service_url("mysql", "jdbc", my, "db") == (
         "jdbc:mysql://db:3306/autosp?user=autosp&password=pw"
         "&sslMode=DISABLED&allowPublicKeyRetrieval=true"
     )

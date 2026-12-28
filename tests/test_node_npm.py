@@ -463,6 +463,52 @@ def test_check_repo_diagnoses_node_suites(output: str, skipped: list[str], words
     assert words in cause
 
 
+SUMMARY_0 = 'AUTOSP-SUMMARY {"passed":0,"failed":0,"errors":0,"skipped":0}\n'
+
+
+@pytest.mark.parametrize(
+    ("runner", "output"),
+    [
+        ("jest", "No tests found, exiting with code 1\nRun with `--passWithNoTests` to exit\n"),
+        ("mocha", 'Error: No test files found: "nowhere/x.js"\n'),
+        ("node", "Could not find 'nowhere/x.js'\n"),
+        ("vitest", SUMMARY_0 + "warning: fsModuleCache: ENOENT: no such file\n"),
+        ("jest", ""),
+    ],
+)
+def test_check_repo_no_node_tests_found_is_still_said(runner: str, output: str) -> None:
+    run = unit(output, ran=0, errors=1)
+    cause, fix, certain = check_repo.diagnose(run, replace(NODE_PLAN, runner=runner), ROOT)
+    assert (cause, certain) == (f"no tests found by {runner}", True) and "test_args" in fix
+
+
+@pytest.mark.parametrize(
+    ("runner", "output", "named"),
+    [  # real first lines (repos A and E, and small suites made to fail before any test)
+        ("jest", "Error: Jest: Got error running globalSetup - /workspace/gs.js, reason: spawn "
+                 "docker ENOENT\n    at ChildProcess (node:internal/child_process:286:19)\n",
+         "Error: Jest: Got error running globalSetup - /workspace/gs.js, reason: spawn docker"),
+        ("mocha", "\n\u2716 ERROR: TypeError: setup broke\n    at Object.<anonymous>\n",
+         "TypeError: setup broke"),
+        ("mocha", "\n\u2716 ERROR: ReferenceError: require is not defined in ES module scope\n",
+         "ReferenceError: require is not defined in ES module scope"),
+        ("mocha", "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/workspace/config/config' "
+                  "imported from /workspace/app/index.js\n", "/workspace/config/config"),
+        ("vitest", "failed to load config from /workspace/vitest.config.mjs\n\n"
+                   "\x1b[31m\x1b[1mStartup Error\x1b[22m\x1b[39m\nError: bad config\n" + SUMMARY_0,
+         "Error: bad config"),
+        ("jest", "Killed\n", "see the output below"),
+    ],
+)  # fmt: skip
+def test_check_repo_names_an_error_before_any_node_test(
+    runner: str, output: str, named: str
+) -> None:
+    run = unit(output, ran=0, errors=1)
+    cause, fix, certain = check_repo.diagnose(run, replace(NODE_PLAN, runner=runner), ROOT)
+    assert "no tests found" not in cause and "before any test ran" in cause and named in cause
+    assert "test_env" in fix and certain is False and "\x1b" not in cause and "\n" not in cause
+
+
 def test_check_repo_lines_for_npm(tmp_path: Path) -> None:
     record = {"packages": [{}] * 3, "install_scripts_skipped": [WATCHER]}
     assert (
@@ -552,6 +598,29 @@ def test_vitest_with_a_config_file_runs_from_read_only_node_modules(
     assert "--configLoader" in plan.command()  # without it: EROFS, ran=0 (checked)
 
 
+def test_an_error_before_any_test_is_named_not_no_tests_found(
+    runners_app: Any, tmp_path: Path
+) -> None:
+    """Repo A's shape: jest's global setup needs something the sandbox doesn't have."""
+    ready, _, _ = runners_app
+    repo = tmp_path / "repo"
+    shutil.copytree(RUNNERS_APP, repo, ignore=shutil.ignore_patterns("node_modules"))
+    (repo / "jest.config.js").write_text('module.exports = { globalSetup: "./setup.js" };\n')
+    (repo / "setup.js").write_text(
+        'module.exports = () => { throw new Error("spawn docker ENOENT"); };\n'
+    )
+    for args, words in (
+        (("jest/",), "globalSetup - /workspace/setup.js, reason: spawn docker ENOENT"),
+        (("nowhere/",), "no tests found by jest"),
+    ):
+        plan = replace(ready, runner="jest", args=args)
+        if "no tests" in words:
+            (repo / "jest.config.js").unlink()
+        run = measure_baseline(repo, job_id="j", finding_id="f", usage=UsageLog(), plan=plan).run
+        assert run.ran == 0 and run.errors >= 1
+        assert words in check_repo.diagnose(run, plan, repo)[0], run.output
+
+
 def test_no_runner_picks_up_a_retained_test(runners_app: Any, tmp_path: Path) -> None:
     """Task 103 (D-109): jest, vitest, mocha and a bare `node --test`, run as a customer runs them
     (no paths), never load autosp-tests/<finding>.cjs. jest 30 and vitest 5 do load a
@@ -577,6 +646,7 @@ def test_the_record_and_the_cache(runners_app: Any) -> None:
     ready, record, cache = runners_app
     assert record["install_scripts_skipped"] == [WATCHER]
     assert record["platform"] in ("linux-x64-glibc", "linux-arm64-glibc")
+    assert record["glibc"] == "2.41"  # Task 108: the evidence pack states it
     assert len(record["packages"]) > 300 and record["sources"][0]["path"] == "package-lock.json"
     plan = TestPlan("jest", language=JS, dependencies=("auto",), npm_skip_scripts=(WATCHER,))
     with prepared(RUNNERS_APP, plan, cache=cache, fetcher=scripted()) as (again, _):

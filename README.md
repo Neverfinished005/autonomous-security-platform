@@ -28,8 +28,8 @@ Provider selection, retries and guards live in `src/autosp/agents/providers.py` 
   retries auth errors, and returns one response (one usage record) per agent step.
 
 **Transports:** `GeminiTransport` (`google-genai`) and `AnthropicTransport` (`anthropic`) in
-`src/autosp/agents/transports.py` send one SDK call per step and return one `ToolCall` (`finish`
-when the model returns none) with real token counts (Gemini output includes thinking tokens).
+`src/autosp/agents/transports.py` send one SDK call per step and return one `ToolCall`, or a
+`NoCall` that says why there is none (no tool call, cut off, refused: D-117), with real token counts (Gemini output includes thinking tokens).
 SDK retries are off; errors map through `classify_http_status` to `RateLimited` / `TransientError` /
 `AuthError`, with the SDK exception dropped so response bodies never reach messages. Each run's tool
 calls are kept so `tool` messages go back as proper tool results. Tests inject `http` into the SDK's

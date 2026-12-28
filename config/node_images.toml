@@ -3,14 +3,16 @@
 # reporter and hooks, docker/node-test/) and checks `version` against it. A repo asking for a line
 # not listed here is refused, never run on another one. Lines nodejs.org supported on 2026-12-22:
 # 22 and 24 (maintenance), 26 (active LTS); 20 ended 2026-04-30.
+# Debian trixie (glibc 2.41) since Task 108 (D-115): bookworm's 2.36 is too old for sqlite3 6.0.1.
+# Keep all lines on one Debian release: check-repo's fix line says every image has the same glibc.
 [images."22"]
-base = "node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
+base = "node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298"
 version = "22.24.0"
 
 [images."24"]
-base = "node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+base = "node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6"
 version = "24.24.0"
 
 [images."26"]
-base = "node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214"
+base = "node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e"
 version = "26.15.1"

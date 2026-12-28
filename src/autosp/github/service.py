@@ -5,7 +5,8 @@ installation -> tenant -> stored PR record -> job -> github.pr_flow.handle_event
 finding is finalized from database state, then the retention loop (Task 032) runs in the background
 (after the reply, so GitHub's 10 s timeout is never at risk). Regression-test PRs are routed to
 retention.handle_regression_event and never touch the fix job; revert PRs (Task 045) go to
-rollback.handle_rollback_event. Logs carry delivery id, event and
+rollback.handle_rollback_event; lock-refresh PRs (Task 107), which have no job, to
+lock_refresh.handle_event. Logs carry delivery id, event and
 outcome only - never tokens, secrets or payload bodies. stdlib http.server only (no web framework
 in v1).
 """
@@ -25,6 +26,7 @@ from typing import Any
 
 import psycopg
 
+from autosp import lock_refresh
 from autosp.cost import CostLedger, PriceTable
 from autosp.db import (
     UNRECOVERABLE,
@@ -157,6 +159,12 @@ class WebhookService:
         with tenant_session(self.cfg.dsn, tenant) as conn:
             pr_row = load_pull_request(conn, str(repo), number)
             if pr_row is None:
+                refreshed = lock_refresh.handle_event(  # Task 107: a PR with no job
+                    conn, tenant, str(repo), number, event, payload
+                )
+                if refreshed is not None:
+                    log.info("delivery=%s event=%s outcome=%s", delivery, event, refreshed.value)
+                    return 200, refreshed.value
                 append_audit(conn, tenant, "webhook.unknown_pr", {"repo": repo, "number": number})
                 log.info("delivery=%s event=%s outcome=unknown_pr", delivery, event)
                 return 202, "ignored"

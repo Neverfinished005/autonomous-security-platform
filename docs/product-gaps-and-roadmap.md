@@ -97,6 +97,8 @@ think it's worth doing. Section 3 ranks them.
 - **Update (Task 105, 2026-12-26):** Postgres (D-051) and MySQL (D-105) are offered. MongoDB is
   not supported, in any language: a repo whose tests need it is NOT READY. No brief planned
   (founder, 2026-12-26).
+- **Update (Task 109, D-116):** the database can also be at `localhost` with the port and login the
+  suite hard-codes, and migrations can run first (`test_setup`). Redis is still not offered.
 
 ### L4. Reproducibility on real code is unmeasured
 - **Where:** all reliability notes (docs/reliability/) use testapps/ only: functions like
@@ -115,6 +117,17 @@ think it's worth doing. Section 3 ranks them.
 - **Update (Task 105, 2026-12-26, readiness only, no model):** of 5 real JavaScript repos, 1 is
   READY and 1 READY (narrowed) after this task's fixes; 3 are refused on their own old locks, and
   behind those sit native modules (sqlite3, bcrypt) and a suite that starts its own Postgres.
+- **Update (Task 107, 2026-12-27, D-113):** old locks can now be refreshed by a pull request
+  (`autosp refresh-lock`). With their locks refreshed (on copies), none of the 3 is READY: A's Jest
+  global setup starts Postgres through docker-compose; D needs a newer glibc for sqlite3 6.0.1, then
+  `npm_skip_install_scripts` for unrs-resolver and its own Postgres settings, and 29 of its tests
+  fail even in a plain Node container; E needs Node 22 or 24, a Babel build step, then Redis.
+- **Update (Task 108, 2026-12-27, D-115):** the Node images have glibc 2.41, so sqlite3 6.0.1 loads.
+  D is still NOT READY: the script setting, then its own Postgres settings and those failing tests.
+- **Update (Task 109, 2026-12-27, D-116):** a suite can have its database at a fixed localhost address
+  and login, setup commands and up to 4 GB. A is READY on a copy with its lock refreshed: 3 of the 5
+  (B narrowed). D reaches its database, then 56 of its own tests fail, the same 56 without
+  autosp (tasks/109 section 17); E needs a Babel build step.
 
 ### L5. Python only
 - **Where:** evidence_pack.py:29 (`LANGUAGE_NOTE`); docs/stack-estimate.md lists the 8
@@ -135,6 +148,15 @@ think it's worth doing. Section 3 ranks them.
   from GitHub, or a compile), and autosp never runs install scripts. Repos whose lock holds it are
   refused at the dependency step, by name. Its SQL capture is tested on a stand-in module only.
   better-sqlite3 13 and later ships its binaries in the npm tarball and is supported.
+  *Update 2026-12-27 (Task 106, D-112):* sqlite3 and bcrypt are supported through autosp's own
+  list of prebuilt binaries (config/node_binaries.toml), still with no install script run and
+  nothing compiled. Listed: sqlite3 6.0.1, 5.1.7, 5.1.6 and bcrypt 5.1.0, 5.1.1, 5.0.1 (5.0.1 x64
+  only). Still not covered: **sqlite3 6.0.1's official binary needs glibc 2.38 and autosp's Node
+  images (Debian bookworm) have 2.36,** so it is refused by name; it would load on Debian trixie
+  images (a change to the shared Node base, not made; *made in Task 108, D-115: the images have
+  glibc 2.41 and 6.0.1 loads*). Also not covered: musl and Windows, binaries
+  built per Node ABI (none listed yet), and native packages autosp has no entry for (each needs
+  `autosp node-binary NAME@VERSION` and a person's review).
 - **Update 2026-12-23 (Task 101, D-106, D-107):** command injection and XSS for JavaScript, both
   opt-in. Known gap, by decision: **XSS in browser-only code is out of scope.** Gate 2 judges the
   HTML the server side produces (what the repo's functions return, node:http response bodies).
@@ -253,6 +275,9 @@ think it's worth doing. Section 3 ranks them.
 - **Update 2026-12-25 (Task 104, D-110):** pnpm-lock.yaml 9.0 and yarn.lock v1 too, for tests and
   upgrades (autosp's pinned pnpm 9-11 or yarn 1 re-locks; the same checks). Not covered: yarn berry,
   pnpm workspaces and catalogs, bun; tasks/104.
+- **Update 2026-12-27 (Task 107, D-113):** old sha1-only or bare entries in package-lock.json and
+  yarn.lock can be offered as a lock-refresh pull request, with no version change. Not covered:
+  pnpm, lockfileVersion 1, npm-shrinkwrap.json, locks with other problems too; tasks/107.
 
 ### L12. GitHub only; a local git checkout is required
 - **Where:** src/autosp/github/ (App, webhooks, PR flow), D-033, D-035; `run --github-repo` needs

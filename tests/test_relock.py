@@ -155,7 +155,7 @@ def test_resolver_gets_only_the_lock_inputs_and_a_fixed_command() -> None:
     assert locked_version(result.text, "setuptools") == "83.0.0"
     record = result.record
     assert record["changes"] == [{"package": "setuptools", "from": "65.5.0", "to": "83.0.0"}]
-    assert record["tool"] == "uv 0.11.8" and record["lock"] == "uv.lock"
+    assert record["tool"] == "uv 0.13.17" and record["lock"] == "uv.lock"
     assert record["old_sha256"] != record["new_sha256"]
 
 

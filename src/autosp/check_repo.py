@@ -18,18 +18,20 @@ from typing import Any
 from autosp.deps import DepsError, prepared
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
-from autosp.sandbox.docker_runner import WORKSPACE_MIB, run_fetch
+from autosp.sandbox.docker_runner import SETUP_FAILED, WORKSPACE_MIB, run_fetch
 from autosp.testing import measure_baseline
 from autosp.testplan import (
     JAVA_LANGUAGES,
+    MAX_TEST_MEMORY_MB,
     NODE_LANGUAGES,
+    TEST_MEMORY_MB,
     TestPlan,
     TestSetupError,
     check_workspace_size,
     detect_runner,
     require_image,
 )
-from autosp.unittest_output import UnitTestRun
+from autosp.unittest_output import OUTPUT_LIMIT, UnitTestRun
 from autosp.usage import UsageLog
 
 Runner = Callable[[SandboxSpec], SandboxResult]
@@ -62,7 +64,25 @@ _NODE_TEST_LINE = re.compile(r"^AUTOSP-TEST (\{.*\})\s*$", re.M)
 _NODE_STATUS = {"passed": "ok", "failed": "FAIL", "errors": "ERROR", "skipped": "skipped"}
 _NODE_MISSING = re.compile(r"Cannot find (?:module|package) '([^'\\]+)'")
 _NODE_SERVICE = re.compile(r"ECONNREFUSED|ENOTFOUND|EAI_AGAIN|getaddrinfo")
+# Task 109: a suite that looks for its database on its own machine
+_LOCAL_DB = re.compile(
+    r"ECONNREFUSED (?:127\.0\.0\.1|::1|localhost):\d+|"
+    r"connection to server at \"(?:localhost|127\.0\.0\.1|::1)\"|"
+    r"Can't connect to (?:local )?MySQL server on '?(?:localhost|127\.0\.0\.1)"
+)
+# Out of memory, in Node's, Jest's and Python's words (exit code 137: killed at the limit)
+_MEMORY = re.compile(
+    r"JavaScript heap out of memory|ERR_WORKER_OUT_OF_MEMORY|^MemoryError\b|"
+    r"[Jj]est worker process \(pid=\d+\) was terminated by another process: "
+    r"signal=SIG(?:TERM|KILL)",
+    re.M,
+)
 _NODE_SYNTAX = re.compile(r"SyntaxError: ")
+# jest, vitest; mocha ("No test files found"); node --test. Each runner's own words for "none"
+_NODE_NO_TESTS = re.compile(r"No tests? (?:files? )?found|^Could not find '", re.M)
+# The first error's headline, e.g. "Error: Jest: Got error running globalSetup - ..., reason: ..."
+_NODE_ERROR = re.compile(r"^\W*(?:ERROR: )?((?:[A-Z][A-Za-z]*)?Error(?: \[\w+\])?: .+)$", re.M)
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # What a package says when it needed its install script (a native build or a downloaded binary)
 _NODE_NATIVE = re.compile(
     r"Could not locate the bindings file|No native build was found|was compiled against a "
@@ -142,6 +162,10 @@ def installed(record: dict[str, Any]) -> str:
     line = f"{len(record['packages'])} npm packages installed"
     if record["install_scripts_skipped"]:
         line += ", install scripts not run for " + ", ".join(record["install_scripts_skipped"])
+    if record.get("native_binaries"):  # Task 106 (D-112)
+        line += ", autosp's listed binaries for " + ", ".join(
+            b["spec"] for b in record["native_binaries"]
+        )
     return line
 
 
@@ -186,6 +210,26 @@ def _node_diagnose(run: UnitTestRun, plan: TestPlan, skipped: list[str]) -> tupl
     return "", "", False
 
 
+def _node_nothing_ran(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
+    """ran=0 on Node: no tests, or an error before the first one (a config, a global setup, a
+    loader). Only the runner's own words, or a run that ended cleanly, count as "no tests"."""
+    out = _ANSI.sub("", run.output)
+    none = f"no tests found by {plan.runner}", "set test_args to where the tests are", True
+    if _NODE_NO_TESTS.search(out):
+        return none
+    fix = (
+        "the suite fails before any test runs: if it needs an environment variable, set test_env "
+        "for this repo; if it needs another Node version, set node. autosp runs no build step and "
+        "starts no containers for the suite"
+    )
+    if m := _NODE_ERROR.search(out):
+        what = _clean(m[1][:200], 200)
+        return f"the test run stopped with an error before any test ran: {what}", fix, False
+    if not out.strip() or run.exit_code == 0 or "AUTOSP-SUMMARY " in out:  # it ended normally
+        return none  # (vitest exits 1, with a summary of zeros, when it finds no file)
+    return "the test run stopped before any test ran: see the output below", fix, False
+
+
 def _clean(text: str, limit: int = 600) -> str:
     """The tail of untrusted output, printable characters only."""
     tail = text[-limit:]
@@ -205,6 +249,35 @@ def _looks_like_pytest(repo: Path) -> bool:
     return False
 
 
+def _limits(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
+    """Task 109: causes the operator's own settings answer, in any language."""
+    if run.ran == 0 and run.output.startswith(SETUP_FAILED):
+        return (
+            run.output.partition("\n")[0].removeprefix("autosp: "),
+            "correct test_setup for this repo: each command is a list of strings, run without a "
+            "shell in the repo's root, with no internet (node_modules/.bin isn't there: name the "
+            "tool's own file)",
+            True,
+        )
+    if run.exit_code == 137 or _MEMORY.search(run.output):
+        more = plan.memory_mb < MAX_TEST_MEMORY_MB
+        return (
+            f"the suite ran out of its {plan.memory_mb} MB of memory",
+            f"set test_memory_mb for this repo (at most {MAX_TEST_MEMORY_MB})"
+            if more
+            else "it already has the most autosp allows: run fewer workers or narrow test_args",
+            False,
+        )
+    if plan.services and plan.service_login is None and _LOCAL_DB.search(run.output):
+        return (
+            "the suite looks for its database at localhost, not at the address autosp gives it",
+            'set service_address = "localhost" for this repo, with the service_port, service_user, '
+            "service_password and service_database its tests expect",
+            False,
+        )
+    return "", "", False
+
+
 def diagnose(
     run: UnitTestRun, plan: TestPlan, repo: Path, skipped: list[str] | None = None
 ) -> tuple[str, str, bool]:
@@ -213,10 +286,12 @@ def diagnose(
     out = run.output
     if run.timed_out:
         return "the suite did not finish within the time limit", "shorten or split the suite", True
+    if (limit := _limits(run, plan))[0]:
+        return limit
     if plan.on_node and (node_cause := _node_diagnose(run, plan, skipped or []))[0]:
         return node_cause
     if plan.on_node and run.ran == 0:
-        return f"no tests found by {plan.runner}", "set test_args to where the tests are", True
+        return _node_nothing_ran(run, plan)
     if plan.on_java:  # Task 303: Java's causes, then the shared failures line below
         from autosp.java.repo_check import diagnose as java_diagnose
 
@@ -344,6 +419,13 @@ def check(
     if plan.services:
         url_env = plan.mysql_url_env if "mysql" in plan.services else plan.postgres_url_env
         detail += f", services {', '.join(plan.services)} at ${url_env}"
+        if plan.service_login is not None:  # never the password
+            own = plan.service_login
+            detail += f" and localhost:{own.port} (user {own.user}, database {own.database})"
+    if plan.setup:
+        detail += f", setup {'; '.join(' '.join(c) for c in plan.setup)}"
+    if plan.memory_mb != TEST_MEMORY_MB:
+        detail += f", memory {plan.memory_mb} MB"
     report.steps.append(Step("test plan", "PASS", detail + (f" ({origin})" if origin else "")))
     stage = "test image"
     try:
@@ -404,7 +486,12 @@ def check(
         return report
     report.steps.append(Step("baseline", "PASS", _counts(first)))
     a, b = outcomes(first.output), outcomes(second.output)
-    changed = sorted(t for t in a.keys() | b.keys() if a.get(t) != b.get(t))
+    tests = a.keys() | b.keys()
+    if any(len(r.output) >= OUTPUT_LIMIT for r in runs):
+        # Task 109: only the end of a long output is kept, and parallel test files finish in any
+        # order, so a test missing from one end didn't change. The counts must still match.
+        tests = a.keys() & b.keys()
+    changed = sorted(t for t in tests if a.get(t) != b.get(t))
     if _counts(first) != _counts(second) or changed:
         report.steps.append(Step("stable", "FAIL", f"second run: {_counts(second)}"))
         report.exit_code = NOT_READY

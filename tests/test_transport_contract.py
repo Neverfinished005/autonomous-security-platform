@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from autosp.agents.model_client import Message, ModelRequest
+from autosp.agents.model_client import Message, ModelRequest, ToolCall
 from autosp.agents.providers import AuthError, RateLimited, TransientError, TransportResult
 from autosp.agents.transports import TRANSPORTS
 
@@ -52,7 +52,7 @@ def test_success_returns_one_tool_call_and_token_counts(transport_cls) -> None: 
     post, calls = fake_http(200, body)
     result = transport_cls(model="m", api_key=KEY, http=post).send(REQ)
     assert isinstance(result, TransportResult)
-    assert result.tool_call.name in REQ.tools
+    assert isinstance(result.tool_call, ToolCall) and result.tool_call.name in REQ.tools
     assert result.input_tokens > 0 and result.output_tokens > 0
     assert len(calls) == 1
 

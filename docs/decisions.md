@@ -29,15 +29,106 @@ responses (amends D-041); D-108 (2026-12-24) npm lock upgrades with npm in a net
 D-102 as D-052 amended D-048); D-109 (2026-12-24) regression-test PRs for JavaScript (amends D-043);
 D-110 (2026-12-25) pnpm and yarn 1 lock files for tests and upgrades (amends D-102 and D-108);
 D-111 (2026-12-26) narrowed runs are READY (narrowed), and the runner follows `npm test`;
+D-112 (2026-12-27) native modules from autosp's own binary list (extends D-104);
+D-113 (2026-12-27) lock-refresh pull requests: old hashes upgraded in place (extends D-102);
+D-114 (2026-12-27, OPEN) known dependency advisories with no safe fix;
+D-115 (2026-12-27) Node images on Debian trixie, glibc 2.41 (amends D-101 and D-112);
+D-116 (2026-12-27) a suite's own database address, setup commands and memory (amends D-051, D-105);
+D-117 (2026-12-28) a model answer without a usable tool call is never a finish;
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
 on the exact commit.
 
 ## OPEN
-(none)
+- **D-114 Known dependency advisories with no safe fix (recommendations 2026-12-27, for the founder
+  to confirm).** Audit of every lock and pinned tool outside testapps/ (npm audit, pip-audit,
+  osv-scanner per file, and the OSV database for tools no scanner sees). uv.lock, dashboard/, the
+  python-test, pip-tools and uv images, and the Java image's jars: none. What is left:
+
+  | Where | Advisories | Can it affect us or a customer? | What a fix breaks | Recommendation |
+  |---|---|---|---|---|
+  | filelock 4.1.0, poetry image, Python 3.10 only (4.7.0 elsewhere) | 44: 1 high, 16 moderate, 27 low | Not found to. The high one is in `ReadWriteLock`; poetry's packages use only `FileLock`. The rest need another local user or a writable shared directory; the container has one user and is thrown away | Every fixed release needs Python 3.11, so poetry upgrades for repos on Python 3.10 would stop | Accept; it goes away when Python 3.10 (ended October 2026) is dropped |
+  | pnpm 9.15.9, Node images | 25: 12 high, 13 moderate | Not found to. It runs only for an upgrade in a repo locked by pnpm 9, with `--lockfile-only --ignore-scripts`, given two files, in a throwaway sandbox with no secrets. The high ones need an install into node_modules, scripts, a patch command, or an .npmrc or workspace file autosp never passes on. Tried with a traversal in a lock key and in `patchedDependencies`: nothing but the two files was written; a second lock document is refused before pnpm runs | Fixed only in pnpm 10: those repos would be re-locked by another major than their own (amends D-110) | Later, as its own small task: re-lock pnpm 9 repos with pnpm 10 if the lock stays the same shape |
+  | glob 10.5.0 and 13.0.7, minimatch 9.0.9 and 10.2.6: testapps/node_runners_app and its copies in tests/fixtures/node_locks/runners | 6 moderate in each of 3 locks | No. Test data only, on fixed patterns we wrote; never shipped or run on a customer's repo | Newest jest and mocha ask for these majors. Forcing newer ones works, but drops the only aliased package (string-width-cjs) that the lock tests check | Accept until jest and mocha move |
+
+  No high-severity advisory was found to affect autosp or a customer in how autosp uses the package.
+  "Not found to" is from reading the advisories and the code that calls each tool, plus the pnpm
+  runs above; it is not a proof. The vulnerable versions of lodash, minimist and setuptools in
+  testapps/ are deliberate (the upgrade tests fix them), so their GitHub alerts are dismissed, not
+  fixed. tar in testapps/node_native_app was not deliberate and is fixed by an override.
 
 ## DECIDED
+- **D-117 A model answer without a usable tool call is never a finish (DECIDED 2026-12-28, founder,
+  approving Task 110 section 7).** Applies to every language and both providers.
+  - *Asked, not forced:* Claude requests use tool choice `auto`, at most one call, plus one line in
+    the system prompt. Current Claude models reject a forced choice. Gemini still forces it.
+  - *Three named answers:* no tool call, cut off at the output limit, refused. A call inside an
+    answer that did not stop for a tool call is never run, because it may be incomplete.
+  - *No call, or cut off:* the model is told and may go on inside the same step limit. Each one costs
+    a step and its tokens. BLUE ending on one offers no patch, even if files changed.
+  - *Refused:* never argued with or retried. That finding is INTERRUPTED with the audit entry
+    `provider.refused`; it says nothing about the code, and `resume` can run it again. It does not
+    count towards the three failures in a row that stop an assessment (Task 048).
+  - *Not done:* no paid call was made, so this is tested with fake responses only.
+- **D-116 A suite's own database, setup commands and memory (DECIDED 2026-12-27, founder, approving the
+  Task 109 brief; amends D-051 and D-105).** Operator settings only, never read from the repo; without
+  them nothing changes.
+  - *Address:* `service_address = "localhost"` with a port and login. The database has network none
+    and the test container shares its loopback, so there is no network at all: stricter than D-051's
+    `--internal` network. The login is a test value for a throwaway database, never a real one.
+  - *Setup:* `test_setup` commands run in the tests' own container before every test run, with the
+    same limits and no network. Argument lists, no shell. 120 s for all of them. A setup that fails
+    is an error: never a pass, never a reproduction, and its output is never read as test results.
+    It runs without the tracer. A fix that changes what setup uses goes to a human.
+  - *Memory:* `test_memory_mb`, 768 (default) to 4096.
+  - *Not done:* running docker-compose or any container a repo asks for; guessing these settings.
+- **D-115 Node images on Debian trixie (DECIDED 2026-12-27, founder, with Task 108; amends D-101 and
+  D-112).** The Node 22, 24 and 26 images are built from digest-pinned `node:<major>-trixie-slim`
+  (glibc 2.41) instead of bookworm (2.36), with the same Node versions, so sqlite3 6.0.1's official
+  binary (glibc 2.38) loads. The three lines always move together: one glibc to support. Unchanged: a
+  binary that needs a newer glibc than the image is refused by name before any download, no install
+  script runs and nothing is compiled. Every listed version must have a load test (a unit test checks
+  it). The dependency record and evidence pack state the image's glibc, because a module that loads
+  here can fail on a customer's older system. Rollback: revert the image change; the old images are
+  pinned by digest. The images are shared with TypeScript (D-100).
+- **D-113 Lock-refresh pull requests (DECIDED 2026-12-27, founder, with Task 107; extends D-102,
+  whose sha512 rule is unchanged).**
+  - *What:* `autosp refresh-lock` upgrades the hashes of old entries (sha1 only, no hash, or npm
+    entries with no URL) in package-lock.json v2/v3 and yarn.lock v1. It edits them in place: no
+    package manager runs and no version changes. D-108 rejected editing a lock because autosp would
+    own npm's resolution rules; nothing is resolved here, so that reason doesn't apply.
+  - *Trust:* each tarball comes from registry.npmjs.org (URL rendered by autosp), in the fetch
+    sandbox, and is never unpacked. It must match every hash the old lock had for it, and the
+    sha512 the registry publishes. One mismatch refuses the whole refresh. A package the lock had
+    no hash for relies on the registry alone, and the pull request names it.
+  - *All or nothing:* a lock with any other problem is refused by name before a download; the new
+    lock must pass the unchanged D-102/D-110 checks, and only those fields may differ.
+  - *Pull request:* only when an operator asks (`--open-pr`, authorization recorded, audited), from
+    the exact commit that was read, one file, its own branch prefix and check name. It says that no
+    tests were run and no vulnerability is fixed. A human merges it, never autosp.
+- **D-112 Native modules from autosp's own binary list (DECIDED 2026-12-27, founder, with Task
+  106; extends D-104, which refused sqlite3 outright).**
+  - *Install scripts still never run,* not even in the fetch sandbox, and nothing is compiled. A
+    native package (sqlite3, bcrypt) gets its `.node` file from autosp instead.
+  - *The list* is `config/node_binaries.toml`, autosp's own, never read from the customer's repo:
+    exact `name@version`, platform (`linux-x64-glibc`, `linux-arm64-glibc`), N-API version (or
+    Node ABI), the oldest glibc it loads on, the official URL, sha256, the folder in the package
+    and exactly the archive's files. A person reviews and commits each entry;
+    `autosp node-binary NAME@VERSION` prints it from the package's own manifest (node-pre-gyp or
+    prebuild-install), downloading the file without running it.
+  - *Fetch and unpack:* the fetch sandbox downloads the listed file (https; GitHub's release
+    redirect followed), autosp re-hashes it, and the network-none extractor writes only the listed
+    files into the package. The package's install script is then exempt from the refusal; the
+    record, check-repo and the evidence pack name the binary with its URL and sha256.
+  - *Refused by name:* a version of a listed package that isn't listed (the fix is the command), a
+    platform with no entry, an N-API version above the Node line's, a different ABI, and a glibc
+    newer than the image's. sqlite3 6.0.1's official binary needs glibc 2.38 and autosp's bookworm
+    images have 2.36, so it is refused (moving the Node images to trixie would change the shared
+    base; not done). *Amended by D-115: the images are trixie now, and 6.0.1 loads.*
+  - *Narrowed runs (Task 105's gap):* a verified fix whose suite the operator narrowed carries
+    `tests_left_out` in its verification record (only when set: full runs' records are unchanged),
+    and the PR text and evidence pack say "narrowed test run" with what was left out.
 - **D-111 Narrowed runs and the runner hint (DECIDED 2026-12-26, founder, approving Task 105).**
   - *Narrowing:* when a repo's default suite includes browser or end-to-end tests, the operator
     may narrow the run to unit and integration tests with `test_args`, and names what is left out
@@ -194,7 +285,7 @@ on the exact commit.
 - **D-101 to D-105: the JavaScript pack (DECIDED 2026-12-22, founder, approving the Task 100 brief
   with the answers below; built in Task 100's pushes 1-5).** Details are in tasks/100.
   - **D-101 Node images and runners (amends D-047 for Node).** Node 22, 24 and 26, each a
-    digest-pinned `node:<major>-bookworm-slim` (config/node_images.toml) plus autosp's files, built
+    digest-pinned `node:<major>-bookworm-slim` (trixie since D-115; config/node_images.toml) plus autosp's files, built
     by scripts/setup-test-images.sh, run with `--pull never`; default 24. Version: operator
     setting, `.nvmrc`, `engines.node`; a repo whose `.nvmrc` or engines allows none of these is
     refused, saying so. Runner (`node`, `jest`, `vitest`, `mocha`) and language are operator

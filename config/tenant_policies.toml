@@ -21,6 +21,11 @@ notifications = "off"
 # Tests (Task 053): test_runner is "unittest" (default), "pytest" or "auto" (pytest when the repo has
 # pytest.ini, a root conftest.py or [tool.pytest*] in pyproject.toml). Optional test_args (argv list,
 # no shell) and python ("3.12"; default: the repo's .python-version, then requires-python, then 3.11).
+# service_address (Task 109, D-116): "db" (default: a random login, its URL in postgres_url_env or
+# mysql_url_env) or "localhost" for a suite that expects a fixed address, with service_port,
+# service_user, service_password and service_database. test_setup: commands (lists of strings, no
+# shell) run in the sandbox before every test run, e.g. migrations. test_memory_mb: 768 (default) to
+# 4096. All are test-only values for a throwaway database: never put a real password here.
 # Set per repo under the tenant: [tenant."<id>".repo."owner/name"]. `run` flags win over this file.
 # dependencies (Task 054, D-048): "off" (default everywhere), "auto" (uv.lock, else requirements.txt)
 # or a list of hash-pinned requirements files. Wheels from PyPI only, checked against the lock's
@@ -60,6 +65,22 @@ test_runner = "jest"
 services = ["postgres"]
 # postinstall messages and a version check only (projected run, Task 105)
 npm_skip_install_scripts = ["@nestjs/core@10.4.15", "es5-ext@0.10.62", "protobufjs@7.4.0"]
+# Task 109: the address and login in its data-access/config/config.js; its global setup runs these two
+# commands itself only when it starts docker-compose (test-only values, from the public repo)
+service_address = "localhost"
+service_port = 54310
+service_user = "myuser"
+service_password = "myuserpassword"
+service_database = "shop"
+test_setup = [
+  ["node", "node_modules/sequelize-cli/lib/sequelize", "db:migrate",
+   "--config=example-application/data-access/config/config.js",
+   "--migrations-path=example-application/data-access/migrations"],
+  ["node", "node_modules/sequelize-cli/lib/sequelize", "db:seed:all",
+   "--config=example-application/data-access/config/config.js",
+   "--seeders-path=example-application/data-access/seeders"],
+]
+test_memory_mb = 3072
 
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/js-B"]
 language = "javascript"
@@ -88,6 +109,10 @@ dependencies = "auto"
 test_runner = "mocha"
 test_args = ["test/unit/**/*_spec.js", "--timeout", "5000"]
 services = ["postgres"]
+# Task 109: the login in its test/unit/routes/context_spec.js (test-only, from the public repo)
+service_address = "localhost"
+service_password = "secret"
+npm_skip_install_scripts = ["unrs-resolver@1.11.1"]  # an optional native lint helper
 
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."p5/js-E"]
 language = "javascript"
@@ -95,6 +120,8 @@ dependencies = "auto"
 test_runner = "mocha"
 test_args = ["--recursive", "--timeout", "80000", "--exit", "test/"]
 services = ["postgres"]
+# Task 106: their postinstall scripts only print messages (bcrypt now comes from autosp's list)
+npm_skip_install_scripts = ["core-js@3.28.0", "es5-ext@0.10.62", "es5-ext@0.10.64"]
 
 # [tenant."<tenant uuid>"]
 # major_version_jumps = "review"
