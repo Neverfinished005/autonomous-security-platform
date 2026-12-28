@@ -78,7 +78,14 @@ Run on H2, PostgreSQL and MySQL. For each bad fix, name the payload that catches
 
 ## As built (2026-12-28, branch java-305)
 Tested in tests/test_java_sqli.py (46 tests: 7 without Docker, 2 isolation runs, 37 table cases on
-Java 21). All pass. test_java_red, test_java_base and test_java_deps: 238 passed.
+Java 21). All pass with `AUTOSP_JAVA_SQLI_FULL=1` (2026-12-28, 4 workers). test_java_red,
+test_java_base and test_java_deps: 238 passed.
+- **What runs by default (29 tests):** the whole table on H2. On PostgreSQL: the two good fixes,
+  concat, quote-doubling and escapeLiteral. On MySQL: the JdbcTemplate fix, concat and
+  quote-doubling. Each case starts its own database 3-4 times. With all 37 under verify's 8
+  workers, MySQL could not start in time, and the runs were errors (never a pass). test_node_sqli
+  keeps 3 PostgreSQL and 2 MySQL cases for the same reason. `AUTOSP_JAVA_SQLI_FULL=1` runs the
+  whole table on all three databases.
 - **Capture** (`agent-probe/.../Sql.java`, `agent/.../Recorder.java`): the agent is always on the
   test JVM's command line (runners.py `JVM_FLAGS`) and idle; only the oracle calls
   `Agent.captureSql()`, so capture is on in the oracle's run alone. Classes are typed by walking
@@ -104,6 +111,12 @@ Java 21). All pass. test_java_red, test_java_base and test_java_deps: 238 passed
   `assertDoesNotThrow`, `assertTimeout*` and `assertAll` still run what they are given. The checks
   and their order are `sqli_oracle.problems`; the skip lines are trigate's texts, printed raw past
   Guard. trigate.py is unchanged.
+- **Loaders, and Gate 2's time budget:** each Gate 2 test run gets 120 s on one CPU (trigate).
+  With every run loading the app's jars anew, Gate 2 took 46 s on an idle PC and timed out under
+  verify's 8 workers, so it was inconclusive. Now the app's jars load once, in a loader that all
+  the oracle's runs share (as Python's oracle imports the libraries once). Each run's fresh loader
+  holds the app's own classes, the stand-in and the variant, so package-private access works.
+  Gate 2 now takes 10 s idle.
 - **Trap found (launcher):** DriverManager finds drivers once, in the first loader that asks. It
   hands a driver only to code whose loader sees that very class. So every fresh loader after the
   first got "Failed to obtain JDBC Connection": RED's own files and Gate 2's mutation variants as
@@ -140,7 +153,7 @@ Java 21). All pass. test_java_red, test_java_base and test_java_deps: 238 passed
   IncompleteRead. A short jar was kept and then failed the host's hash check (opentest4j in
   java-304's verify, checker-qual here; both match Central). The download is now checked against
   Content-Length and fetched again (test_java_deps).
-- **Run times:** the table takes about 15 minutes on 4 workers. Each PostgreSQL and MySQL case
+- **Run times:** the table took about 15 minutes on 4 workers before the shared loader. Each PostgreSQL and MySQL case
   starts its own database 3-4 times.
 - **verify.sh:** not run on this commit yet. On 2026-12-28 this PC took 633 s, alone, for one
   npm unpack whose limit is 600 s; java-304's verify failed there twice (Node tests only).

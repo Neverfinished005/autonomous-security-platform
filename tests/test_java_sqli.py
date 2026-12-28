@@ -9,6 +9,7 @@ yet."""
 from __future__ import annotations
 
 import base64
+import os
 import re
 import subprocess
 from collections.abc import Iterator
@@ -300,8 +301,23 @@ CAUGHT = {
     "allowlist-throws": "statements changed: 4 in baseline, 3 with payload",
 }
 SERVICES = {"h2": (), "postgres": ("postgres",), "mysql": ("mysql",)}
+# The whole table on every database is 37 cases, each starting its own PostgreSQL or MySQL 3-4
+# times: under verify's 8 workers MySQL could not start in time (an error, never a pass). By
+# default: the whole table on H2, and on the real databases the good fixes and the forms where a
+# driver differs (as test_node_sqli). AUTOSP_JAVA_SQLI_FULL=1 runs all 37 (tasks/305 "As built").
+FULL = os.environ.get("AUTOSP_JAVA_SQLI_FULL") == "1"
+SERVICE_FIXES = {
+    "postgres": ("jdbctemplate-args", "preparestatement-setstring", "concat", "quote-doubling"),
+    "mysql": ("jdbctemplate-args", "concat", "quote-doubling"),
+}
 CASES = [
-    *[(db, f) for db in SERVICES for f in FIXES if f != "escapeliteral"],
+    *[("h2", f) for f in FIXES if f != "escapeliteral"],
+    *[
+        (db, f)
+        for db in ("postgres", "mysql")
+        for f in FIXES
+        if f != "escapeliteral" and (FULL or f in SERVICE_FIXES[db])
+    ],
     ("postgres", "escapeliteral"),
 ]
 

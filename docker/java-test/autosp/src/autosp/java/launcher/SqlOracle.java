@@ -57,6 +57,7 @@ public final class SqlOracle {
     private static List<String> variants;
     private static Run base;
     private static int runs;
+    private static URLClassLoader libraries;  // the app's jars, loaded once for all runs
 
     private SqlOracle() {}
 
@@ -203,7 +204,42 @@ public final class SqlOracle {
         base = null;
     }
 
-    /** Compiles one source alone and runs its tests in a fresh loader; returns what it ran. */
+    private static boolean isJar(Path entry) {
+        return entry.getFileName() != null && entry.getFileName().toString().endsWith(".jar");
+    }
+
+    private static URL[] urls(List<Path> path) throws IOException {
+        URL[] urls = new URL[path.size()];
+        for (int k = 0; k < urls.length; k++) {
+            urls[k] = path.get(k).toUri().toURL();
+        }
+        return urls;
+    }
+
+    /**
+     * The app's jars in one loader that every run shares, as Python's oracle imports the app's
+     * libraries once. Loading Spring, the driver and the rest anew for each of the 28 runs, each
+     * class read by the agent, took most of Gate 2's 120 s on one CPU. The app's own classes stay
+     * in each run's fresh loader, with the variant, so package-private access still works.
+     */
+    private static URLClassLoader libraries() throws IOException {
+        if (libraries == null) {
+            List<Path> jars = new ArrayList<>();
+            for (Path entry : app) {
+                if (isJar(entry)) {
+                    jars.add(entry);
+                }
+            }
+            libraries = new URLClassLoader(urls(jars), Main.class.getClassLoader());
+            Main.registerDrivers(libraries);
+        }
+        return libraries;
+    }
+
+    /**
+     * Compiles one source alone and runs its tests in a fresh loader over the app's own classes;
+     * returns what it ran.
+     */
     private static Run drive(String source) throws IOException {
         if (javac == null) {
             throw new IllegalStateException("the oracle runs only inside the launcher's own-file mode");
@@ -217,17 +253,17 @@ public final class SqlOracle {
         if (problem != null) {
             throw new IllegalStateException("a Gate 2 source did not compile: " + problem);
         }
-        List<Path> path = new ArrayList<>(app);  // app first, as an own file
-        path.add(classes.toAbsolutePath());
-        URL[] urls = new URL[path.size()];
-        for (int k = 0; k < urls.length; k++) {
-            urls[k] = path.get(k).toUri().toURL();
+        List<Path> path = new ArrayList<>();  // the app's own classes first, as an own file
+        for (Path entry : app) {
+            if (!isJar(entry)) {
+                path.add(entry);
+            }
         }
+        path.add(classes.toAbsolutePath());
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
         Recorder.clear();
-        try (StandIn loader = new StandIn(urls, Main.class.getClassLoader())) {
+        try (StandIn loader = new StandIn(urls(path), libraries())) {
             Thread.currentThread().setContextClassLoader(loader);
-            Main.registerDrivers(loader);
             List<org.junit.platform.engine.DiscoverySelector> selectors = new ArrayList<>();
             for (String name : Main.classNames(classes)) {
                 try {
