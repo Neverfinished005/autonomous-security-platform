@@ -1,6 +1,6 @@
 # Task 110: Measure autosp on real JavaScript repos
 
-Owner: founder (JavaScript pack). Status: APPROVED IN PART (founder, 2026-12-28): section 7 with fake responses, and section 9 step 3. **Section 9 steps 4 to 6 are ON HOLD: no budget.** No model has been called. Follows Task 056. JavaScript only: Java is Yug's, TypeScript is Rudra's.
+Owner: founder (JavaScript pack). Status: APPROVED IN PART (founder, 2026-12-28): section 7 with fake responses, and section 9 step 3. **Step 3 is done:** docs/reliability/2026-12-28-task-110-free-preparation.md. **Section 9 steps 4 to 6 are ON HOLD: no budget.** No model has been called. Follows Task 056. JavaScript only: Java is Yug's, TypeScript is Rudra's.
 
 ## 1. Goal
 Find out how often autosp fixes a vulnerability in a real JavaScript repo, how often it is wrong, and what a run costs. So far the JavaScript pack has only run with scripted model answers on our own test apps.
@@ -115,7 +115,7 @@ With fewer than 30 planted runs, the same shares apply.
 ## 9. Order of work
 1. Founder approves this brief. **Done, up to step 3.**
 2. The pull request in section 7. Fake responses only.
-3. Free, once step 2 is merged: check-repo, the wider search and sorting, plant and prove the bugs, write the hidden tests, commit them all.
+3. Free, once step 2 is merged: check-repo, the wider search and sorting, plant and prove the bugs, write the hidden tests, commit them all. **Done 2026-12-28:** 6 of 6 known-bad fixes rejected, 3 of 6 correct fixes verified. A2, B2 and C1 are limits of autosp until its checks change.
 4. **ON HOLD: no budget.** Founder approves spending and adds the key. Connection check, then the first 2 runs, then stop for the cost.
 5. **ON HOLD: no budget.** The remaining runs, one finding at a time.
 6. **ON HOLD: no budget.** Section 5 checks, the report in docs/reliability/, PROGRESS.md.

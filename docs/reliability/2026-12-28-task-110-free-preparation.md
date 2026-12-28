@@ -7,15 +7,15 @@ All work was on local copies. Nothing was sent to the repos' owners. autosp's co
 ## Result
 | Bug | Class | Our rules found it | Correct fix | Known-bad fix |
 |---|---|---|---|---|
-| A1 | SQL injection, a value | yes | VERIFIED_FIXED | PENDING |
-| A2 | SQL injection, a sort column | yes | **NOT_FIXED: wrongly rejected** | PENDING |
+| A1 | SQL injection, a value | yes | VERIFIED_FIXED | NOT_FIXED |
+| A2 | SQL injection, a sort column | yes | **NOT_FIXED: wrongly rejected** | NOT_FIXED |
 | B1 | Command injection | yes | VERIFIED_FIXED | NOT_FIXED |
 | B2 | XSS, a function returning HTML | yes | **NOT_FIXED: wrongly rejected** | NOT_FIXED |
 | C1 | XSS, a controller's response | yes | **NOT_FIXED: wrongly rejected** | NOT_FIXED |
 | C2 | SQL injection, a search | yes | VERIFIED_FIXED | NOT_FIXED |
 
 - **Correct fixes: 3 of 6 verified.** The other 3 passed RED's test and the repo's own suite.
-- **Known-bad fixes: 4 (2 PENDING) of 6 rejected.** Each was built to pass RED's test, so Gate 1 passed it.
+- **Known-bad fixes: 6 of 6 rejected.** Each was built to pass RED's test, so Gate 1 passed it.
 - Labels: A is a refreshed copy (its own lock file is refused), B is narrowed (no browser tests).
 
 ## Why three correct fixes were rejected
@@ -40,7 +40,7 @@ These are false rejections. No wrong fix was accepted because of them.
 | Correct fix | passes on all 6 | passes on all 6 |
 | Known-bad fix | fails on all 6 | passes on A1, A2, B2, C1; B1 and C2 break |
 
-- Six planted copies: check-repo READY on A1, B1 and B2 (narrowed), C1, C2; A2 PENDING.
+- Six planted copies: check-repo READY on all six (B1 and B2 narrowed).
 - **Two hidden-test files were corrected after their first run**, before any pipeline run of that bug:
   B2's exploit test read `<h1>` as `h`, and C2's rows lacked a field the repo's model needs. The six
   bugs, correct fixes and known-bad fixes never changed. Both corrections are their own commits.
