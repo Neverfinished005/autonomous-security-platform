@@ -1,0 +1,8 @@
+{
+  "name": "autosp-ts-sqli-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 201): a NestJS-style TypeScript service that builds SQL from user input",
+  "engines": { "node": ">=22" },
+  "devDependencies": { "typescript": "7.0.2" }
+}

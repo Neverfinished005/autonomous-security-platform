@@ -1,11 +1,15 @@
 "use strict";
 // autosp's TypeScript loading (Task 200, D-200; Rudra's TypeScript pack on the founder's Node base,
 // D-100). Preloaded with NODE_OPTIONS=--require in every Node process of a TypeScript repo's run.
-// Node strips types itself (offsets kept, so the D-103 tracer reads .ts files as they are); this
-// only resolves the imports TypeScript code writes that Node can't: "./util" and "./util.js" for
-// util.ts, a folder's index.ts, and tsconfig `paths` / `baseUrl` aliases. It runs only after Node's
-// own resolution has failed with "not found", and only returns files inside the repo's root
+// Resolving: the imports TypeScript code writes that Node can't follow, "./util" and "./util.js"
+// for util.ts, a folder's index.ts, and tsconfig `paths` / `baseUrl` aliases. It runs only after
+// Node's own resolution has failed with "not found", and only returns files inside the repo's root
 // (AUTOSP_TS_ROOT, default /workspace); otherwise Node's original error stands.
+// Compiling (Task 201): the repo's own .ts files go through the repo's own `typescript`, one file at
+// a time, under its tsconfig, as ts-node does. Node's own type stripping is the fallback when the
+// repo has no compiler this can call: it refuses enums, decorators and parameter properties, and
+// breaks a type imported without `type` and __dirname in a file that uses import. The source map of
+// every compiled file is kept for trace.cjs, which reads the finding's own lines through it.
 const Module = require("node:module");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -17,6 +21,8 @@ const ALL_EXTS = [...TS_EXTS, ".js", ".mjs", ".cjs", ".json"];
 const JS_TWIN = /\.(m|c)?js$/;
 const NOT_FOUND = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"]);
 const MAX_EXTENDS = 10;
+// Read by trace.cjs: file URL -> { code, map } of each file compiled in this process
+const compiled = (globalThis[Symbol.for("autosp.ts.compiled")] ??= new Map());
 
 const inside = (p) => p === ROOT || p.startsWith(ROOT + path.sep);
 const isFile = (p) => {
@@ -75,7 +81,7 @@ function extendsFile(spec, fromDir) {
   return nodeModulesFile(spec, fromDir);
 }
 
-// { baseUrl, paths, pathsDir } from a tsconfig and its extends chain (the child's settings win;
+// { baseUrl, paths, pathsDir, options } from a tsconfig and its extends chain (the child wins;
 // baseUrl is relative to the file that sets it, paths to baseUrl or else to the file that sets them)
 function readConfig(file, depth = 0, seen = new Set()) {
   if (depth > MAX_EXTENDS || seen.has(file)) return {};
@@ -92,7 +98,9 @@ function readConfig(file, depth = 0, seen = new Set()) {
   const parents = Array.isArray(data.extends) ? data.extends : [data.extends];
   for (const spec of parents) {
     const parent = extendsFile(spec, dir);
-    if (parent) merged = { ...merged, ...readConfig(parent, depth + 1, seen) };
+    if (!parent) continue;
+    const from = readConfig(parent, depth + 1, seen);
+    merged = { ...merged, ...from, options: { ...merged.options, ...from.options } };
   }
   const opts = data.compilerOptions && typeof data.compilerOptions === "object" ? data.compilerOptions : {};
   if (typeof opts.baseUrl === "string") merged.baseUrl = path.resolve(dir, opts.baseUrl);
@@ -100,6 +108,7 @@ function readConfig(file, depth = 0, seen = new Set()) {
     merged.paths = opts.paths;
     merged.pathsDir = dir;
   }
+  merged.options = { ...merged.options, ...opts };
   return merged;
 }
 
@@ -179,7 +188,113 @@ function candidate(spec, parentURL) {
   return null;
 }
 
+// ---------- compiling with the repo's own typescript ----------
+
+const CJS = 1; // ts.ModuleKind.CommonJS
+const ESNEXT = 99; // ts.ModuleKind.ESNext and ts.ScriptTarget.ESNext
+const ES2022 = 9; // ts.ScriptTarget.ES2022: every Node line autosp runs has it
+
+// { major, transpile(text, options) }, or null when the repo has no typescript autosp can call.
+// Up to 6.x the package is the compiler; 7.1 and later serve the same call from typescript/sync,
+// and 7.0 has neither.
+let found;
+function compiler() {
+  if (found !== undefined) return found;
+  found = null;
+  const load = Module.createRequire(path.join(ROOT, "package.json"));
+  try {
+    const ts = load("typescript");
+    const major = Number.parseInt(ts.version, 10);
+    if (typeof ts.transpileModule === "function") {
+      found = { major, transpile: (text, options) => ts.transpileModule(text, options) };
+    } else if (major >= 7) {
+      const { API } = load("typescript/sync");
+      if ("transpileModule" in API.prototype) {  // a getter: reading it here would throw
+        const api = new API();
+        process.on("exit", () => api.close());
+        found = { major, transpile: (text, options) => api.transpileModule(text, options) };
+      }
+    }
+  } catch {
+    found = null; // not installed, or not usable: Node's own stripping, and its own errors
+  }
+  return found;
+}
+
+const packageTypes = new Map();
+function packageType(dir) {
+  if (packageTypes.has(dir)) return packageTypes.get(dir);
+  let type = null;
+  try {
+    type = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).type || "commonjs";
+  } catch {
+    type = dir === ROOT || !inside(path.dirname(dir)) ? "commonjs" : packageType(path.dirname(dir));
+  }
+  packageTypes.set(dir, type);
+  return type;
+}
+
+// What Node would run the built file as; import.meta exists only in an ES module.
+function isModule(file, text) {
+  if (file.endsWith(".mts")) return true;
+  if (file.endsWith(".cts")) return false;
+  return packageType(path.dirname(file)) === "module" || /\bimport\.meta\b/.test(text);
+}
+
+function transpileOptions(file, module, major) {
+  const own = configFor(path.dirname(file)).options || {};
+  const target = String(own.target || (major >= 6 ? "esnext" : "es5")).toLowerCase();
+  const year = Number(/^es(\d{4})$/.exec(target)?.[1] || 0);
+  const options = {
+    module: module ? ESNEXT : CJS,
+    target: ES2022,
+    inlineSourceMap: true,
+    // the repo's target decides this, not ES2022 above: it changes when a field is initialised
+    useDefineForClassFields: own.useDefineForClassFields ?? (target === "esnext" || year >= 2022),
+    esModuleInterop:
+      own.esModuleInterop ?? (major >= 6 || /^(node|preserve)/i.test(String(own.module || ""))),
+  };
+  for (const name of ["experimentalDecorators", "emitDecoratorMetadata"]) {
+    if (typeof own[name] === "boolean") options[name] = own[name];
+  }
+  if (module && own.verbatimModuleSyntax === true) options.verbatimModuleSyntax = true;
+  return options;
+}
+
+const MAP_COMMENT = /\n\/\/# sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([\w+/=]+)\s*$/i;
+
+// { format, source } of one repo file, or null to leave it to Node
+function compile(url) {
+  const file = fileURLToPath(url);
+  if (!TS_EXTS.includes(path.extname(file)) || !inside(file)) return null;
+  if (file.split(path.sep).includes("node_modules")) return null;
+  const ts = compiler();
+  if (!ts) return null;
+  const text = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+  const module = isModule(file, text);
+  const compilerOptions = transpileOptions(file, module, ts.major);
+  const made = ts.transpile(text, { fileName: file, compilerOptions, reportDiagnostics: true });
+  // The compiler repairs broken syntax and still writes a file; that file is not the repo's code.
+  // Only errors at a place in the text count: the others are about compiler options.
+  const bad = (made.diagnostics || []).find((d) => d.category === 1 && (d.start ?? d.pos) >= 0);
+  if (bad) {
+    const at = text.slice(0, bad.start ?? bad.pos).split("\n").length;
+    const err = new SyntaxError(`${file}:${at}: TypeScript syntax error TS${bad.code}`);
+    err.code = "ERR_AUTOSP_TYPESCRIPT_SYNTAX";
+    throw err;
+  }
+  const out = made.outputText;
+  const m = MAP_COMMENT.exec(out);
+  const map = m ? JSON.parse(Buffer.from(m[1], "base64").toString("utf8")) : null;
+  const code = m ? out.slice(0, m.index + 1) : out;
+  compiled.set(url.split(/[?#]/)[0], { code, map });
+  return { format: module ? "module" : "commonjs", source: code, shortCircuit: true };
+}
+
 Module.registerHooks({
+  load(url, context, nextLoad) {
+    return (url.startsWith("file:") && compile(url)) || nextLoad(url, context);
+  },
   resolve(specifier, context, nextResolve) {
     try {
       return nextResolve(specifier, context);

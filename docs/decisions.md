@@ -41,6 +41,8 @@ on the exact commit.
 D-200 (2026-12-26) the TypeScript pack: Node's own type stripping plus autosp's resolve hook,
 RED's test stays CommonJS, the repo's own compiler only for non-erasable syntax, type errors a
 fix adds fail it.
+D-201 (2026-12-28) every .ts file of a repo goes through its own compiler when it has one (amends
+D-200).
 
 ## OPEN
 - **D-114 Known dependency advisories with no safe fix (recommendations 2026-12-27, for the founder
@@ -127,6 +129,23 @@ fix adds fail it.
   - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
     never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
   - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
+- **D-201 All of a repo's TypeScript goes through its own compiler (2026-12-28, amends D-200's
+  "Loading" and "Non-erasable syntax"; Rudra left the choice to "what fits best" on 2026-12-26 and
+  is to confirm it in the Task 201 pull request).**
+  - *Why:* D-200 compiled only files with enums, decorators and the like, and left the rest to
+    Node's stripping. Tested on Node 24: stripping also breaks a type imported without `type` ("does
+    not provide an export named"), `__dirname` and `require` in a file that uses `import`, and
+    `import x = require()`. Those are ordinary in backends. Mixing compiled CommonJS files with
+    stripped ES modules in one repo also changes what a default import returns.
+  - *Rule:* when autosp can call the repo's `typescript`, ts-hooks.cjs compiles every `.ts`, `.mts`
+    and `.cts` file of the repo (never node_modules), one at a time, under the repo's tsconfig, as
+    ts-node does. Without one, Node's stripping, and a failure names the missing compiler.
+  - *Versions:* up to 6.x through `transpileModule`; 7.1 and later through `typescript/sync`. 7.0 has
+    neither, so it counts as no compiler. 7.x runs the package's own native program in the sandbox.
+  - *Syntax errors:* the compiler repairs broken syntax and still writes a file. autosp refuses that
+    file, so a patch that doesn't parse never runs as something else.
+  - *E2:* the tracer reads the finding's lines through the file's source map, only at the points the
+    map names. No map is "unknown", never "yes".
 - **D-200 The TypeScript pack: how TypeScript code runs on the Node base (DECIDED 2026-12-26,
   Rudra, approving the Task 200 brief; builds on D-100 and D-101 to D-110).**
   - *Loading:* Node strips the types itself (on by default on 22.24, 24.24 and 26.15; offsets kept,

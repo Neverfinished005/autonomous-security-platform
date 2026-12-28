@@ -3,6 +3,14 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-28, Task 201 (D-201, amends D-200), one push: RED and E2 for real TypeScript code. With a
+  `typescript` in the lock (up to 6.x, or 7.1 and later), ts-hooks.cjs compiles all of the repo's
+  own .ts files under its tsconfig, and trace.cjs reads the finding's lines through the source map.
+  D-200's narrower plan failed on ordinary code (types imported without `type`, `__dirname`). A file
+  with a syntax error is refused, never run as the compiler repaired it. testapps/ts_sqli_app
+  (NestJS-style: decorator, parameter properties, enum, namespace) reaches E2 with typescript 5.9.3,
+  6.0.3 and 7.1.2, and on Node 22, 24 and 26; typescript 7.0 and no typescript close with the reason.
+  tasks/200 "Task 201". Next: Task 202, the verifier checks and Gate 2 for TypeScript.
 - 2026-12-27, Task 109 (D-116, amends D-051 and D-105), one push: suites that expect their own
   database. New operator settings: `service_address = "localhost"` with port, user, password and
   database (Postgres or MySQL, no network at all), `test_setup` commands before every test run, and

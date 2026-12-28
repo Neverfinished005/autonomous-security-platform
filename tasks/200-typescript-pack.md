@@ -49,6 +49,23 @@ Tested in tests/test_typescript_pack.py (Docker: the three Node images).
   TypeScript before any model call, because `checks_for("typescript")` has no verifier checks
   until Task 202; npm findings of a TypeScript repo (`pipeline.py:697`) and retention (Task 204).
 
+### Task 201 (2026-12-28): the repo's own compiler, source-mapped E2, RED
+Tested in tests/test_typescript_red.py (Docker: compilers installed from their locks).
+- **Changed from the plan (D-201):** every `.ts` file is compiled when the repo has a usable
+  `typescript`, not only files with non-erasable syntax.
+- **`ts-hooks.cjs`:** a load hook. A file in a `"type": "module"` package, an `.mts` file, or one
+  that uses `import.meta` becomes an ES module; everything else CommonJS. From the tsconfig:
+  `target` (only to decide `useDefineForClassFields`), `experimentalDecorators`,
+  `emitDecoratorMetadata`, `esModuleInterop`, and `verbatimModuleSyntax` for ES modules.
+- **`trace.cjs` (founder's, D-100):** a compiled file is read through its source map; every other file
+  exactly as before.
+- **check-repo:** no warning about enums, decorators and the like when package.json has typescript.
+- **Not covered:** top-level `await` in a package without `"type": "module"` (compiled as CommonJS,
+  so it fails to load); `const enum` values imported from a package's `.d.ts`; type errors, which
+  this never reports (the type check is Task 203).
+- **For Task 202:** TypeScript 7 starts its native compiler as a child process. The command-injection
+  rule records every process start, so it must not count that one.
+
 ## 1. Goal
 A TypeScript repo gets what a JavaScript repo gets today: its tests run, RED reproduces a finding
 in `.ts` code with E2 evidence, BLUE's fix goes through all three gates (SQL injection, XSS and

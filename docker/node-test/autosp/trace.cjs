@@ -28,11 +28,14 @@ if (FILE && MARKER && LINES && LINES.size) {
     session = null; // no line printed: "unknown", never "no"
   }
 
-  const ran = (script, source) => {
+  const lineStarts = (source) => {
     const starts = [0];
     for (let i = 0; i < source.length; i += 1) if (source[i] === "\n") starts.push(i + 1);
+    return starts;
+  };
+  const counter = (script) => {
     const ranges = script.functions.flatMap((f) => f.ranges);
-    const count = (offset) => {
+    return (offset) => {
       let best = null;
       for (const r of ranges) {
         if (r.startOffset <= offset && offset < r.endOffset) {
@@ -41,6 +44,11 @@ if (FILE && MARKER && LINES && LINES.size) {
       }
       return best ? best.count : 0;
     };
+  };
+
+  const ran = (script, source) => {
+    const starts = lineStarts(source);
+    const count = counter(script);
     for (const line of LINES) {
       const start = starts[line - 1];
       if (start === undefined) continue;
@@ -48,6 +56,23 @@ if (FILE && MARKER && LINES && LINES.size) {
       for (let o = start; o < end; o += 1) if (!/\s/.test(source[o]) && count(o) > 0) return true;
     }
     return false;
+  };
+
+  // Task 201 (D-200): a file ts-hooks.cjs compiled. V8 counts the compiled text, so the finding's
+  // lines are read through its source map, only at the points the map itself names: text the
+  // compiler added (helpers, export lines) belongs to no line of the repo's.
+  const ranCompiled = (script, { code, map }) => {
+    const sourceMap = new (require("node:module").SourceMap)(map);
+    const count = counter(script);
+    return lineStarts(code).some((start, row, starts) => {
+      const end = starts[row + 1] ?? code.length;
+      for (let o = start; o < end; o += 1) {
+        const at = sourceMap.findEntry(row, o - start);
+        if (at.generatedLine !== row || at.generatedColumn !== o - start) continue;
+        if (LINES.has(at.originalLine + 1) && count(o) > 0) return true;
+      }
+      return false;
+    });
   };
 
   process.on("exit", () => {
@@ -67,8 +92,12 @@ if (FILE && MARKER && LINES && LINES.size) {
     const script = result.result.find((s) => s.url === url);
     let hit = false;
     if (script) {
+      const made = globalThis[Symbol.for("autosp.ts.compiled")]?.get(url);
+      if (made && !made.map) return; // compiled, but its lines can't be named: unknown
       try {
-        hit = ran(script, fs.readFileSync(real, "utf8").replace(/^\uFEFF/, ""));
+        hit = made
+          ? ranCompiled(script, made)
+          : ran(script, fs.readFileSync(real, "utf8").replace(/^\uFEFF/, ""));
       } catch {
         return; // unreadable now: unknown
       }

@@ -1,15 +1,17 @@
 """The TypeScript pack (Task 200, D-200; Rudra's, on the founder's Node base, D-100).
 
-TypeScript code runs as JavaScript on the Node images: Node strips the types itself, keeping every
-offset, and docker/node-test/autosp/ts-hooks.cjs (preloaded in every Node process through
-NODE_OPTIONS) resolves the imports TypeScript writes that Node can't ("./util" or "./util.js" for
-util.ts, a folder's index.ts, tsconfig paths and baseUrl). RED still writes one CommonJS
-node:test file that require()s the .ts code (D-200), so everything downstream of RED's test is
+docker/node-test/autosp/ts-hooks.cjs is preloaded in every Node process of a TypeScript run
+(NODE_OPTIONS). It resolves the imports TypeScript writes that Node can't ("./util" or "./util.js"
+for util.ts, a folder's index.ts, tsconfig paths and baseUrl) and compiles the repo's own .ts files
+with the repo's own `typescript` from its lock (Task 201), keeping their source maps for the
+tracer. Without a compiler it can call, Node strips the types itself. RED still writes one CommonJS
+node:test file that require()s the .ts code, so everything downstream of RED's test is
 JavaScript's.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -19,18 +21,26 @@ from autosp.node.images import AUTOSP_DIR
 
 HOOKS = f"{AUTOSP_DIR}/ts-hooks.cjs"
 NODE_OPTIONS = f"--require {HOOKS}"
+NO_COMPILER = (
+    "the repo's lock has no `typescript` autosp can compile with (any version up to 6, or 7.1 and "
+    "later)"
+)
 # Why node --test could not load TypeScript code (read before JavaScript's own reasons).
 _LOAD_PROBLEMS = (
     (
         re.compile(
             r"ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX[^\n]*?TypeScript ([a-z ]+?) (?:is|are) not "
         ),
-        "TypeScript {0} syntax, which Node can't strip: it needs compiling, and autosp doesn't "
-        "compile TypeScript yet",
+        "TypeScript {0} syntax, which Node can't strip, and " + NO_COMPILER,
     ),
     (
         re.compile(r"ERR_UNKNOWN_FILE_EXTENSION[^\n]*?\.tsx\b"),
         ".tsx files (TypeScript with JSX): autosp doesn't load them",
+    ),
+    (
+        re.compile(r"requested module '([^']+\.[mc]?ts)' does not provide an export named"),
+        "an import of a type from {0} without the word `type`, which only a compiler removes, and "
+        + NO_COMPILER,
     ),
     (
         re.compile(r"ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING[^\n]*?node_modules/([^\s'\"]+)"),
@@ -89,6 +99,17 @@ _TS_ALIAS_CONFIGS = ("jest.config.ts", "jest.config.mts", "vite.config.ts", "vit
 MAX_READ = 2 * 2**20  # bytes read per file for the syntax check
 
 
+def _declares_typescript(repo: Path) -> bool:
+    try:
+        pkg = json.loads((repo / "package.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+    fields = ("dependencies", "devDependencies")
+    return isinstance(pkg, dict) and any(
+        isinstance(pkg.get(f), dict) and "typescript" in pkg[f] for f in fields
+    )
+
+
 def repo_warnings(repo: Path) -> list[str]:
     """TypeScript's part of check-repo's `red loading` step: one line per problem, [] if none.
     Static reads of file names and text only; nothing from the repo runs."""
@@ -111,11 +132,12 @@ def repo_warnings(repo: Path) -> list[str]:
         for kind, pattern in _NOT_ERASABLE:
             if pattern.search(text):
                 kinds[kind] = kinds.get(kind, 0) + 1
-    for kind, n in kinds.items():
-        warnings.append(
-            f"{n} .ts file(s) use {kind}: Node can't strip that syntax, so node --test can't "
-            "load those files yet"
-        )
+    if not _declares_typescript(repo):  # with it, ts-hooks.cjs compiles every .ts file
+        for kind, n in kinds.items():
+            warnings.append(
+                f"{n} .ts file(s) use {kind} and package.json has no typescript dependency: "
+                "node --test can't load those files"
+            )
     aliases = ("moduleNameMapper", "alias")
     configs = [repo / name for name in _TS_ALIAS_CONFIGS if (repo / name).is_file()]
     if any(k in c.read_text("utf-8", "replace") for c in configs for k in aliases):
