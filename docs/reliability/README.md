@@ -16,3 +16,4 @@ local under artifacts/evidence/ (not committed).
 | 2026-10-23 | (same file, Task 041 section) | Re-run of #6 and #7 after Task 041: both pass |
 | 2026-10-31 | [2026-10-31-grouping.md](2026-10-31-grouping.md) | Task 046: 13/15 findings verified across 5 groups (one PR each); split path did not fire live; 6 of 11 attempts interrupted by provider failures, not counted |
 | 2026-11-02 | [2026-11-02-provider-resilience.md](2026-11-02-provider-resilience.md) | Task 048: 5/5 unpaced runs finished, 15/15 verified; 5 retries, all HTTP 429; the interruption path did not fire live |
+| 2026-12-28 | [2026-12-28-task-110-free-preparation.md](2026-12-28-task-110-free-preparation.md) | Task 110, no model: 6 planted JavaScript bugs with scripted answers. Correct fixes 3/6 verified (3 wrongly rejected); 0 real findings confirmed |
