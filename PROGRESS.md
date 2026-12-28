@@ -3,10 +3,15 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-28, Task 110 free preparation (section 9 step 3), docs only, no model called: 6 planted
+  JavaScript bugs, scripted answers. Known-bad fixes: 6 of 6 rejected. Correct fixes: 3 of 6 verified;
+  A2, B2 and C1 were wrongly rejected (an allowlisted sort column; escaping inside `list.map()`;
+  another hit from the same rule in the same file). 0 real findings confirmed in A, B and C. Follow-up
+  for the founder to decide: fix the re-scan for B2 and C1 before any paid run. Results:
+  docs/reliability/2026-12-28-task-110-free-preparation.md. Steps 4 to 6 stay ON HOLD: no budget.
 - 2026-12-28, Task 110 section 7 (D-117), shared code: a model answer with no tool call, a cut-off
   answer or a refusal is recorded as itself, never as finished and never as a pass. Claude is asked
-  for a tool call, not forced. Fake responses only; no model was called. Task 110's free preparation
-  (section 9 step 3) comes next, once this is merged. Its paid steps 4 to 6 are ON HOLD: no budget.
+  for a tool call, not forced. Fake responses only; no model was called.
 - 2026-12-27, Task 109 (D-116, amends D-051 and D-105), one push: suites that expect their own
   database. New operator settings: `service_address = "localhost"` with port, user, password and
   database (Postgres or MySQL, no network at all), `test_setup` commands before every test run, and
