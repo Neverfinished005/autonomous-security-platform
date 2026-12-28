@@ -293,6 +293,9 @@ function compile(url) {
 
 Module.registerHooks({
   load(url, context, nextLoad) {
+    // Task 202: typescript 7 runs as a child process. Start it before the command-injection rule
+    // replaces child_process, which would record it as the repo's own and never let it run.
+    if (url.endsWith("/cmdi-oracle.cjs")) compiler()?.transpile("", { compilerOptions: {} });
     return (url.startsWith("file:") && compile(url)) || nextLoad(url, context);
   },
   resolve(specifier, context, nextResolve) {

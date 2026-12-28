@@ -86,20 +86,6 @@ def test_no_load_problem_in_a_plain_failure() -> None:
     assert get_pack(TS).load_problem("AssertionError: 1 !== 2") is None
 
 
-def test_run_refuses_typescript_before_any_model_call_until_it_has_gates() -> None:
-    from autosp.pipeline import _check_test_image
-
-    class Cfg:
-        repo = APP
-        tests = TestPlan("node", language=TS)
-
-    class Deps:
-        runner = staticmethod(lambda spec: None)
-
-    with pytest.raises(TestSetupError, match="can't verify fixes in this language yet"):
-        _check_test_image(Cfg, Deps)  # type: ignore[arg-type]  # Gate 2 and 3 land in 202, 203
-
-
 # ---------- check-repo ----------
 
 

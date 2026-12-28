@@ -66,6 +66,17 @@ Tested in tests/test_typescript_red.py (Docker: compilers installed from their l
 - **For Task 202:** TypeScript 7 starts its native compiler as a child process. The command-injection
   rule records every process start, so it must not count that one.
 
+### Task 202 (2026-12-28): Gate 2 for SQL injection, XSS and command injection
+Tested in tests/test_typescript_gate2.py (Docker, better-sqlite3, compilers from their locks).
+- `src/autosp/verifier/typescript_checks.py`: `TypeScriptChecks(JavaScriptChecks)`, registered in
+  `checks_for`. `run` now accepts TypeScript.
+- Gate 3's code audit answers "autosp doesn't read TypeScript patches yet", so no TypeScript fix is
+  VERIFIED_FIXED before Task 203. `rescan.rules_for("typescript")` still falls back to Python's
+  rules, so its clean result means nothing until then.
+- Samples: `testapps/ts_sqli_app/src/web/`.
+- **Not covered:** pg and mysql2 from TypeScript aren't tested separately (same drivers and rule as
+  Task 100); HTML returned by a class method (D-202, open for the founder).
+
 ## 1. Goal
 A TypeScript repo gets what a JavaScript repo gets today: its tests run, RED reproduces a finding
 in `.ts` code with E2 evidence, BLUE's fix goes through all three gates (SQL injection, XSS and

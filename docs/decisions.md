@@ -129,6 +129,15 @@ D-200).
   - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
     never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
   - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
+- **D-202 Gate 2 for TypeScript is JavaScript's (2026-12-28, Rudra's pack, planned in the Task 200
+  brief).** The rules `sqli-queryshape-node-v1`, `xss-structure-node-v1` and `cmdi-argv-node-v1`, with
+  the same ids and payloads, judge the compiled code: what they watch (driver calls, process starts,
+  HTML) is the same at run time. typescript 7's own process is started before the command rule
+  replaces child_process, so it is neither blocked nor counted. Every TypeScript fix goes to a human
+  until Gate 3 reads TypeScript (Task 203).
+  - *Open, for the founder (D-107's rule):* the XSS rule doesn't see HTML that a class method
+    returns, only what a required function returns or an HTTP response sends. NestJS code is mostly
+    classes. Such a fix goes to a human, never a pass; seeing it means changing the founder's rule.
 - **D-201 All of a repo's TypeScript goes through its own compiler (2026-12-28, amends D-200's
   "Loading" and "Non-erasable syntax"; Rudra left the choice to "what fits best" on 2026-12-26 and
   is to confirm it in the Task 201 pull request).**
