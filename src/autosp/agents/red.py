@@ -24,8 +24,9 @@ from pathlib import Path
 from typing import Any
 
 from autosp.agents import repo_tools
-from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
+from autosp.agents.model_client import Message, ModelClient, ModelRequest, NoCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
+from autosp.agents.providers import unusable_answer
 from autosp.lang import Env
 from autosp.models import Finding, FindingStatus
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
@@ -279,7 +280,11 @@ def reproduce(
                     response.cached_tokens,
                 )
             )
-            call: ToolCall = response.tool_call
+            call = response.tool_call
+            if isinstance(call, NoCall):  # D-117: costs a step; never a finish
+                run.tool_log.append(call.value)
+                messages.append(unusable_answer(STAGE, call))
+                continue
             if call.name not in RED_TOOLS:
                 run.tool_log.append(f"{_log_name(call.name)}: rejected (not in allowlist)")
                 run.rejected_tool_calls.append(f"{call.name}: not in allowlist")

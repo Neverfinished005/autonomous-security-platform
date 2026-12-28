@@ -123,7 +123,7 @@ Tested in tests/test_own_database.py, with testapps/node_localdb_app for the who
 | Repo | Before | After | What blocks it next |
 |---|---|---|---|
 | A | NOT READY, 0 tests ran | **READY**: 50 tests, 0 failures, 12 skipped by the repo, same twice | Nothing on the copy; its own lock still needs the refresh pull request |
-| D | NOT READY, 101 ran | NOT READY: 177 ran, 56 failures, 3 skipped | Its own failing tests, cause not known |
+| D | NOT READY, 101 ran | NOT READY: 177 ran, 56 failures, 3 skipped | 2 faults in its own tests; the same 56 fail without autosp (section 17) |
 | E | NOT READY | NOT READY, 0 ran | A Babel build step, then Redis |
 
 A needs 3072 MB: with 1536 and 2048 MB, Jest workers were lost. Settings for A and D are in the dev
@@ -134,3 +134,24 @@ tenant's entries of config/tenant_policies.toml.
 - Setup runs before every test run (RED, each gate, retention), so a slow one slows every run.
 - Python and Java suites can use the settings; only the sandbox tests cover Python, and nothing
   tests Java with them.
+
+## 17. Repo D's 56 failures are its own (checked 2026-12-27, after the build)
+D's own `npm test` was run without autosp: official Node images, plain Postgres 16.4 with the same
+login, `npm ci` from D's original lock at 2a33ed2.
+
+| Run | Passed | Failed | Skipped |
+|---|---|---|---|
+| autosp, Node 26 | 118 | 56 | 3 |
+| Plain Node 26 | 118 | 56 | 3 |
+| Plain Node 24 (D's release workflow) | 118 | 56 | 3 |
+| Plain Node 26, D's no-Postgres script | 91 | 29 | 3 |
+
+On Node 26 all 177 tests have the same status with and without autosp.
+- **54 (`test/unit/routes/context_spec.js`):** the test helper sends DELETE as JSON with an empty body.
+  Fastify 5.12.7 answers 400 (`FST_ERR_CTP_EMPTY_JSON_BODY`), so data is never cleared and later tests
+  go over the quota or read old data. With that header removed at run time (no file edited), all 54
+  pass: 172 passed, 2 failed, 3 skipped.
+- **2 (`file_spec.js`, "Should fail if quota is exceeded"):** they save 1,500 bytes and expect 200, but
+  the suite's own setup sets a limit of 1,000, so the app answers 413.
+
+autosp has nothing to fix here, and NOT READY is the right answer for D.

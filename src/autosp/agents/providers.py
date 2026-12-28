@@ -22,7 +22,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from autosp.agents.model_client import ModelClient, ModelRequest, ModelResponse, ToolCall
+from autosp.agents.model_client import (
+    Message,
+    ModelClient,
+    ModelRequest,
+    ModelResponse,
+    NoCall,
+    ToolCall,
+)
 
 log = logging.getLogger("autosp.agents.providers")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -72,6 +79,25 @@ class ProviderUnavailable(ProviderError):
         self.waited = waited
 
 
+class ModelRefused(ProviderUnavailable):
+    """D-117: the model declined. It stops this finding only, like an outage: it says nothing about
+    the code. Raised by the agent after the call's usage is recorded, so its cost still counts."""
+
+    def __init__(self, stage: str) -> None:
+        super().__init__(f"the model refused the {stage} request", NoCall.REFUSED.value, 1)
+
+
+def unusable_answer(stage: str, answer: NoCall) -> Message:
+    """What the agent tells the model after an answer without a usable tool call. A refusal is not
+    argued with: it raises ModelRefused."""
+    if answer is NoCall.REFUSED:
+        raise ModelRefused(stage)
+    if answer is NoCall.CUT_OFF:
+        text = "Your last answer was cut off at the output limit and nothing in it was run. "
+        return Message("user", text + "Send one shorter tool call.")
+    return Message("user", "Your last answer had no tool call, so nothing was run. Send one.")
+
+
 class ProviderConfigError(ValueError):
     """Missing or invalid provider configuration (names the variable, never its value)."""
 
@@ -104,7 +130,7 @@ def classify_http_status(
 
 @dataclass(frozen=True)
 class TransportResult:
-    tool_call: ToolCall
+    tool_call: ToolCall | NoCall
     model: str
     input_tokens: int
     output_tokens: int
@@ -115,7 +141,8 @@ class ProviderTransport(Protocol):
     """One instance per agent run. `send` makes one provider call for one ModelRequest.
 
     Contract (README "Model provider interface"):
-    - return exactly one ToolCall; `finish` with no args when the model gives none or declines;
+    - return exactly one ToolCall, and only from an answer the model completed; otherwise the NoCall
+      that says why (no tool call, cut off, refused), never a made-up `finish` (D-117);
     - report real token counts from the provider response;
     - raise RateLimited / TransientError / AuthError (use `classify_http_status`) and never put the
       key, prompt or response body in an exception message.

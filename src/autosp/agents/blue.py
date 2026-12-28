@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from autosp.agents import repo_tools
-from autosp.agents.model_client import Message, ModelClient, ModelRequest, ToolCall
+from autosp.agents.model_client import Message, ModelClient, ModelRequest, NoCall
 from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
+from autosp.agents.providers import unusable_answer
 from autosp.models import Finding, FindingStatus
 from autosp.policy import SUPPRESSION_MARKERS, is_dependency_file, is_protected
 from autosp.sandbox import SandboxResult, SandboxSpec
@@ -184,6 +185,7 @@ def remediate(
             )
         ]
         finish_args: dict[str, Any] = {}
+        unusable: NoCall | None = None  # D-117: set while the latest answer had no usable call
 
         for _ in range(max_steps):
             response = client.complete(
@@ -201,7 +203,13 @@ def remediate(
                     response.cached_tokens,
                 )
             )
-            call: ToolCall = response.tool_call
+            call = response.tool_call
+            if isinstance(call, NoCall):
+                unusable = call
+                run.tool_log.append(call.value)
+                messages.append(unusable_answer(STAGE, call))
+                continue
+            unusable = None
             run.tool_log.append(call.name)
             if call.name not in BLUE_TOOLS:
                 run.rejected_tool_calls.append(f"{call.name}: not in allowlist")
@@ -267,6 +275,9 @@ def remediate(
             run.needs_human_review = True
             run.escalation_reason = "; ".join(dict.fromkeys(escalate))
             transition(job, State.ESCALATED)
+            return run
+        if unusable is not None:  # the fix may be half written, so it is not offered to the gates
+            run.escalation_reason = f"BLUE ran out of steps on an unusable answer ({unusable})"
             return run
         if not files:
             run.escalation_reason = "no change produced"

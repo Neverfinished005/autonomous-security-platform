@@ -126,7 +126,8 @@ think it's worth doing. Section 3 ranks them.
   D is still NOT READY: the script setting, then its own Postgres settings and those failing tests.
 - **Update (Task 109, 2026-12-27, D-116):** a suite can have its database at a fixed localhost address
   and login, setup commands and up to 4 GB. A is READY on a copy with its lock refreshed: 3 of the 5
-  (B narrowed). D reaches its database, then 56 of its own tests fail; E needs a Babel build step.
+  (B narrowed). D reaches its database, then 56 of its own tests fail, the same 56 without
+  autosp (tasks/109 section 17); E needs a Babel build step.
 
 ### L5. Python only
 - **Where:** evidence_pack.py:29 (`LANGUAGE_NOTE`); docs/stack-estimate.md lists the 8
