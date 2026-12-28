@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import re
+import subprocess
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -20,7 +21,14 @@ import pytest
 from autosp.deps import prepared
 from autosp.java import images
 from autosp.models import VerificationOutcome
-from autosp.sandbox.docker_runner import SandboxPolicyError, job_workspace, service_url, validate
+from autosp.sandbox.docker_runner import (
+    SandboxPolicyError,
+    job_workspace,
+    readable_by_sandbox,
+    service_url,
+    validate,
+)
+from autosp.sandbox.docker_runner import run as sandbox_run
 from autosp.state_machine import Job, State
 from autosp.testplan import TestPlan
 from autosp.usage import UsageLog
@@ -158,6 +166,67 @@ def test_java_gets_jdbc_urls_and_python_and_node_keep_theirs() -> None:
         )
     with pytest.raises(SandboxPolicyError, match="URL form"):
         validate(replace(spec, service_url="odbc"))
+
+
+REACH = """\
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+
+class Reach {
+    static String tcp(String host, int port) {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(host, port), 3000);
+            return "open";
+        } catch (Exception e) {
+            return "closed";
+        }
+    }
+
+    public static void main(String[] args) {
+        String url = System.getenv(args[0]);
+        System.out.println("url " + url.substring(0, url.indexOf('?')));
+        System.out.println("db " + tcp("db", Integer.parseInt(args[1])));
+        System.out.println("internet " + tcp("1.1.1.1", 443));
+        System.out.println("metadata " + tcp("169.254.169.254", 80));
+        try {
+            InetAddress.getByName("example.com");
+            System.out.println("dns resolved");
+        } catch (Exception e) {
+            System.out.println("dns failed");
+        }
+    }
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("service", "env", "port", "url"),
+    [
+        ("postgres", "DATABASE_URL", 5432, "jdbc:postgresql://db:5432/postgres"),
+        ("mysql", "MYSQL_URL", 3306, "jdbc:mysql://db:3306/autosp"),
+    ],
+)
+def test_a_java_run_reaches_its_database_but_not_the_internet(
+    docker: None, service: str, env: str, port: int, url: str
+) -> None:
+    """D-051's isolation, with a Java test container (tasks/305 Services)."""
+    images.build_java_image("21")
+    plan = TestPlan("junit", language="java", java="21", services=(service,))
+    with job_workspace() as ws:
+        (ws / "Reach.java").write_text(REACH, encoding="utf-8")
+        readable_by_sandbox(ws)
+        r = sandbox_run(plan.sandbox_spec(ws, ("java", "Reach.java", env, str(port)), 120))
+    assert r.exit_code == 0, (r.stdout, r.stderr)
+    lines = set(r.stdout.split("\n"))
+    assert {f"url {url}", "db open"} <= lines, r.stdout
+    assert {"internet closed", "metadata closed", "dns failed"} <= lines, r.stdout
+    tag = r.container_name.removeprefix("autosp-job-")
+    for cmd in (
+        ["docker", "ps", "-a", "-q", "--filter", f"name=autosp-svc-{tag}"],
+        ["docker", "network", "ls", "-q", "--filter", f"name=svc-{tag}"],
+    ):
+        assert subprocess.run(cmd, capture_output=True, text=True).stdout.strip() == ""
 
 
 # ---------- Docker: the rule on H2, PostgreSQL and MySQL through JdbcTemplate ----------
