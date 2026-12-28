@@ -115,7 +115,7 @@ def outcome(
     if state == "INTERRUPTED":
         return out(
             "interrupted",
-            "Stopped by a provider failure",
+            "Stopped by the model provider",
             "idle",
             reason="says nothing about the code; resume to rerun",
         )

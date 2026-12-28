@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Protocol
 
 MAX_OUTPUT_TOKENS = 8192  # every transport asks for at most this many output tokens per call
@@ -17,6 +18,14 @@ MAX_OUTPUT_TOKENS = 8192  # every transport asks for at most this many output to
 class ToolCall:
     name: str
     args: dict[str, Any] = field(default_factory=dict)
+
+
+class NoCall(StrEnum):
+    """D-117: an answer autosp can't act on. Never a `finish`, never a result about the code."""
+
+    NO_TOOL_CALL = "no tool call"
+    CUT_OFF = "answer cut off at the output limit"
+    REFUSED = "model refused"
 
 
 @dataclass(frozen=True)
@@ -36,7 +45,7 @@ class ModelRequest:
 
 @dataclass(frozen=True)
 class ModelResponse:
-    tool_call: ToolCall
+    tool_call: ToolCall | NoCall
     provider: str
     model: str
     input_tokens: int
@@ -51,7 +60,9 @@ class ModelClient(Protocol):
 class FakeModelClient:
     """Replays scripted tool calls in order and records every request it received."""
 
-    def __init__(self, script: Sequence[ToolCall], tokens: tuple[int, int] = (1000, 200)) -> None:
+    def __init__(
+        self, script: Sequence[ToolCall | NoCall], tokens: tuple[int, int] = (1000, 200)
+    ) -> None:
         self._script = list(script)
         self._tokens = tokens
         self.requests: list[ModelRequest] = []

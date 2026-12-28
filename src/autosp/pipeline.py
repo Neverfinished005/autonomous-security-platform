@@ -28,8 +28,9 @@ from autosp.agents.model_client import (
     ModelClient,
     ModelRequest,
     ModelResponse,
+    NoCall,
 )
-from autosp.agents.providers import ProviderUnavailable
+from autosp.agents.providers import ModelRefused, ProviderUnavailable
 from autosp.agents.red import EvidenceTier, RedRun, reproduce
 from autosp.agents.tool_schemas import schema_for
 from autosp.cost import DEV_MODEL_LABEL, CostLedger, CostSummary, ModelPrice, PriceTable
@@ -183,6 +184,7 @@ class FindingRun:
     persisted_history: int = 0
     persisted_usage: int = 0
     shared: tuple[str, int, tuple[UsageEvent, ...]] | None = None  # Task 046: group, members, work
+    model_refused: bool = False  # D-117: interrupted by a refusal, not by a provider failure
     provider_retries: int = 0  # Task 048: model calls retried while working on this finding
 
 
@@ -329,7 +331,9 @@ def _close(cfg: PipelineConfig, deps: PipelineDeps, run: FindingRun) -> CostSumm
         try:
             _recommend_for_run(cfg, deps, run)  # before the ledger: advice is part of this cost
         except ProviderUnavailable as exc:  # the finding's outcome stands; only the advice is lost
-            run.notes.append(f"Recommendation not made: provider unavailable ({exc.last_error}).")
+            run.notes.append(
+                f"Recommendation not made: {_provider_reason(exc)} ({exc.last_error})."
+            )
         except BudgetStop as exc:
             run.notes.append(f"Recommendation not made: {exc}.")
     ledger = _ledger(cfg, run)
@@ -800,6 +804,10 @@ def _model(
     return _guard(client, cfg, deps, _spent(cfg, budget or run))
 
 
+def _provider_reason(exc: ProviderUnavailable) -> str:
+    return "the model refused" if isinstance(exc, ModelRefused) else "provider unavailable"
+
+
 def _interrupt(
     run: FindingRun, why: str, cfg: PipelineConfig, deps: PipelineDeps, exc: Exception | None = None
 ) -> None:
@@ -811,7 +819,9 @@ def _interrupt(
     detail: dict[str, Any] = {"reason": why}
     if isinstance(exc, ProviderUnavailable):
         detail |= {"last_error": exc.last_error, "attempts": exc.attempts, "waited_s": exc.waited}
-        _persist(cfg, deps, run, "provider.unavailable", detail)
+        run.model_refused = isinstance(exc, ModelRefused)
+        kind = "provider.refused" if run.model_refused else "provider.unavailable"
+        _persist(cfg, deps, run, kind, detail)
     _persist(cfg, deps, run, "job.interrupted", detail)
     run.report_paths = write_report(
         report_data(run, None, None, cfg.prices.dev_providers, cfg.discovery),
@@ -832,7 +842,7 @@ def _process(finding: Finding, cfg: PipelineConfig, deps: PipelineDeps) -> Findi
         red_test_ref = _investigate(run, cfg, deps)
         return run if red_test_ref is None else _fix(run, red_test_ref, started, cfg, deps)
     except ProviderUnavailable as exc:
-        _interrupt(run, "provider unavailable", cfg, deps, exc)
+        _interrupt(run, _provider_reason(exc), cfg, deps, exc)
         return run
 
 
@@ -840,7 +850,7 @@ def _fix_guarded(run: FindingRun, ref: str, cfg: PipelineConfig, deps: PipelineD
     try:
         _fix(run, ref, time.monotonic(), cfg, deps)
     except ProviderUnavailable as exc:
-        _interrupt(run, "provider unavailable", cfg, deps, exc)
+        _interrupt(run, _provider_reason(exc), cfg, deps, exc)
 
 
 @dataclass
@@ -854,7 +864,8 @@ class _Breaker:
         return self.failures >= BREAKER_LIMIT
 
     def note(self, run: FindingRun) -> None:
-        self.failures = self.failures + 1 if run.job.state is State.INTERRUPTED else 0
+        failed = run.job.state is State.INTERRUPTED and not run.model_refused  # it did answer
+        self.failures = self.failures + 1 if failed else 0
 
 
 def _process_all(
@@ -935,8 +946,8 @@ def _process_group(
         try:
             ref = _investigate(run, cfg, deps)
         except ProviderUnavailable as exc:
-            _interrupt(run, "provider unavailable", cfg, deps, exc)
-            _group_note(cfg, deps, group_id, run, "left", "provider unavailable during RED")
+            _interrupt(run, _provider_reason(exc), cfg, deps, exc)
+            _group_note(cfg, deps, group_id, run, "left", f"{_provider_reason(exc)} during RED")
             breaker.note(run)
             continue
         breaker.note(run)
@@ -957,15 +968,16 @@ def _process_group(
         attempt = _group_attempt(alive, group_id, shared, started, cfg, deps)
     except ProviderUnavailable as exc:  # no PR, and every member goes back on the unfinished list
         failure = exc
-        attempt = _GroupAttempt(reason="provider unavailable")
+        attempt = _GroupAttempt(reason=_provider_reason(exc))
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
         record_usage(conn, cfg.tenant_id, shared.events)
     for run in alive:
         run.shared = (group_id, len(alive), tuple(shared.events))
     if failure is not None:
         for run in alive:
-            _interrupt(run, "provider unavailable", cfg, deps, failure)
-            _group_note(cfg, deps, group_id, run, "split", "provider unavailable during BLUE")
+            why = _provider_reason(failure)
+            _interrupt(run, why, cfg, deps, failure)
+            _group_note(cfg, deps, group_id, run, "split", f"{why} during BLUE")
             breaker.note(run)
         with tenant_session(deps.dsn, cfg.tenant_id) as conn:
             entry = {"group_id": group_id, "outcome": "INTERRUPTED", "verified": [], "split": []}
@@ -1285,6 +1297,8 @@ def _fix(
         told = {"attempt": job.remediation_attempts, "with_feedback": bool(feedback)}
         detail = {"escalation": blue.escalation_reason, **told}
         _persist(cfg, deps, run, "blue.completed", detail)
+        if wasted := [c for c in blue.tool_log if c in set(NoCall)]:
+            run.notes.append("BLUE answers without a usable tool call: " + "; ".join(wasted))
         if feedback:
             run.notes.append(
                 f"BLUE attempt {job.remediation_attempts} was told why the last one failed"

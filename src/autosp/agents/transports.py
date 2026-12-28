@@ -32,12 +32,12 @@ from typing import Any, cast
 import anthropic
 import httpx
 import httpx2
-from anthropic.types import MessageParam, ToolChoiceAnyParam, ToolParam
+from anthropic.types import MessageParam, ToolChoiceAutoParam, ToolParam
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as gt
 
-from autosp.agents.model_client import MAX_OUTPUT_TOKENS, ModelRequest, ToolCall
+from autosp.agents.model_client import MAX_OUTPUT_TOKENS, ModelRequest, NoCall, ToolCall
 from autosp.agents.providers import (
     AuthError,
     ProviderError,
@@ -50,7 +50,21 @@ from autosp.agents.tool_schemas import schema_for
 
 HttpPost = Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, str], Any]]
 
-FINISH = ToolCall("finish", {})
+# D-117: current Claude models reject a forced tool choice, so the rule is stated instead.
+ONE_TOOL_RULE = (
+    "\n\nAnswer every turn with exactly one tool call. Text without a tool call is ignored; when "
+    "you are done, call finish."
+)
+CLAUDE_CUT_OFF = frozenset({"max_tokens", "model_context_window_exceeded"})
+GEMINI_REFUSED = frozenset(
+    {
+        gt.FinishReason.SAFETY,
+        gt.FinishReason.RECITATION,
+        gt.FinishReason.BLOCKLIST,
+        gt.FinishReason.PROHIBITED_CONTENT,
+        gt.FinishReason.SPII,
+    }
+)
 
 
 def _post_args(url: str, headers: Any, content: bytes) -> tuple[str, dict[str, str], Any]:
@@ -186,9 +200,16 @@ class GeminiTransport:
         except (httpx.TransportError, httpx2.TransportError):
             raise TransientError("connection error or timeout") from None
 
-        tool_call = FINISH
-        content = resp.candidates[0].content if resp.candidates else None
-        if content is not None and content.parts:
+        tool_call: ToolCall | NoCall = NoCall.NO_TOOL_CALL
+        candidate = resp.candidates[0] if resp.candidates else None
+        reason = candidate.finish_reason if candidate else None
+        content = candidate.content if candidate else None
+        blocked = resp.prompt_feedback is not None and resp.prompt_feedback.block_reason is not None
+        if blocked or reason in GEMINI_REFUSED:
+            tool_call = NoCall.REFUSED
+        elif reason is gt.FinishReason.MAX_TOKENS:
+            tool_call = NoCall.CUT_OFF
+        elif reason is gt.FinishReason.STOP and content is not None and content.parts:
             first = next((i for i, p in enumerate(content.parts) if p.function_call), None)
             if first is not None:
                 fc = content.parts[first].function_call
@@ -262,12 +283,12 @@ class AnthropicTransport:
             }
             for n in request.tools
         ]
-        choice: ToolChoiceAnyParam = {"type": "any", "disable_parallel_tool_use": True}
+        choice: ToolChoiceAutoParam = {"type": "auto", "disable_parallel_tool_use": True}
         try:
             resp = self._client.messages.create(
                 model=self.model,
                 max_tokens=MAX_OUTPUT_TOKENS,
-                system=request.system,
+                system=request.system + ONE_TOOL_RULE,
                 messages=cast(list[MessageParam], self._messages(request)),
                 tools=tools,
                 tool_choice=choice,
@@ -277,9 +298,14 @@ class AnthropicTransport:
         except anthropic.APIConnectionError:  # includes APITimeoutError
             raise TransientError("connection error or timeout") from None
 
-        tool_call = FINISH
+        tool_call: ToolCall | NoCall = NoCall.NO_TOOL_CALL
+        if resp.stop_reason == "refusal":
+            tool_call = NoCall.REFUSED
+        elif resp.stop_reason in CLAUDE_CUT_OFF:
+            tool_call = NoCall.CUT_OFF
         for block in resp.content:
-            if block.type == "tool_use":
+            # a call in an answer that stopped for any other reason may be incomplete: never run it
+            if block.type == "tool_use" and resp.stop_reason == "tool_use":
                 args = dict(block.input) if isinstance(block.input, dict) else {}
                 tool_call = ToolCall(block.name, args)
                 self._calls.append(
