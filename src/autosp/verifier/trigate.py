@@ -405,7 +405,7 @@ def verify(
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,
-        rules=rules, verify=verify,
+        rules=rules, verify=verify, exact=plan.language == "javascript",  # Task 111 (D-118)
     )  # fmt: skip
     g3_details = [
         f"regression={reg.value}",
