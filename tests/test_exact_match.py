@@ -10,10 +10,11 @@ import pytest
 
 from autosp.agents.blue import BluePatch
 from autosp.models import Finding, VerificationOutcome
+from autosp.node.images import build_node_image
 from autosp.report import rescan_lines
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.state_machine import Job, State
-from autosp.testplan import TestPlan
+from autosp.testplan import DEFAULT_NODE, TestPlan
 from autosp.usage import UsageLog
 from autosp.verifier import rescan, trigate, verify
 from autosp.verifier.exact_match import Match, _sets, match
@@ -263,6 +264,13 @@ def test_python_does_not_use_the_exact_comparison(
 
 # ---------- the whole verifier, real Node and Semgrep ----------
 
+
+@pytest.fixture(scope="module")
+def node_image(docker: None) -> None:
+    """Built here if missing: on a fresh machine this file runs before the other Node tests."""
+    build_node_image(DEFAULT_NODE)
+
+
 LIST = """\
 "use strict";
 
@@ -303,14 +311,14 @@ def check(tmp_path: Path, old: str, new: str, line: int, call: str) -> Verificat
     )  # fmt: skip
 
 
-@pytest.mark.usefixtures("docker")
+@pytest.mark.usefixtures("node_image")
 def test_a_correct_fix_beside_a_safe_line_is_verified(tmp_path: Path) -> None:
     result = check(tmp_path, PAGE, FIXED, 5, "card({ name: PAYLOAD })")
     assert result.outcome is VO.VERIFIED_FIXED, gates(result)
     assert result.rescan and result.rescan["other_findings_left"] == [f"{RULE} at {FILE}:13"]
 
 
-@pytest.mark.usefixtures("docker")
+@pytest.mark.usefixtures("node_image")
 @pytest.mark.parametrize(
     ("new", "outcome"),
     [
@@ -349,7 +357,7 @@ LIST_FIXES = {
 }  # fmt: skip
 
 
-@pytest.mark.usefixtures("docker")
+@pytest.mark.usefixtures("node_image")
 @pytest.mark.parametrize("name", sorted(LIST_FIXES))
 def test_escaped_lists(tmp_path: Path, name: str) -> None:
     helper, item, after = LIST_FIXES[name]
