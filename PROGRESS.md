@@ -3,11 +3,20 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-28, Task 111 (D-118, amends D-039 for JavaScript), one push, no model called: Gate 3's
+  re-scan no longer rejects two correct JavaScript fixes. It accepts `list.map(...).join("")` when
+  every item is escaped, and compares the exact finding by its line instead of its rule and file. A
+  doubtful match goes to a human; another reported line left in the file is named in the report and
+  the pull request as not checked. On Task 110's six bugs: B2 and C1's correct fixes are verified
+  (5 of 6 now; A2's sort column is still rejected), 6 of 6 known-bad fixes and 6 new ones are not.
+  Shared code: rescan.py, trigate.py, report.py; off for Python, TypeScript and Java. tasks/111.
+  Follow-ups, not started: A2 (send a recognised allowlist to a human) and JavaScript rules for
+  `--scan`.
 - 2026-12-28, Task 110 free preparation (section 9 step 3), docs only, no model called: 6 planted
   JavaScript bugs, scripted answers. Known-bad fixes: 6 of 6 rejected. Correct fixes: 3 of 6 verified;
   A2, B2 and C1 were wrongly rejected (an allowlisted sort column; escaping inside `list.map()`;
-  another hit from the same rule in the same file). 0 real findings confirmed in A, B and C. Follow-up
-  for the founder to decide: fix the re-scan for B2 and C1 before any paid run. Results:
+  another hit from the same rule in the same file). 0 real findings confirmed in A, B and C. B2 and C1
+  are fixed in Task 111. Results:
   docs/reliability/2026-12-28-task-110-free-preparation.md. Steps 4 to 6 stay ON HOLD: no budget.
 - 2026-12-28, Task 110 section 7 (D-117), shared code: a model answer with no tool call, a cut-off
   answer or a refusal is recorded as itself, never as finished and never as a pass. Claude is asked

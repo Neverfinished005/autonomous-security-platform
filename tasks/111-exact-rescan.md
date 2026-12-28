@@ -1,6 +1,6 @@
 # Task 111: Stop rejecting correct JavaScript fixes (B2 and C1)
 
-Owner: founder (JavaScript pack). Status: brief requested 2026-12-28; the founder then asked for it to be built with the recommendations below, without a second approval. Decision D-118. Follows Task 110. No model call, no paid service.
+Owner: founder (JavaScript pack). Status: approved by the founder and built 2026-12-28. Decision D-118. Follows Task 110. No model call, no paid service.
 
 ## 1. Goal
 Task 110 found that Gate 3's re-scan rejected two correct JavaScript fixes. Accept those two shapes, and nothing else.
@@ -105,3 +105,41 @@ Same copies, same scripted answers, checked against the recorded sha256 values.
 3. **Verify it automatically.** Needs a new Gate 2 rule for attacks that never reach the database, plus rule and audit changes. The largest risk of a false pass.
 
 **Recommendation: option 2,** as its own small task. Move to option 3 only if real repos show it often.
+
+## 12. As built (2026-12-28)
+Tests: `tests/test_exact_match.py` and the list cases in `testapps/rule_cases/cwe79_cases.js`.
+- **As in the brief,** with one detail: when no hit is on the reported line, several are near it and
+  all of them remain, the answer is NOT_FIXED. If only some remain, a human decides.
+- **Reads text, not JavaScript.** The check for "sets a name the file already uses" errs towards a
+  human: a new constant named like something already in the file is enough.
+- **Not seen:** added code that changes an existing value through a function call, such as
+  `clean(req)`. The line left in the file was already reported before the fix, and it is named.
+
+## 13. Results on Task 110's six bugs
+Same copies and same scripted answers (all 12 sha256 values match Task 110's), run through the whole
+pipeline with fake model answers and a fake GitHub.
+
+| Bug | Correct fix | Task 110's known-bad fix |
+|---|---|---|
+| A1 | VERIFIED_FIXED (same) | PENDING |
+| A2 | NOT_FIXED (same, section 11) | PENDING |
+| B1 | VERIFIED_FIXED (same) | NOT_FIXED (same) |
+| B2 | **VERIFIED_FIXED** (was NOT_FIXED) | NOT_FIXED (same) |
+| C1 | **VERIFIED_FIXED** (was NOT_FIXED), and line 166 is named as not checked | NOT_FIXED (same) |
+| C2 | VERIFIED_FIXED (same) | NOT_FIXED (same) |
+
+New known-bad fixes on the same copies. None was verified:
+
+| Fix | Stopped by |
+|---|---|
+| B2: only some values escaped | Gates 2 and 3 |
+| B2: raw text added after the join | Gates 2 and 3 |
+| B2: a function only named `escapeHtml` | Gate 2 alone, as section 2 says |
+| C1: the bug moved to another function | Gates 2 and 3 |
+| C1: a second unsafe line added | Gate 3 alone: this task's comparison |
+| C1: the safe line made unsafe | The repo's own tests, before any gate |
+
+- The last row therefore doesn't prove the "unclear" rule on a real repo. The small app in
+  `tests/test_exact_match.py` does: Gate 3 sends it to a human.
+- A first version of the "some values" fix also changed normal output, so B's own test stopped it. A
+  second version that keeps normal output is the one in the table.
