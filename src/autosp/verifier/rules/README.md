@@ -55,7 +55,9 @@ Python's rules hash is unchanged.
   template literal whose text has an HTML element tag, or a response sent by `res.send()`,
   `res.write()` or `res.end()`. An escaping or sanitizing call (`escape`, `escapeHtml`,
   `htmlEscape`, `encode`, `sanitize`, ...), number conversions and `encodeURIComponent()` clear it;
-  `replace()` and `String()` do not. Cases: `testapps/rule_cases/cwe79_cases.js`.
+  `replace()` and `String()` do not. Since Task 111 (D-118) a whole `list.map(...).join("text")` is
+  clean when the callback is one escaping call, or a template literal whose every `${...}` is one;
+  any other list shape is still reported. Cases: `testapps/rule_cases/cwe79_cases.js`.
 - `javascript/audit/inventory.yml` is not a re-scan rule: it is what Gate 3's code audit reads in
   the changed files (functions and their ranges, string-built SQL at query calls, shell text and
   HTML built from a parameter, stubbed bodies and every return, exports), because autosp adds no
