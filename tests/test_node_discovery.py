@@ -40,6 +40,7 @@ from tests.test_pipeline import config
 ROOT = Path(__file__).resolve().parents[1]
 RULE = "autosp.cwe89.js-sql-built-from-strings"
 SQLI = 'module.exports = (db, id) => db.query("SELECT * FROM t WHERE id = " + id);\n'
+PG = 'const { Pool } = require("pg");\n'
 SERVER = 'const express = require("express");\n'
 
 # ---------- which files are checked ----------
@@ -52,18 +53,49 @@ SERVER = 'const express = require("express");\n'
         ("src/db.mjs", "export const f = (x) => x;", None),
         ("src/latest.js", SQLI, None),  # "test" inside a word is not a test
         ("src/contest/run.js", SQLI, None),
-        ("test/db.js", SQLI, TEST),
+        ("test/db.test.js", SQLI, TEST),
         ("src/__tests__/db.js", SQLI, TEST),
         ("src/db.test.js", SQLI, TEST),
         ("src/db.spec.cjs", SQLI, TEST),
-        ("fixtures/page.js", SQLI, TEST),
         ("js/jquery.min.js", SQLI, BUNDLED),
-        ("dist/server.js", SQLI, BUNDLED),
         ("lib/out.js", "var m = __webpack_require__(3);", BUNDLED),
         ("lib/out.js", SQLI + "//# sourceMappingURL=out.js.map\n", BUNDLED),
         ("lib/out.js", "a=1;" * 600, BUNDLED),
         ("lib/out.js", "a = 1;\n" * 150_000, BUNDLED),  # over 1 MB
         ("lib/logo.js", 'const logo = "' + "A" * 5000 + '";\nexports.logo = logo;\n', None),
+        # Task 113: a folder's name is not enough; the text must show a test or a bundle
+        ("routes/vendor/orders.js", PG + SQLI, None),
+        ("routes/coverage/plans.js", PG + SQLI, None),
+        ("routes/spec/sheets.js", PG + SQLI, None),
+        ("routes/test/orders.js", PG + SQLI, None),
+        ("routes/ab-test.js", PG + SQLI, None),
+        ("routes/test.js", PG + SQLI, None),
+        ("dist/server.js", SQLI, None),
+        ("test/db.js", SQLI, None),
+        ("fixtures/page.js", SQLI, None),
+        ("vendor/orders.js", "/*! (c) Shop Ltd */\n" + PG + SQLI, None),
+        (
+            "vendor/orders.js",
+            '/** @license Shop Ltd */\nconst db = require("../db");\n' + SQLI,
+            None,
+        ),
+        ("routes/test/run.js", "const test = (a) => a;\n" + PG + SQLI, None),
+        ("routes/test/run.js", 'const s = "\\ndescribe(1, 2)";\n// it("x", f)\n' + SQLI, None),
+        ("test/db.js", 'const test = require("node:test");\n' + PG + SQLI, TEST),
+        ("test/db.js", "import { expect } from 'chai';\n" + SQLI, TEST),
+        ("spec/db.js", 'describe("orders", () => {\n  it("adds", async () => {});\n});', TEST),
+        ("e2e/setup.js", PG + "beforeEach(async () => reset());", TEST),
+        ("lib/db-test.js", 'test("adds", (t) => t.end());', TEST),
+        ("test.js", 'const assert = require("assert");\nit("adds", () => {});', TEST),
+        ("vendor/lib.js", "/*! lib v1 | MIT */\nmodule.exports = (a) => a;", BUNDLED),
+        (
+            "vendor/lib.js",
+            'if (typeof define === "function" && define.amd) define([], f);',
+            BUNDLED,
+        ),
+        ("dist/db.js", 'Object.defineProperty(exports, "__esModule", { value: true });', BUNDLED),
+        ("dist/server.js", "a=1;" * 600, BUNDLED),
+        ("coverage/lcov-report/sorter.js", "var a = 1;", BUNDLED),
         ("js/app.js", 'document.getElementById("x").innerHTML = name;', BROWSER),
         ("js/app.js", "$(document).ready(function () {});", BROWSER),
         ("js/app.js", "window.location = target;", BROWSER),
@@ -87,20 +119,39 @@ def test_which_files_are_checked(path: str, text: str, reason: str | None) -> No
 
 
 @pytest.mark.parametrize(
-    "piece", ["const ", "/* ", "`", '"\\', "\\`", "(document,", "const document, ", "(document "]
+    "piece",
+    [
+        "const ",
+        "/* ",
+        "`",
+        '"\\',
+        "\\`",
+        "(document,",
+        "const document, ",
+        "(document ",
+        "/*!",
+        "describe(",
+        'it("", ',
+        "typeof define ===",
+        "require('",
+        "from ",
+    ],
 )
 @pytest.mark.parametrize("newline", ["", "\n"])
 def test_a_hostile_file_cannot_hang_the_picker(piece: str, newline: str) -> None:
     start = time.monotonic()
-    reason_to_skip("a.js", (piece + newline) * (900_000 // len(piece + newline)) + "\nwindow.x")
+    reason_to_skip(
+        "vendor/test/a.js", (piece + newline) * (900_000 // len(piece + newline)) + "\nwindow.x"
+    )
     assert time.monotonic() - start < 20
 
 
 def test_every_left_out_file_is_counted(tmp_path: Path) -> None:
     (tmp_path / "outside.js").write_text(SQLI)
     repo = tmp_path / "repo"
-    files = {"src/a.js": SQLI, "src/b.ts": "", "views/c.ejs": "", "dist/d.js": "", "e.test.js": "",
-             "js/f.js": "window.x = 1;", "README.md": "", "node_modules/g/index.js": SQLI,
+    files = {"src/a.js": SQLI, "src/b.ts": "", "views/c.ejs": "", "dist/d.js": "/*! lib */",
+             "e.test.js": "", "js/f.js": "window.x = 1;", "README.md": "",
+             "node_modules/g/index.js": SQLI,
              "bin/run": "#!/usr/bin/env node\n", "bin/other": "#!/bin/sh\n"}  # fmt: skip
     for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
