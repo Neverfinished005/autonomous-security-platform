@@ -49,7 +49,7 @@ Every skipped file is still counted and named with its reason. The browser rule 
 `cwe78.yml` is run on the clean copies of A, B and C and every hit is judged by hand. `--scan` does not use it.
 
 ## 6. Shared code and other languages
-None planned. `cwe89.yml`, `scan_files.py`, the JavaScript rule cases and the JavaScript tests only. Python's rules, rules hash and results do not change. No migration, no new dependency, no change to what VERIFIED_FIXED means.
+No code another language uses. `cwe89.yml` (JavaScript's own rule, under `verifier/`), `rules/README.md`, `discover.py` (one sentence of JavaScript's coverage statement), `scan_files.py`, the JavaScript rule cases and the JavaScript tests only. Python's rules, rules hash and results do not change. No migration, no new dependency, no change to what VERIFIED_FIXED means.
 
 ## 7. Out of scope
 A2 (the sort column), one bug reported as two findings, command injection in `--scan`, the `<body>` false alarm in the XSS rule, TypeScript, Python's own silent gaps.
@@ -65,7 +65,37 @@ A2 (the sort column), one bug reported as two findings, command injection in `--
 8. Full checks pass; one push; one pull request; not merged by autosp's builder.
 
 ## 9. Results
-Filled in at the end of the build.
+Same local copies as Task 110, scripted answers, a fake GitHub. No model was called.
+
+**The clean copies, every hit judged by reading the code:**
+
+| Repo | Files checked, before and after | Before | After |
+|---|---|---|---|
+| A | 18, 20 | `order-service.js:68`, CWE-89, false alarm (`axios.get`) | None |
+| B | 11, 11 | `detect.js:34`, CWE-79, false alarm (a message containing `<body>`) | The same one |
+| C | 26, 26 | `addressController.js:148`, CWE-89, false alarm (`axios.get`) | None |
+
+The 2 new files in A are its test setup (`test/setup/global-setup.js`, `global-teardown.js`): they show no sign of a test. One file in B is now counted as browser code instead of a test.
+
+**The planted copies, `--scan`:** A1, A2, B2 (lines 9 and 10), C1 (plus the safe line 165) and C2 found; B1 is command injection and not covered. The same as in Task 112.
+
+**The planted bugs, every fix through the gates:** the same verdict and the same result at each gate as in Task 111.
+
+| Bug | Correct fix | Bad fix |
+|---|---|---|
+| A1, B1, B2, C1, C2 | VERIFIED_FIXED | NOT_FIXED |
+| A2 | NOT_FIXED (known, out of scope) | NOT_FIXED |
+
+**New bad fixes written against the narrower rule:** 3 of 3 NOT_FIXED, now permanent tests. Each blocks RED's own payload, so Gate 2 has to catch it: SQL sent to an object called `cache`; SQL rebuilt from a key inside a wrapper; SQL in a property called `uri`.
+
+**Old and new rule compared:** 344 generated SQL shapes, all reported by both. 53 required cases and 15 quiet ones are now in `testapps/rule_cases/`.
+
+**Command injection (`cwe78.yml`), measured only:** 0 hits on A, B and C, so 0 false alarms. This is weak evidence: the only shell use in the files checked is A's test setup, with fixed commands. More repos that use a shell are needed before deciding.
+
+**Known limits**
+- Still reported although harmless: a key in a `let`, a key starting with an SQL word (`set:`), `"/" + id`, a web address with a space, quote or bracket.
+- No longer reported: a key passed to the repo's own wrapper that builds SQL from it without `+` or a template literal. The old rule reported that call by accident. Gate 2 catches it in a fix; `--scan` misses it.
+- Test helpers with no sign of a test are checked, so SQL built in one can be a false alarm.
 
 ## 10. Rollback
 Revert the pull request. Nothing is stored in a new format.
