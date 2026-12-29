@@ -3,8 +3,9 @@
 `from_env()` selects the provider (MODEL_PROVIDER = gemini | openrouter | anthropic), the model name
 (GEMINI_MODEL / OPENROUTER_MODEL / ANTHROPIC_MODEL, falling back to MODEL_NAME) and the key
 (GEMINI_API_KEY / OPENROUTER_API_KEY / ANTHROPIC_API_KEY). OpenRouter runs free models only (D-205).
-Each agent run gets a fresh transport wrapped in `ResilientModelClient`, which adds backoff on rate limits / transient errors and never retries auth errors. Free-tier providers
-may only be pointed at `testapps/` or an explicit allowlist of our own test repos.
+Each agent run gets a fresh transport wrapped in `ResilientModelClient`, which adds backoff on rate
+limits / transient errors and never retries auth errors. Free-tier providers may only
+be pointed at `testapps/` or an explicit allowlist of our own test repos.
 
 Never logged: API keys, prompts, model output. Logged: provider, stage, attempt, wait, and the HTTP
 status or error type, so a 429 can be told from a 5xx (Task 048).
