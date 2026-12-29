@@ -165,6 +165,11 @@ think it's worth doing. Section 3 ranks them.
   Also not covered: HTML a function returns inside an object rather than as a string (no HTML
   output is seen, so it goes to a human), and taint from one function or module into another in
   Gate 3's re-scan (Semgrep CE follows a value within one function).
+- **Update 2026-12-28 (Task 111, D-118):** two correct-fix shapes the JavaScript re-scan rejected are
+  accepted: escaping inside `list.map(...).join("")`, and a fix beside another reported line in the
+  same file. Still rejected although correct: an allowlisted sort column, `join()` with no text,
+  `reduce`, and a list built on one line and joined on another. **`--scan` still has no JavaScript
+  rules**, so autosp can't find JavaScript bugs by itself: a separate follow-up.
 
 ### L6. Python version pinned to 3.11.9
 - **Where:** testing.py:27 and the same image elsewhere.
