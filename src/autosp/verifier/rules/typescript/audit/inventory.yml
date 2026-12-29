@@ -1,0 +1,299 @@
+# JavaScript's Gate 3 code audit inventory (Task 100 push 5): what the audit reads in the original
+# and the patched files, never a finding. Each rule's message is the name it found ($F).
+#   function: a named function, method, arrow or function expression, with its line range
+#   sql-built: a query call whose first argument is SQL built by `+` or a template literal
+#   stub: a function whose first statement returns a constant or nothing, or throws, or that is
+#   empty (Python's audit: a constant first statement)
+#   export: a name the module exports (CommonJS or ES module)
+#   return / return-none: every return statement and what it returns, for the stronger stub check
+#   (Task 101: every return a constant, as Python's audit; nested functions' returns included)
+#   shell-built: a parameter reaching shell text or the program run, unquoted (Python's audit
+#   _shell_from_input; the sinks are cwe78.yml's)
+#   html-built: a parameter or one field of it placed straight into a template literal or as an
+#   operand of `+` (Python's audit _unescaped_html, which reads bare names only)
+# Not part of the re-scan: copy_rules() never copies this folder with rules/javascript.
+rules:
+  - id: autosp.audit.return
+    message: $X
+    severity: INFO
+    languages: [typescript, javascript]
+    pattern: return $X;
+  - id: autosp.audit.return-none
+    message: none
+    severity: INFO
+    languages: [typescript, javascript]
+    pattern: return;
+  - id: autosp.audit.html-built
+    message: html
+    severity: INFO
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              function $FUNC(..., $P, ...) { ... }
+          - pattern-inside: |
+              async function $FUNC(..., $P, ...) { ... }
+          - pattern-inside: |
+              (..., $P, ...) => $BODY
+          - pattern-inside: |
+              (..., $P, ...) => { ... }
+          - pattern-inside: |
+              async (..., $P, ...) => $BODY
+          - pattern-inside: |
+              async (..., $P, ...) => { ... }
+          # a parameter taken apart where it is declared, ({ a, b: c }) and the like: each name (D-208)
+          - pattern-inside: '(..., {..., $P, ...}, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $P, ...}, ...) { ... }'
+          - pattern-inside: '(..., {..., $P, ...}: $T, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $P, ...}: $T, ...) { ... }'
+          - pattern-inside: '(..., {..., $P, ...} = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $P, ...} = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., $P, ...}: $T = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $P, ...}: $T = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., $K: $P, ...}, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $K: $P, ...}, ...) { ... }'
+          - pattern-inside: '(..., {..., $K: $P, ...}: $T, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $K: $P, ...}: $T, ...) { ... }'
+          - pattern-inside: '(..., {..., $K: $P, ...} = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $K: $P, ...} = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., $K: $P, ...}: $T = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $K: $P, ...}: $T = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., $P = $D, ...}, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $P = $D, ...}, ...) { ... }'
+          - pattern-inside: '(..., {..., $P = $D, ...}: $T, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $P = $D, ...}: $T, ...) { ... }'
+          - pattern-inside: '(..., {..., $P = $D, ...} = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $P = $D, ...} = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., $P = $D, ...}: $T = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $P = $D, ...}: $T = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., $K: {..., $P, ...}, ...}, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $K: {..., $P, ...}, ...}, ...) { ... }'
+          - pattern-inside: '(..., {..., $K: {..., $P, ...}, ...}: $T, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $K: {..., $P, ...}, ...}: $T, ...) { ... }'
+          - pattern-inside: '(..., {..., $K: {..., $P, ...}, ...} = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $K: {..., $P, ...}, ...} = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., $K: {..., $P, ...}, ...}: $T = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., $K: {..., $P, ...}, ...}: $T = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., ...$P}, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., ...$P}, ...) { ... }'
+          - pattern-inside: '(..., {..., ...$P}: $T, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., ...$P}: $T, ...) { ... }'
+          - pattern-inside: '(..., {..., ...$P} = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., ...$P} = $E, ...) { ... }'
+          - pattern-inside: '(..., {..., ...$P}: $T = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., {..., ...$P}: $T = $E, ...) { ... }'
+          - pattern-inside: '(..., [..., $P, ...], ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., [..., $P, ...], ...) { ... }'
+          - pattern-inside: '(..., [..., $P, ...]: $T, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., [..., $P, ...]: $T, ...) { ... }'
+          - pattern-inside: '(..., [..., $P, ...] = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., [..., $P, ...] = $E, ...) { ... }'
+          - pattern-inside: '(..., [..., $P, ...]: $T = $E, ...) => { ... }'
+          - pattern-inside: 'function $FUNC(..., [..., $P, ...]: $T = $E, ...) { ... }'
+          - pattern-inside: '(..., ...$P) => { ... }'
+          - pattern-inside: 'function $FUNC(..., ...$P) { ... }'
+          - pattern-inside: '(..., ...$P: $T) => { ... }'
+          - pattern-inside: 'function $FUNC(..., ...$P: $T) { ... }'
+      - pattern-either:  # the parameter, or one field of it (JavaScript passes objects)
+          - pattern: '`...${$P}...`'
+          - pattern: $X + $P
+          - pattern: $P + $X
+          - pattern: '`...${$P.$K}...`'
+          - pattern: $X + $P.$K
+          - pattern: $P.$K + $X
+  - id: autosp.audit.shell-built
+    message: shell
+    severity: INFO
+    languages: [typescript, javascript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  async function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  (..., $ARG, ...) => { ... }
+              - pattern-inside: |
+                  async (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  async (..., $ARG, ...) => { ... }
+          - focus-metavariable: $ARG
+      # a parameter taken apart where it is declared, ({ a, b: c }) and the like: each name (D-208)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: '(..., {..., $ARG, ...}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG, ...}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG, ...} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG, ...} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG, ...}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: $ARG, ...}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: $ARG, ...}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: $ARG, ...} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: $ARG, ...}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG = $D, ...}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG = $D, ...}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG = $D, ...} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG = $D, ...}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., ...$ARG}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., ...$ARG}, ...) { ... }'
+              - pattern-inside: '(..., {..., ...$ARG}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., ...$ARG}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., ...$ARG} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., ...$ARG} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., ...$ARG}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., ...$ARG}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., [..., $ARG, ...], ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., [..., $ARG, ...], ...) { ... }'
+              - pattern-inside: '(..., [..., $ARG, ...]: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., [..., $ARG, ...]: $T, ...) { ... }'
+              - pattern-inside: '(..., [..., $ARG, ...] = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., [..., $ARG, ...] = $E, ...) { ... }'
+              - pattern-inside: '(..., [..., $ARG, ...]: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., [..., $ARG, ...]: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., ...$ARG) => { ... }'
+              - pattern-inside: 'function $FUNC(..., ...$ARG) { ... }'
+              - pattern-inside: '(..., ...$ARG: $T) => { ... }'
+              - pattern-inside: 'function $FUNC(..., ...$ARG: $T) { ... }'
+          - pattern: $ARG
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $Q(...)
+                  - pattern: $O.$Q(...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^(quote|quoteArg|shQuote|shellQuote|shellEscape|escapeArg|escapeShell|escapeShellArg|safeInt|safeInteger)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+              - pattern: $CP.execSync($CMD, ...)
+              - patterns:
+                  - pattern: $CP.exec($CMD, ...)
+                  - metavariable-regex:
+                      metavariable: $CP
+                      regex: (?i)(child_?process|^cp$|^proc$|shell|(^|[._])sh$|ssh)
+              - pattern: '$F($P, $CMD, {..., shell: true, ...})'
+              - pattern: '$CP.$F($P, $CMD, {..., shell: true, ...})'
+              - patterns:
+                  - pattern-either:
+                      - pattern: $F($SH, ["-c", $CMD, ...], ...)
+                      - pattern: $CP.$F($SH, ["-c", $CMD, ...], ...)
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: ^(execFile|execFileSync|spawn|spawnSync)$
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern-either:
+              - pattern: $F($CMD, ...)
+              - pattern: $CP.$F($CMD, ...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(execFile|execFileSync|spawn|spawnSync|fork)$
+          - focus-metavariable: $CMD
+  - id: autosp.audit.function
+    message: $F
+    severity: INFO
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: function $F(...) { ... }
+      - pattern: $F = function (...) { ... }
+      - pattern: $F = (...) => $BODY
+  - id: autosp.audit.sql-built
+    message: sql
+    severity: INFO
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$M(`...${$X}...`, ...)
+          - pattern: $DB.$M("..." + $X, ...)
+          - pattern: $DB.$M($X + "...", ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $V = `...${$X}...`;
+                      ...
+                  - pattern-inside: |
+                      $V = "..." + $X;
+                      ...
+                  - pattern-inside: |
+                      $V = $X + "...";
+                      ...
+              - pattern: $DB.$M($V, ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(query|execute|run|get|all|each|exec|prepare|raw)$
+  - id: autosp.audit.stub
+    message: $F
+    severity: INFO
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: function $F(...) { return; ... }
+      - pattern: function $F(...) { throw $E; ... }
+      - pattern: function $F(...) { }
+      - pattern: $F = function (...) { return; ... }
+      - pattern: $F = function (...) { throw $E; ... }
+      - pattern: $F = function (...) { }
+      - pattern: $F = (...) => { return; ... }
+      - pattern: $F = (...) => { throw $E; ... }
+      - pattern: $F = (...) => { }
+      - patterns:
+          - pattern-either:
+              - pattern: function $F(...) { return $C; ... }
+              - pattern: $F = function (...) { return $C; ... }
+              - pattern: $F = (...) => { return $C; ... }
+              - pattern: $F = (...) => $C
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(null|undefined|true|false|-?[0-9][0-9.]*|"[^"]*"|'[^']*'|`[^`$]*`|\[\s*\]|\{\s*\})$
+  - id: autosp.audit.export
+    message: $F
+    severity: INFO
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: exports.$F = $X
+      - pattern: module.exports.$F = $X
+      - pattern: export function $F(...) { ... }
+      - pattern: export const $F = $X
+      - pattern: |
+          module.exports = {..., $F, ...}
+      - pattern: |
+          module.exports = {..., $K: $F, ...}
+      - pattern: module.exports = $F
+  # TypeScript only (Task 203): every method of a class, so that a removed one is noticed
+  - id: autosp.audit.method
+    message: $F
+    severity: INFO
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-inside: |
+          class $C { ... }
+      - pattern: function $F(...) { ... }

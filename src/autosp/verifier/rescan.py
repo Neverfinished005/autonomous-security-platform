@@ -54,6 +54,8 @@ SEMGREP = (
     "--metrics=off",
     "--disable-version-check",
     "--no-git-ignore",
+    "--timeout",
+    "30",  # seconds per rule and file; the default 5 is short for a file of 5,000 lines (D-209)
     "--quiet",
     "/workspace/src",
 )

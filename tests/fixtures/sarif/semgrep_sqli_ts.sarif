@@ -1,0 +1,125 @@
+{
+ "version": "2.1.0",
+ "runs": [
+  {
+   "invocations": [
+    {
+     "executionSuccessful": true,
+     "toolExecutionNotifications": []
+    }
+   ],
+   "results": [
+    {
+     "fingerprints": {
+      "matchBasedId/v1": "requires login"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/web/accounts.ts",
+         "uriBaseId": "%SRCROOT%"
+        },
+        "region": {
+         "endColumn": 81,
+         "endLine": 18,
+         "snippet": {
+          "text": "    return this.db.prepare(`SELECT id, name FROM accounts WHERE name = '${name}'`).all() as Account[]; // FINDING"
+         },
+         "startColumn": 28,
+         "startLine": 18
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "SQL text built from a caller- or request-controlled value reaches a database query call (CWE-89)"
+     },
+     "properties": {},
+     "ruleId": "workspace.rules.autosp.cwe89.js-sql-built-from-strings"
+    }
+   ],
+   "tool": {
+    "driver": {
+     "name": "Semgrep OSS",
+     "rules": [
+      {
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "fullDescription": {
+        "text": "A caller- or request-controlled value reaches a shell command or chooses the program run (CWE-78)"
+       },
+       "help": {
+        "markdown": "A caller- or request-controlled value reaches a shell command or chooses the program run (CWE-78)",
+        "text": "A caller- or request-controlled value reaches a shell command or chooses the program run (CWE-78)"
+       },
+       "id": "workspace.rules.autosp.cwe78.js-command-built-from-input",
+       "name": "workspace.rules.autosp.cwe78.js-command-built-from-input",
+       "properties": {
+        "precision": "very-high",
+        "tags": [
+         "CWE-78",
+         "security"
+        ]
+       },
+       "shortDescription": {
+        "text": "Semgrep Finding: workspace.rules.autosp.cwe78.js-command-built-from-input"
+       }
+      },
+      {
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "fullDescription": {
+        "text": "HTML markup built from a caller- or request-controlled value that is not HTML-escaped (CWE-79)"
+       },
+       "help": {
+        "markdown": "HTML markup built from a caller- or request-controlled value that is not HTML-escaped (CWE-79)",
+        "text": "HTML markup built from a caller- or request-controlled value that is not HTML-escaped (CWE-79)"
+       },
+       "id": "workspace.rules.autosp.cwe79.js-html-built-from-unescaped-input",
+       "name": "workspace.rules.autosp.cwe79.js-html-built-from-unescaped-input",
+       "properties": {
+        "precision": "very-high",
+        "tags": [
+         "CWE-79",
+         "security"
+        ]
+       },
+       "shortDescription": {
+        "text": "Semgrep Finding: workspace.rules.autosp.cwe79.js-html-built-from-unescaped-input"
+       }
+      },
+      {
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "fullDescription": {
+        "text": "SQL text built from a caller- or request-controlled value reaches a database query call (CWE-89)"
+       },
+       "help": {
+        "markdown": "SQL text built from a caller- or request-controlled value reaches a database query call (CWE-89)",
+        "text": "SQL text built from a caller- or request-controlled value reaches a database query call (CWE-89)"
+       },
+       "id": "workspace.rules.autosp.cwe89.js-sql-built-from-strings",
+       "name": "workspace.rules.autosp.cwe89.js-sql-built-from-strings",
+       "properties": {
+        "precision": "very-high",
+        "tags": [
+         "CWE-89",
+         "security"
+        ]
+       },
+       "shortDescription": {
+        "text": "Semgrep Finding: workspace.rules.autosp.cwe89.js-sql-built-from-strings"
+       }
+      }
+     ],
+     "semanticVersion": "1.179.0"
+    }
+   }
+  }
+ ],
+ "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json"
+}

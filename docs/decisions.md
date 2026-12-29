@@ -41,6 +41,11 @@ D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, auto
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
 on the exact commit.
+D-200 (2026-12-26) the TypeScript pack: Node's own type stripping plus autosp's resolve hook,
+RED's test stays CommonJS, the repo's own compiler only for non-erasable syntax, type errors a
+fix adds fail it.
+D-201 (2026-12-28) every .ts file of a repo goes through its own compiler when it has one (amends
+D-200).
 
 ## OPEN
 - **D-114 Known dependency advisories with no safe fix (recommendations 2026-12-27, for the founder
@@ -166,6 +171,95 @@ on the exact commit.
   - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
     never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
   - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
+- **D-209 What the rules call SQL, and commands started elsewhere (2026-12-30, Rudra; JavaScript's and
+  Python's rules too, for the founder to review).** From scanning published bugs in four real apps:
+  - *exec()* is SQL only when the text reads as SQL; on a shell, shelljs or ssh receiver it is a
+    command. It had called nodejs-whisper's command injection SQL injection.
+  - *Python:* other clients' method and keyword names (`execute_statement(statement=...)`, `query`,
+    `read_sql`), only for text that reads as SQL. Found mem0's bug. Cypher is not SQL.
+  - *`js-command-text-from-input`:* a function named ...Command or ...Cmd that returns text built from
+    unquoted input, because this scanner can't follow it into the file that starts it. It relies on
+    the name; it also reports code whose caller may be safe.
+  - *Quoting helpers* are trusted by name (escapeArg, shQuote, safeInteger and the like added).
+  - 30 seconds per rule and file, not 5: a 5,000-line file timed out, which sends a fix to a human.
+- **D-208 Parameters taken apart in the signature are inputs (2026-12-29, Rudra; JavaScript's rules
+  too, for the founder to review).** `({ a, b }: { a: string }) =>`, renamed, defaulted, nested, rest
+  and list forms: each name bound there is an input for the CWE-78, 79 and 89 rules and for the audit's
+  shell and HTML checks. Each name is matched exactly; treating every undeclared name in such a
+  function as an input was tried and dropped, because imported constants became false alarms. On
+  code-review-mcp-server 1.5.1: 11 findings before, 16 after, of 17 shell commands (the last one
+  cleans its input with escapeShellArg, which the rule trusts by name); on its author's fixed
+  version, 0.
+- **D-207 The command-injection gate stays strict, and BLUE is told all of it (DECIDED 2026-12-29,
+  Rudra).** Found on a real app: a fix without a shell was NOT_FIXED because input that starts with
+  `-` could still be read as an option. The rule doesn't change. BLUE gets it before its first attempt,
+  and after a failed one the part that failed, in fixed words that hold no attack input; the report
+  shows the same words. BLUE can change a small piece of a file (`edit_file`), with every limit
+  `write_file` has: rewriting a 390-line file had cut its answer off.
+- **D-206 RED's first message (2026-12-29):** the code around the finding, where RED's test is saved,
+  a starting test for Node, 12 steps instead of 8, and after 4 steps without a test only write_test or
+  finish. On the same real app RED went from no test to E2.
+- **D-205 OpenRouter's free models as a development provider (2026-12-29).** Free models only: any
+  other name is refused, and every request sets the highest accepted price to zero. Under the same
+  repo limits as Gemini's free tier (D-036). TypeScript's re-scan compares the exact finding (D-118).
+- **D-203 Gate 3 for TypeScript (2026-12-28, Rudra's pack; the type check is Rudra's answer 3 of
+  2026-12-26).**
+  - *Audit and re-scan:* JavaScript's rules, copied to rules/typescript/ and read as TypeScript; a test
+    keeps the copies equal. One more check: a public method removed from a class is a REGRESSION.
+  - *Types:* the repo's own compiler checks the original and the patched tree under tsconfig.json
+    (`tsc --noEmit`, no network). Any error only the patched tree has is a REGRESSION, in any file, not
+    only a changed one as the brief said: a changed signature breaks its callers. If the check can't
+    run on the original, the record says "types not checked" and why; if it can't run only on the
+    fix, a human decides.
+  - *Not to be talked round:* tsconfig*.json is protected (shared list), and a fix that adds
+    @ts-ignore, @ts-nocheck or @ts-expect-error goes to a human. So does a change to a .tsx file.
+- **D-202 Gate 2 for TypeScript is JavaScript's (2026-12-28, Rudra's pack, planned in the Task 200
+  brief).** The rules `sqli-queryshape-node-v1`, `xss-structure-node-v1` and `cmdi-argv-node-v1`, with
+  the same ids and payloads, judge the compiled code: what they watch (driver calls, process starts,
+  HTML) is the same at run time. typescript 7's own process is started before the command rule
+  replaces child_process, so it is neither blocked nor counted.
+  - *Open, for the founder (D-107's rule):* the XSS rule doesn't see HTML that a class method
+    returns, only what a required function returns or an HTTP response sends. NestJS code is mostly
+    classes. Such a fix goes to a human, never a pass; seeing it means changing the founder's rule.
+- **D-201 All of a repo's TypeScript goes through its own compiler (2026-12-28, amends D-200's
+  "Loading" and "Non-erasable syntax"; Rudra left the choice to "what fits best" on 2026-12-26 and
+  is to confirm it in the Task 201 pull request).**
+  - *Why:* D-200 compiled only files with enums, decorators and the like, and left the rest to
+    Node's stripping. Tested on Node 24: stripping also breaks a type imported without `type` ("does
+    not provide an export named"), `__dirname` and `require` in a file that uses `import`, and
+    `import x = require()`. Those are ordinary in backends. Mixing compiled CommonJS files with
+    stripped ES modules in one repo also changes what a default import returns.
+  - *Rule:* when autosp can call the repo's `typescript`, ts-hooks.cjs compiles every `.ts`, `.mts`
+    and `.cts` file of the repo (never node_modules), one at a time, under the repo's tsconfig, as
+    ts-node does. Without one, Node's stripping, and a failure names the missing compiler.
+  - *Versions:* up to 6.x through `transpileModule`; 7.1 and later through `typescript/sync`. 7.0 has
+    neither, so it counts as no compiler. 7.x runs the package's own native program in the sandbox.
+  - *Syntax errors:* the compiler repairs broken syntax and still writes a file. autosp refuses that
+    file, so a patch that doesn't parse never runs as something else.
+  - *E2:* the tracer reads the finding's lines through the file's source map, only at the points the
+    map names. No map is "unknown", never "yes".
+- **D-200 The TypeScript pack: how TypeScript code runs on the Node base (DECIDED 2026-12-26,
+  Rudra, approving the Task 200 brief; builds on D-100 and D-101 to D-110).**
+  - *Loading:* Node strips the types itself (on by default on 22.24, 24.24 and 26.15; offsets kept,
+    so the D-103 tracer reads `.ts` files unchanged). autosp adds one resolve hook,
+    `docker/node-test/autosp/ts-hooks.cjs`, preloaded through `NODE_OPTIONS=--require` in every
+    Node process of a TypeScript run: after Node's own resolution fails with "not found", it tries
+    the `.ts` twin of a `.js` import, an extensionless import, a folder's `index.ts`, and tsconfig
+    `paths`/`baseUrl` (with the `extends` chain), and returns only files inside the repo root. No
+    npm package, no new dependency.
+  - *RED's test:* a CommonJS `*.test.cjs` that require()s the `.ts` code, as for JavaScript, so
+    the PAYLOAD rule, the Gate 2 driver, the write_test schema and retention are reused.
+  - *Non-erasable syntax* (enums, parameter properties, decorators, namespaces with values): those
+    files only, compiled with the repo's own `typescript` package from its lock, with source maps
+    so E2 still names the finding's line (Task 201). Until then, and with no `typescript` in the
+    lock, INCONCLUSIVE with the syntax named.
+  - *Type check:* a fix that adds a `tsc --noEmit` error in a file it changed is REGRESSION (Task
+    203). Errors already on the original don't count; no compiler or tsconfig is "types not
+    checked", never a pass of that check.
+  - *`.tsx`:* refused by name.
+  - *Why:* Node's own stripping keeps every offset and needs no compiler, and most TypeScript
+    backends need only it plus import resolution (tested); the repo's own compiler, where needed,
+    compiles the code the way the repo does, with nothing new for autosp to trust.
 - **D-110 pnpm and yarn 1 lock files (DECIDED 2026-12-25, founder, approving the Task 104 brief;
   amends D-102 and D-108).** A JavaScript repo that locks with pnpm or yarn classic is tested and
   upgraded as an npm one is. Founder's answers:

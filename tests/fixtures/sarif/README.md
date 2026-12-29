@@ -24,3 +24,6 @@
 - `semgrep_xss_node.sarif`: **real** Semgrep CE 1.179.0 output (pinned image, `--sarif`) of
   autosp's own rule `rules/javascript/cwe79.yml` on testapps/node_xss_app/src/render.js
   (2026-12-23, Task 101), untouched. Used by tests/test_node_xss.py.
+
+`semgrep_sqli_ts.sarif` (Task 203): the pinned Semgrep with rules/typescript on testapps/ts_sqli_app,
+kept to the one finding in src/web/accounts.ts.

@@ -112,3 +112,97 @@ module.exports = {
   forked, shDashCInline, shDashCVariable, shellTrueInline, shellTrueVariable, argv, argvSpawn,
   quoted, numeric, regexExec, constant,
 };
+
+// Parameters taken apart where they are declared (D-208)
+const apart78x1 = ({ dir, name }) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x2 = ({ dir, ...name }) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x3 = ({ name = 'main' }) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x4 = ({ name } = {}) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x5 = ({ where: { name } }) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x6 = ([name]) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x7 = (...name) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+function apart78fn({ dir: name }) {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+}
+const apart78ok = ({ dir, name }) => {
+  const fixed = 'x';
+  // ok: autosp.cwe78.js-command-built-from-input
+  return execFileSync('git', ['fetch', fixed, '--', name]);
+};
+
+// A command put together here and started elsewhere (D-209)
+function buildDumpCommand(options) {
+  const { user, database } = options;
+  let command = 'mysqldump';
+  if (user) command += ` -u${user}`;
+  command += ` ${database}`;
+  // ruleid: autosp.cwe78.js-command-text-from-input
+  return command;
+}
+function listCommand({ dir }) {
+  // ruleid: autosp.cwe78.js-command-text-from-input
+  return `ls -l "${dir}"`;
+}
+function removeCmd(file) {
+  // ruleid: autosp.cwe78.js-command-text-from-input
+  return 'rm -f ' + file;
+}
+function copyCommand(from, to) {
+  const cmd = `cp ${from} ${to}`;
+  // ruleid: autosp.cwe78.js-command-text-from-input
+  return cmd;
+}
+function pingCommand(host, count = 1) {
+  // ruleid: autosp.cwe78.js-command-text-from-input
+  return `ping -c ${count} ${host}`;
+}
+function tailCommand(opts) {
+  // ruleid: autosp.cwe78.js-command-text-from-input
+  return 'tail -n 5 ' + opts.file;
+}
+function tarCommand(...paths) {
+  // ruleid: autosp.cwe78.js-command-text-from-input
+  return `tar cf - ${paths.join(' ')}`;
+}
+const killCommand = (pid) => {
+  // ruleid: autosp.cwe78.js-command-text-from-input
+  return `kill ${pid}`;
+};
+function quotedCommand(dir) {
+  // ok: autosp.cwe78.js-command-text-from-input
+  return `ls -l -- ${shellQuote(dir)}`;
+}
+function argvCommand(dir) {
+  // ok: autosp.cwe78.js-command-text-from-input
+  return ['ls', '-l', '--', dir];
+}
+function describe(name) {
+  // ok: autosp.cwe78.js-command-text-from-input
+  return `hello ${name}`;
+}
+function shellLibrary(shell, file) {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return shell.exec(`ffmpeg -i "${file}" out.wav`);
+}

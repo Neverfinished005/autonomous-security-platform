@@ -3,6 +3,15 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-30, scanner on published bugs (D-208, D-209), not pushed, no model: 5 of 5 on four apps after
+  changing the rules for them, **0 of 10 on an unseen set**. docs/reliability/2026-12-30-published-bugs-scan.md.
+- 2026-12-29, Task 205 (D-205 to D-207), not pushed: autosp on a real published bug with free models.
+  App: a private copy of code-review-mcp-server 1.5.1 (MIT, GHSA-jq3q-62jc-fqq9, TypeScript), with our
+  own tests added and a hidden check autosp never sees. 3 runs, prompts changed between them: E0, E0,
+  then E2 and a fix the strict gate rejected (no `--`), so 0 verified fixes. The author's own fix is
+  rejected for the same reason; with `--` it is VERIFIED_FIXED and passes the hidden check.
+  D-208: the JavaScript and TypeScript rules now read parameters taken apart in the signature: 11
+  findings on that app became 16, and 0 on its author's fixed version.
 - 2026-12-29, Task 112 (D-119, amends D-044 for JavaScript), one push, no model called: `--scan`
   finds SQL injection and XSS in server-side JavaScript with autosp's own two rules, picked by the
   language setting (`autosp scan` gets `--language` and `--repo-policy`). Test, bundled, browser and
@@ -30,6 +39,20 @@ Resume from: AGENTS.md, then this file.
 - 2026-12-28, Task 110 section 7 (D-117), shared code: a model answer with no tool call, a cut-off
   answer or a refusal is recorded as itself, never as finished and never as a pass. Claude is asked
   for a tool call, not forced. Fake responses only; no model was called.
+- 2026-12-28, Tasks 202 and 203 (D-202, D-203): all three gates for TypeScript, for SQL injection, XSS
+  and command injection. Gate 2 is JavaScript's rules on the compiled code. Gate 3 is JavaScript's
+  audit and re-scan read as TypeScript, removed public methods, and the repo's own type check: a fix
+  that adds a type error anywhere fails. testapps/ts_sqli_app goes from a real Semgrep SARIF to a
+  verified fix and a PR with scripted models. Open for the founder: the XSS rule doesn't see HTML a
+  class method returns (goes to a human). Next: Task 204, upgrades and regression-test PRs.
+- 2026-12-28, Task 201 (D-201, amends D-200), one push: RED and E2 for real TypeScript code. With a
+  `typescript` in the lock (up to 6.x, or 7.1 and later), ts-hooks.cjs compiles all of the repo's
+  own .ts files under its tsconfig, and trace.cjs reads the finding's lines through the source map.
+  D-200's narrower plan failed on ordinary code (types imported without `type`, `__dirname`). A file
+  with a syntax error is refused, never run as the compiler repaired it. testapps/ts_sqli_app
+  (NestJS-style: decorator, parameter properties, enum, namespace) reaches E2 with typescript 5.9.3,
+  6.0.3 and 7.1.2, and on Node 22, 24 and 26; typescript 7.0 and no typescript close with the reason.
+  tasks/200 "Task 201". Next: Task 202, the verifier checks and Gate 2 for TypeScript.
 - 2026-12-27, Task 109 (D-116, amends D-051 and D-105), one push: suites that expect their own
   database. New operator settings: `service_address = "localhost"` with port, user, password and
   database (Postgres or MySQL, no network at all), `test_setup` commands before every test run, and
@@ -99,6 +122,17 @@ Resume from: AGENTS.md, then this file.
   the next blockers are native modules (sqlite3, bcrypt), A's self-started docker-compose
   Postgres, and a 1179-package unpack on Windows Docker. MongoDB recorded as not supported (gaps
   L3). tasks/105 sections 7 and 8 have the table and the proposals; no new brief (founder).
+- 2026-12-26, Task 200 (D-200), one push: TypeScript on the founder's Node base (Rudra's pack,
+  D-100). The Task 200 brief plans Tasks 200-204 and was approved with Rudra's answers. Node strips
+  types itself on 22, 24 and 26 (offsets kept, so the tracer reads .ts files unchanged); autosp's
+  new resolve hook `docker/node-test/autosp/ts-hooks.cjs`, preloaded in every Node process of a
+  TypeScript run, resolves `./x.js` and `./x` to `x.ts`, folder `index.ts`, and tsconfig
+  `paths`/`baseUrl` through `extends`, inside the repo only. `TypeScriptPack(JavaScriptPack)` is
+  registered; RED's test stays CommonJS; check-repo warns about `.tsx` and syntax Node can't strip.
+  testapps/ts_plain_app passes on all three images and can't load without the hook. `run` still
+  refuses TypeScript until its verifier checks (Task 202). No new dependency.
+  Next: Task 201 brief (non-erasable syntax through the repo's own `typescript`, source-mapped
+  E2, RED for TypeScript).
 - 2026-12-25, Task 104 (D-110), one push: pnpm and yarn 1 lock files for JavaScript. pnpm-lock.yaml
   9.0 and yarn.lock v1 are read into the same hash-checked install as package-lock.json, with a
   hoisted node_modules autosp builds and checks (no manager runs for tests); berry, other versions,

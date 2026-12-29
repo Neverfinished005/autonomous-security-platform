@@ -48,6 +48,8 @@ PROTECTED_GLOBS = (
     "*/__tests__/*",
     "package.json",
     ".nvmrc",
+    "tsconfig*.json",  # Task 203 (TypeScript): a fix may not loosen the type check that judges it
+    "*/tsconfig*.json",
     ".npmrc",
     "jest.config.*",
     "vitest.config.*",

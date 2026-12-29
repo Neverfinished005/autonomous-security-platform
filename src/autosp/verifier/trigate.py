@@ -36,7 +36,7 @@ from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tr
 from autosp.testplan import TestPlan
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
-from autosp.verifier import sqli_oracle
+from autosp.verifier import cmdi_oracle, sqli_oracle
 from autosp.verifier.checks import checks_for
 from autosp.verifier.rescan import Scan, ScannerConfig, load_scanner, rules_for, scan_tree
 from autosp.verifier.rescan import rescan as scanner_rescan
@@ -370,6 +370,8 @@ def verify(
             f"rule={gate2_rule}",
             *fallback,
         ]
+        if gate2_rule == checks.cmdi_rule and not (run.errors or run.skipped):
+            detail += cmdi_oracle.still_open(run.output, run.failures)
         code_rule = not gate2_rule.startswith("red-assertions")
         if unreachable:
             gates.append(GateResult("gate2", "n/a", VO.NEEDS_HUMAN_REVIEW, detail))
@@ -399,13 +401,20 @@ def verify(
         from autosp.verifier.javascript_checks import undeclared
 
         problems += undeclared(original, patch, red_src)
+    if plan.language == "typescript":  # Task 203 (D-203): the repo's own compiler
+        from autosp.verifier.typecheck import type_check
+
+        problems += type_check(
+            original, patch, plan=plan, runner=runner, usage=usage, job_id=job.job_id,
+            finding_id=finding.finding_id,
+        )  # fmt: skip
     if touched := setup_files(plan.setup, patch.patched_files):  # Task 109 (D-116)
         problems.append((VO.NEEDS_HUMAN_REVIEW, f"the fix changes what the test setup uses: "
                          f"{', '.join(touched[:5])}"))  # fmt: skip
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,
-        rules=rules, verify=verify, exact=plan.language == "javascript",  # Task 111 (D-118)
+        rules=rules, verify=verify, exact=plan.on_node,  # Task 111 (D-118); TypeScript, D-205
     )  # fmt: skip
     g3_details = [
         f"regression={reg.value}",

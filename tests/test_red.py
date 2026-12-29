@@ -6,7 +6,10 @@ import pytest
 from autosp.agents import red_trace
 from autosp.agents.model_client import FakeModelClient, ToolCall
 from autosp.agents.red import (
+    MAX_STEPS,
+    RED_TOOLS,
     SCRATCH,
+    WRITE_BY,
     EvidenceTier,
     Runner,
     reproduce,
@@ -290,10 +293,10 @@ def test_tool_log_has_names_and_outcomes_only(tmp_path: Path) -> None:
 
 def test_tool_log_says_when_red_hit_the_step_limit(tmp_path: Path) -> None:
     runner, _ = fake_runner()
-    script = [ToolCall("read_file", {"path": "app/db.py"})] * 8
+    script = [ToolCall("read_file", {"path": "app/db.py"})] * MAX_STEPS
     _, result, _, _ = go(tmp_path, script, runner)
     assert result.tool_log[-3:] == [
-        "stopped: step limit (8) reached without finish",
+        "stopped: step limit (12) reached without finish",
         "independent run: none (no test written)",
         "tier: E0",
     ]
@@ -388,16 +391,16 @@ def test_no_test_finishes_immediately(tmp_path: Path) -> None:
 
 def test_deferral_never_adds_steps_and_keeps_the_hypothesis(tmp_path: Path) -> None:
     runner, _ = scripted_runner([PASSED_RUN])
-    filler = [ToolCall("read_file", {"path": "app/db.py"})] * 4
+    filler = [ToolCall("read_file", {"path": "app/db.py"})] * (MAX_STEPS - 4)
     script = [
         ToolCall("write_test", {"filename": "test_repro.py", "content": PASSING_TEST}),
         ToolCall("run_tests", {}),
         *filler,
         ToolCall("read_file", {"path": "app/db.py"}),
-        ToolCall("finish", {"hypothesis": "kept"}),  # step 8 of 8: deferred, budget then ends
+        ToolCall("finish", {"hypothesis": "kept"}),  # the last step: deferred, budget then ends
     ]
     _, result, client, _ = go(tmp_path, script, runner)
-    assert len(client.requests) == 8  # max_steps unchanged
+    assert len(client.requests) == MAX_STEPS
     assert result.tool_log[-4] == "finish: deferred (test does not fail yet)"
     assert result.report.hypothesis == "kept" and result.report.evidence_tier is EvidenceTier.E1
 
@@ -408,3 +411,29 @@ def test_tier_still_comes_from_the_independent_run(tmp_path: Path) -> None:
     _, result, client, _ = go(tmp_path, script_for(REPRO_TEST, "h"), runner)
     assert deferral_messages(client) == []
     assert result.report.evidence_tier is EvidenceTier.E1
+
+
+def test_the_first_message_shows_the_code_and_where_the_test_lives(tmp_path: Path) -> None:
+    """D-206: a real run spent all its steps finding its own test's place next to the code."""
+    client = FakeModelClient([ToolCall("finish", {})])
+    finding = sqli_finding()
+    reproduce(finding, APP, client=client, usage=UsageLog(), job_id="j",
+              artifact_dir=tmp_path, runner=lambda spec: None)  # type: ignore[arg-type,return-value]  # fmt: skip
+    first = client.requests[0].messages[0].content
+    line = int(finding.location.rpartition(":")[2])
+    assert f"\n{line}: " in first and "autosp_red/ at the repository root" in first
+    assert f"You have {MAX_STEPS} steps" in first and "marker file" not in first
+
+
+def test_after_four_steps_of_reading_red_can_only_write_a_test(tmp_path: Path) -> None:
+    runner, _ = scripted_runner([PASSED_RUN])
+    script = [ToolCall("read_file", {"path": "app/db.py"})] * WRITE_BY
+    script += [ToolCall("write_test", {"filename": f"{SCRATCH}/test_repro.py", "content": "x"})]
+    _, result, client, _ = go(tmp_path, script, runner)
+    assert [r.tools for r in client.requests[WRITE_BY - 2 : WRITE_BY]] == [
+        RED_TOOLS,
+        ("write_test", "finish"),
+    ]
+    assert result.tool_log[WRITE_BY - 1] == "read_file: rejected (not in allowlist)"
+    assert result.tool_log[WRITE_BY] == "write_test: ok"  # its own folder in the name is harmless
+    assert client.requests[WRITE_BY + 1].tools == RED_TOOLS

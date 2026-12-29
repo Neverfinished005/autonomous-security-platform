@@ -1,10 +1,11 @@
 """Provider-agnostic model layer (Task 022).
 
-`from_env()` selects the provider (MODEL_PROVIDER = gemini | anthropic), the model name
-(GEMINI_MODEL / ANTHROPIC_MODEL, falling back to MODEL_NAME) and the key (GEMINI_API_KEY /
-ANTHROPIC_API_KEY). Each agent run gets a fresh transport wrapped in `ResilientModelClient`, which
-adds backoff on rate limits / transient errors and never retries auth errors. Free-tier providers
-may only be pointed at `testapps/` or an explicit allowlist of our own test repos.
+`from_env()` selects the provider (MODEL_PROVIDER = gemini | openrouter | anthropic), the model name
+(GEMINI_MODEL / OPENROUTER_MODEL / ANTHROPIC_MODEL, falling back to MODEL_NAME) and the key
+(GEMINI_API_KEY / OPENROUTER_API_KEY / ANTHROPIC_API_KEY). OpenRouter runs free models only (D-205).
+Each agent run gets a fresh transport wrapped in `ResilientModelClient`, which adds backoff on rate
+limits / transient errors and never retries auth errors. Free-tier providers may only
+be pointed at `testapps/` or an explicit allowlist of our own test repos.
 
 Never logged: API keys, prompts, model output. Logged: provider, stage, attempt, wait, and the HTTP
 status or error type, so a 429 can be told from a 5xx (Task 048).
@@ -34,7 +35,7 @@ from autosp.agents.model_client import (
 log = logging.getLogger("autosp.agents.providers")
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TESTAPPS = REPO_ROOT / "testapps"
-DEV_PROVIDERS = frozenset({"gemini"})  # free tier: development only (D-036)
+DEV_PROVIDERS = frozenset({"gemini", "openrouter"})  # free tiers: development only (D-036, D-205)
 DEV_MAX_ATTEMPTS = 8  # enough to outlast a per-minute limit, within max_total_wait (Task 048)
 DEV_MAX_DELAY_S = 60.0
 # Task 058: operator setting for the free dev provider only (overloaded free endpoints); the paid
@@ -42,8 +43,17 @@ DEV_MAX_DELAY_S = 60.0
 DEV_RETRY_BUDGET_VAR = "AUTOSP_DEV_RETRY_BUDGET_S"
 DEV_RETRY_BUDGET_S = 120.0
 MAX_DEV_RETRY_BUDGET_S = 3600.0
-KEY_VARS = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
-MODEL_VARS = {"gemini": "GEMINI_MODEL", "anthropic": "ANTHROPIC_MODEL"}
+KEY_VARS = {
+    "gemini": "GEMINI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
+MODEL_VARS = {
+    "gemini": "GEMINI_MODEL",
+    "openrouter": "OPENROUTER_MODEL",
+    "anthropic": "ANTHROPIC_MODEL",
+}
+FREE_SUFFIX = ":free"  # how OpenRouter marks a model that costs nothing
 
 
 # ---------- errors a transport raises ----------
@@ -314,11 +324,22 @@ def from_env() -> ProviderFactory:
     model = os.environ.get(model_var, "").strip() or os.environ.get("MODEL_NAME", "").strip()
     if not model:
         raise ProviderConfigError(f"{model_var} (or MODEL_NAME) is not set")
+    if provider == "openrouter":  # D-205: never a model that can charge the account
+        paid = [m for m in model_list(model) if not m.endswith(FREE_SUFFIX)]
+        if paid or not model_list(model):
+            raise ProviderConfigError(
+                f"{model_var} may only name free models (ending in {FREE_SUFFIX}), comma separated"
+            )
     key_var = KEY_VARS[provider]
     key = os.environ.get(key_var, "").strip()
     if not key:
         raise ProviderConfigError(f"{key_var} is not set; it is required for {provider}")
     return ProviderFactory(provider, model, key, TRANSPORTS[provider], _dev_retry_budget())
+
+
+def model_list(model: str) -> list[str]:
+    """OPENROUTER_MODEL's names in order: the next one is tried when one is busy."""
+    return [m.strip() for m in model.split(",") if m.strip()]
 
 
 def _dev_retry_budget() -> float:

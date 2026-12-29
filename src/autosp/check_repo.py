@@ -449,6 +449,10 @@ def check(
             if hint := runner_hint(pkg, plan.runner):  # Task 105
                 report.steps.append(Step("runner", "WARN", hint))
             found = repo_warnings(repo)
+            if plan.language == "typescript":  # Task 200 (D-200): TypeScript's own warnings
+                from autosp.lang.typescript import repo_warnings as ts_warnings
+
+                found += ts_warnings(repo)
             detail = "; ".join(found) + "; findings there close INCONCLUSIVE" if found else "ok"
             report.steps.append(Step("red loading", "WARN" if found else "PASS", detail))
         if plan.on_java:  # Task 303: what autosp can't compile itself, said before any run

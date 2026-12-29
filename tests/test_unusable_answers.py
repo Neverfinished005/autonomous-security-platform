@@ -9,7 +9,7 @@ import pytest
 from autosp.agents.advisor import advise
 from autosp.agents.model_client import FakeModelClient, NoCall
 from autosp.agents.providers import ModelRefused, ProviderUnavailable
-from autosp.agents.red import EvidenceTier, reproduce
+from autosp.agents.red import MAX_STEPS, EvidenceTier, reproduce
 from autosp.pipeline import FindingRun, _Breaker
 from autosp.state_machine import Job, State
 from autosp.usage import LlmUsage, UsageLog
@@ -37,9 +37,9 @@ def test_red_is_told_and_goes_on(tmp_path: Path, answer: NoCall) -> None:
 
 @pytest.mark.parametrize("answer", RECOVERABLE)
 def test_red_with_only_unusable_answers_proves_nothing(tmp_path: Path, answer: NoCall) -> None:
-    script: list[Any] = [answer] * 8
+    script: list[Any] = [answer] * MAX_STEPS
     _, result, client, _ = red.go(tmp_path, script)
-    assert len(client.requests) == 8  # inside the usual step budget
+    assert len(client.requests) == MAX_STEPS  # inside the usual step budget
     assert result.report.evidence_tier is EvidenceTier.E0
     assert not any(entry.startswith("finish") for entry in result.tool_log)
     assert any("reached without finish" in entry for entry in result.tool_log)
@@ -55,7 +55,10 @@ def test_blue_is_told_and_goes_on(answer: NoCall) -> None:
 
 @pytest.mark.parametrize("answer", RECOVERABLE)
 def test_blue_that_ends_on_an_unusable_answer_offers_no_patch(answer: NoCall) -> None:
-    script: list[Any] = [*blue.patch_script()[:2], *[answer] * 8]  # the file is already changed
+    script: list[Any] = [
+        *blue.patch_script()[:2],
+        *[answer] * MAX_STEPS,
+    ]  # the file is already changed
     finding, job, result, _, _ = blue.go(script)
     assert result.patch is None and finding.patch_ref is None
     assert answer.value in result.escalation_reason
@@ -126,8 +129,8 @@ def test_unusable_answers_to_the_end_are_never_a_verified_fix(
     ctx: dict[str, Any],  # noqa: F811
     answer: NoCall,
 ) -> None:
-    half: list[Any] = [*FIX[:2], *[answer] * 8]
-    result = run(ctx, sequence([[answer] * 8, REPROS[1], REPROS[2]], [half, FIX]))
+    half: list[Any] = [*FIX[:2], *[answer] * MAX_STEPS]
+    result = run(ctx, sequence([[answer] * MAX_STEPS, REPROS[1], REPROS[2]], [half, FIX]))
     states = [r.job.state for r in result.runs]
     assert states == [State.CLOSED_INCONCLUSIVE, State.ESCALATED, State.MERGE_REVIEW]
     assert len(prs(ctx["gh"])) == 1

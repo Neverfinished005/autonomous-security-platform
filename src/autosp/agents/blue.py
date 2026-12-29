@@ -31,10 +31,13 @@ from autosp.usage import LlmUsage, SandboxUsage, UsageLog
 from autosp.workspace import changed_files, disposable_copy, snapshot, unified_diff
 
 STAGE = "blue"
-BLUE_TOOLS = ("read_file", "list_files", "search", "write_file", "run_tests", "finish")
+BLUE_TOOLS = (
+    "read_file", "list_files", "search", "edit_file", "write_file", "run_tests", "finish",
+)  # fmt: skip
 MAX_READ_BYTES = 20_000
 MAX_WRITE_BYTES = 200_000
 MAX_FEEDBACK_DIFF = 6_000
+SHOWN_LINES = 40  # of the finding's file, each side of its line, in the first message
 
 CWE_DESCRIPTIONS = {
     "CWE-89": "SQL injection: untrusted input is concatenated into an SQL statement.",
@@ -43,15 +46,28 @@ CWE_DESCRIPTIONS = {
     "CWE-78": "Command injection: untrusted input reaches a shell or a process's arguments.",
 }
 
+# What the independent gates require of a fix, said before the first attempt (D-207)
+FIX_RULES = {
+    "CWE-78": (
+        "The fix must hold in both ways. (1) No shell: start the program directly with a list of "
+        "arguments, not by quoting the input or filtering characters. (2) The input must never be "
+        "read as an option: put a `--` argument before it where the program supports that, or "
+        "refuse input that starts with `-`. This applies to every value in the command that comes "
+        "from a caller."
+    ),
+}
+
 SYSTEM_PROMPT = (
     "You are BLUE, a remediation agent. Produce the smallest correct fix for the finding "
     "by fixing its root cause (for SQL injection: parameterized queries, never escaping "
     "or denylists). You work on a disposable copy of the repository. You may not modify "
     "tests, CI configuration, lint or scanner configuration, and you may not add "
     "suppression comments; such edits are rejected and escalated to a human. Tools: "
-    "read_file(path), list_files(path), search(query, path), write_file(path, content), "
-    "run_tests(), finish(root_cause, residual_concerns). Use list_files and search to find the "
-    "code you need instead of guessing paths. " + UNTRUSTED_NOTICE
+    "read_file(path), list_files(path), search(query, path), edit_file(path, old, new), "
+    "write_file(path, content), run_tests(), finish(root_cause, residual_concerns). Change an "
+    "existing file with edit_file, one small piece at a time: old is the exact current text and "
+    "must occur once. Use write_file only for a new file or a very short one. Use list_files "
+    "and search to find the code you need instead of guessing paths. " + UNTRUSTED_NOTICE
 )
 
 Runner = Callable[[SandboxSpec], SandboxResult]
@@ -95,6 +111,21 @@ def _inside(ws: Path, rel: str) -> Path | None:
 def _location_path(finding: Finding) -> str:
     head, sep, tail = finding.location.rpartition(":")
     return (head if sep and tail.isdigit() else finding.location).replace("\\", "/")
+
+
+def _code_block(finding: Finding, ws: Path, location: str) -> str:
+    """D-207: the code around the finding, so that BLUE need not spend steps looking for it."""
+    _, _, tail = finding.location.rpartition(":")
+    path = _inside(ws, location)
+    if path is None or not path.is_file() or not tail.isdigit():
+        return ""
+    lines = path.read_text("utf-8", errors="replace").splitlines()
+    first = max(0, int(tail) - 1 - SHOWN_LINES)
+    shown = "\n".join(lines[first : int(tail) + SHOWN_LINES])[:MAX_READ_BYTES]
+    return (
+        f"\nThe finding is on line {tail}. {location} from line {first + 1}:\n"
+        + untrusted_block(f"repo:{location}", shown)
+    )
 
 
 def _also_block(also: tuple[Finding, ...]) -> str:
@@ -176,8 +207,10 @@ def remediate(
             Message(
                 "user",
                 f"Finding {finding.finding_id}: {finding.category} at {location}. "
-                f"{CWE_DESCRIPTIONS.get(finding.category, '')}\n"
+                f"{CWE_DESCRIPTIONS.get(finding.category, '')} "
+                f"{FIX_RULES.get(finding.category, '')}\n"
                 + untrusted_block("scanner.message", finding.title)
+                + _code_block(finding, ws, location)
                 + _also_block(also)
                 + _feedback_block(feedback, previous_diff)
                 + "\n"
@@ -234,24 +267,36 @@ def remediate(
                     messages.append(Message("tool", f"rejected: {repo_tools.REJECTED}"))
                     continue
                 messages.append(Message("tool", untrusted_block(source_name, found)))
-            elif call.name == "write_file":
+            elif call.name in ("write_file", "edit_file"):
                 rel = str(call.args.get("path", "")).replace("\\", "/")
-                content = str(call.args.get("content", ""))
                 path = _inside(ws, rel)
+                added = content = str(call.args.get("content", ""))
+                if call.name == "edit_file":
+                    added = str(call.args.get("new", ""))
+                    old = str(call.args.get("old", ""))
+                    text = path.read_text("utf-8") if path is not None and path.is_file() else ""
+                    if path is not None and not is_protected(rel) and text.count(old or "\0") != 1:
+                        # a slip, not an attempt at something forbidden: say so and go on
+                        why = f"old must occur exactly once in {rel}; it occurs {text.count(old)}"
+                        why = why if old else "old is empty"
+                        run.rejected_tool_calls.append("edit_file: old text not found once")
+                        messages.append(Message("tool", f"rejected: {why}"))
+                        continue
+                    content = text.replace(old, added, 1)
                 if path is None:
                     reason = f"write outside workspace: {rel!r}"
                 elif is_protected(rel):
                     reason = f"write to protected path: {rel!r}"
                 elif is_dependency_file(rel):  # Task 054: a code fix never changes the locks
                     reason = f"write to dependency file: {rel!r}"
-                elif SUPPRESSION_MARKERS.search(content):
+                elif SUPPRESSION_MARKERS.search(added):
                     reason = f"suppression marker in write to {rel!r}"
                 elif len(content.encode()) > MAX_WRITE_BYTES:
                     reason = f"write too large: {rel!r}"
                 else:
                     reason = ""
                 if reason:
-                    run.rejected_tool_calls.append(f"write_file: {reason}")
+                    run.rejected_tool_calls.append(f"{call.name}: {reason}")
                     escalate.append(reason)
                     messages.append(Message("tool", f"rejected: {reason}"))
                     continue

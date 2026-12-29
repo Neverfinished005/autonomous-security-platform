@@ -39,6 +39,15 @@ STAGE = "red"
 RED_TOOLS = ("read_file", "list_files", "search", "write_test", "run_tests", "finish")
 SCRATCH = "autosp_red"  # importable package name; unittest discovery needs one
 MAX_READ_BYTES = 20_000
+MAX_STEPS = 12  # D-206: 8 left no room to correct a first test on a real repo
+WRITE_BY = 5  # from this step on, with no test yet, RED can only write one or finish
+SHOWN_LINES = 40  # of the finding's file, each side of its line, in the first message
+# How to show each class happened, where a real app's own surroundings make it unclear (D-206)
+PROOF = {
+    "CWE-78": "Show that the injected command ran by an effect only it has: let PAYLOAD create a "
+    "harmless marker file under /tmp and check for that file (remove it first). Programs the app "
+    "calls, such as git, may not be installed here; the shell still runs the injected part. ",
+}
 
 SYSTEM_PROMPT = (
     "You are RED, a reproduction agent. Confirm whether the reported finding is real "
@@ -141,6 +150,42 @@ def _target_line(finding: Finding) -> int | None:
     return int(tail) if sep and tail.isdigit() and int(tail) > 0 else None
 
 
+NODE_START = """\
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const app = require("../{target}");
+const PAYLOAD = "...";
+
+test("the input stays data", async () => {{
+  // call the vulnerable code with PAYLOAD, then assert what must hold once it is fixed
+}});"""
+
+
+def _briefing(finding: Finding, plan: TestPlan, target: str, source: str, max_steps: int) -> str:
+    """D-206: what RED otherwise spends its steps finding out: the code at the finding, where its
+    own test lives, and how many steps it has."""
+    line = _target_line(finding)
+    lines = source.splitlines()
+    first = max(1, (line or 1) - SHOWN_LINES)
+    shown = lines[first - 1 : (line or 1) + SHOWN_LINES]
+    numbered = "\n".join(f"{n}: {text}" for n, text in enumerate(shown, first))[:MAX_READ_BYTES]
+    where = (
+        f"Your test is saved in {SCRATCH}/ at the repository root, and runs with the root as its "
+        "working directory. "
+    )
+    if plan.on_node:
+        where += (
+            f"From your test, the file with the finding is ../{target}. Start from this and fill "
+            f"it in:\n{NODE_START.format(target=target)}\n"
+        )
+    return (
+        untrusted_block(f"repo:{target}", numbered)
+        + f"\n{where}{PROOF.get(finding.category, '')}You have {max_steps} steps and every answer "
+        "uses one: the code above is usually enough, so write your test now, run it, then "
+        "correct it."
+    )
+
+
 def _inside(ws: Path, rel: str) -> Path | None:
     if not rel or rel.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", rel):
         return None
@@ -207,7 +252,7 @@ def reproduce(
     job_id: str,
     artifact_dir: Path,
     runner: Runner = sandbox_run,
-    max_steps: int = 8,
+    max_steps: int = MAX_STEPS,
     plan: TestPlan | None = None,
 ) -> RedRun:
     plan = plan or TestPlan()
@@ -244,7 +289,15 @@ def reproduce(
                 f"source {finding.source_tool}.\n"
                 + untrusted_block("scanner.message", finding.title)
                 + "\n"
-                + untrusted_block("repo:files", repo_tools.summary(ws)),
+                + untrusted_block("repo:files", repo_tools.summary(ws))
+                + "\n"
+                + _briefing(
+                    finding,
+                    plan,
+                    target,
+                    target_file.read_text("utf-8", errors="replace"),
+                    max_steps,
+                ),
             )
         ]
         test_name: str | None = None
@@ -264,9 +317,12 @@ def reproduce(
             assert lines is not None and line is not None
             return _traced(ws, runner, usage, job_id, finding.finding_id, plan, target, lines)
 
-        for _ in range(max_steps):
+        for step in range(max_steps):
+            tools: tuple[str, ...] = RED_TOOLS
+            if test_name is None and step >= WRITE_BY - 1:
+                tools = ("write_test", "finish")  # D-206: reading on leaves no step to run it
             response = client.complete(
-                ModelRequest(STAGE, system_prompt(plan), tuple(messages), RED_TOOLS, plan.language)
+                ModelRequest(STAGE, system_prompt(plan), tuple(messages), tools, plan.language)
             )
             usage.record(
                 LlmUsage(
@@ -285,7 +341,7 @@ def reproduce(
                 run.tool_log.append(call.value)
                 messages.append(unusable_answer(STAGE, call))
                 continue
-            if call.name not in RED_TOOLS:
+            if call.name not in tools:
                 run.tool_log.append(f"{_log_name(call.name)}: rejected (not in allowlist)")
                 run.rejected_tool_calls.append(f"{call.name}: not in allowlist")
                 messages.append(Message("tool", f"rejected: tool {call.name!r} is not allowed"))
@@ -334,7 +390,7 @@ def reproduce(
                 run.tool_log.append(f"{call.name}: ok")
                 messages.append(Message("tool", untrusted_block(source_name, found)))
             elif call.name == "write_test":
-                name = str(call.args.get("filename", ""))
+                name = str(call.args.get("filename", "")).removeprefix(f"{SCRATCH}/")
                 if not plan.pack.test_name.match(name):
                     run.rejected_tool_calls.append(f"write_test: bad filename {name!r}")
                     run.tool_log.append("write_test: rejected (bad filename)")

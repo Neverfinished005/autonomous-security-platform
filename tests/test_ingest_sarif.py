@@ -172,6 +172,7 @@ FIXTURE_IDS = {
     "semgrep_sqli.sarif": "e5e04c27306eae8c",
     "semgrep_sqli_group.sarif": "e4336ee5a039cea7",
     "semgrep_sqli_node.sarif": "35cdd64331f438f0",  # Task 100 push 5's, from main's parser
+    "semgrep_sqli_ts.sarif": "039b4aae70853e1e",  # Task 203
     "semgrep_sqli_node_localdb.sarif": "9fcb73e23aba79d9",  # Task 109's, from main's parser
     "semgrep_sqli_real.sarif": "c9f3bb29df38cb8f",
     "semgrep_xss.sarif": "97b2b13fd686a5f2",

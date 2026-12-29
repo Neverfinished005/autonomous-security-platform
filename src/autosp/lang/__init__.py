@@ -1,9 +1,9 @@
 """Language packs (Task 064): what RED and the test runs need to know about a repo's language.
 
-Python, JavaScript (Task 100) and Java (Task 302). The verifier's half is separate
-(autosp.verifier.checks), so the agents never reach the code that judges them. A pack that can't
-do something says so (None, "unknown"), and the caller records it as not shown; nothing passes by
-default (D-045).
+Python, JavaScript (Task 100), TypeScript (Task 200) and Java (Task 302). The verifier's half is
+separate (autosp.verifier.checks), so the agents never reach the code that judges them. A pack that
+can't do something says so (None, "unknown"), and the caller records it as not shown; nothing passes
+by default (D-045).
 """
 
 from __future__ import annotations
@@ -68,8 +68,14 @@ def get_pack(language: str) -> LanguagePack:
     from autosp.lang.java import JAVA
     from autosp.lang.javascript import JAVASCRIPT
     from autosp.lang.python import PYTHON
+    from autosp.lang.typescript import TYPESCRIPT
 
-    packs: dict[str, LanguagePack] = {PYTHON.id: PYTHON, JAVASCRIPT.id: JAVASCRIPT, JAVA.id: JAVA}
+    packs: dict[str, LanguagePack] = {
+        PYTHON.id: PYTHON,
+        JAVASCRIPT.id: JAVASCRIPT,
+        TYPESCRIPT.id: TYPESCRIPT,  # Task 200 (D-200)
+        JAVA.id: JAVA,
+    }
     if language not in packs:
         raise ValueError(f"no language pack for {language!r}; autosp has {sorted(packs)}")
     return packs[language]

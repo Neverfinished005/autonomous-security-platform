@@ -100,7 +100,7 @@ from autosp.verifier.osv_rescan import OsvConfig
 from autosp.verifier.trigate import record_json
 from autosp.workspace import repo_paths
 
-PROMPT_VERSIONS = {"red": "red-v3", "blue": "blue-v2", "advisor": "advisor-v1"}
+PROMPT_VERSIONS = {"red": "red-v4", "blue": "blue-v3", "advisor": "advisor-v1"}
 BREAKER_LIMIT = 3  # Task 048: findings failing on the provider in a row before calls stop
 CLOSED_EVENTS = {State.ESCALATED: Event.ESCALATED, State.CLOSED_INCONCLUSIVE: Event.INCONCLUSIVE}
 

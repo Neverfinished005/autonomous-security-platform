@@ -1,0 +1,246 @@
+# Pinned Semgrep CE rule for JavaScript's Gate 3 re-scan (Task 100 push 5; D-039, D-054 style).
+# Offline only; never fetched. Cases: testapps/rule_cases/cwe89_cases.js (// ruleid / // ok).
+#
+# INPUT is any value a caller or a request can choose: a function or arrow parameter, or an
+# Express-style request's query, body, params, headers or cookies. SQL is text built from INPUT by
+# `+` or a template literal, inline or through variables. Only SQL reaching the first argument of
+# query, execute, run, get, all, each, prepare or raw is reported (exec only if the text reads as
+# SQL): a wrapper that passes its
+# own parameter straight to query() builds no SQL. Number(), parseInt() and parseFloat() clear it.
+#
+# run, get, all and each are also methods of caches, maps and web clients (Task 113, D-120).
+# There, and only there, a call is left out when its whole argument is shown not to be SQL: built
+# text, inline or in a `const`, that starts like a key or an address and has no space, quote,
+# bracket, `*` or `;`. Anything else is reported. Never add a library's name here.
+# Semgrep gives a regex a template literal without its closing } and `, so both are optional.
+rules:
+  - id: autosp.cwe89.js-sql-built-from-strings
+    message: SQL text built from a caller- or request-controlled value reaches a database query call (CWE-89)
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: {cwe: CWE-89}
+    mode: taint
+    pattern-sources:
+      - label: INPUT
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $FUNC(..., $ARG, ...) { ... }
+              - pattern-inside: |
+                  (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  async (..., $ARG, ...) => $BODY
+              - pattern-inside: |
+                  async (..., $ARG, ...) => { ... }
+              - pattern-inside: |
+                  (..., $ARG, ...) => { ... }
+              - pattern-inside: |
+                  async function $FUNC(..., $ARG, ...) { ... }
+          - focus-metavariable: $ARG
+      # a parameter taken apart where it is declared, ({ a, b: c }) and the like: each name (D-208)
+      - label: INPUT
+        patterns:
+          - pattern-either:
+              - pattern-inside: '(..., {..., $ARG, ...}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG, ...}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG, ...} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG, ...} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG, ...}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: $ARG, ...}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: $ARG, ...}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: $ARG, ...} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: $ARG, ...}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG = $D, ...}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG = $D, ...}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG = $D, ...} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $ARG = $D, ...}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., ...$ARG}, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., ...$ARG}, ...) { ... }'
+              - pattern-inside: '(..., {..., ...$ARG}: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., ...$ARG}: $T, ...) { ... }'
+              - pattern-inside: '(..., {..., ...$ARG} = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., ...$ARG} = $E, ...) { ... }'
+              - pattern-inside: '(..., {..., ...$ARG}: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., {..., ...$ARG}: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., [..., $ARG, ...], ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., [..., $ARG, ...], ...) { ... }'
+              - pattern-inside: '(..., [..., $ARG, ...]: $T, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., [..., $ARG, ...]: $T, ...) { ... }'
+              - pattern-inside: '(..., [..., $ARG, ...] = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., [..., $ARG, ...] = $E, ...) { ... }'
+              - pattern-inside: '(..., [..., $ARG, ...]: $T = $E, ...) => { ... }'
+              - pattern-inside: 'function $FUNC(..., [..., $ARG, ...]: $T = $E, ...) { ... }'
+              - pattern-inside: '(..., ...$ARG) => { ... }'
+              - pattern-inside: 'function $FUNC(..., ...$ARG) { ... }'
+              - pattern-inside: '(..., ...$ARG: $T) => { ... }'
+              - pattern-inside: 'function $FUNC(..., ...$ARG: $T) { ... }'
+          - pattern: $ARG
+      - label: INPUT
+        pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+      - label: SQL
+        requires: INPUT
+        pattern-either:
+          - pattern: '"..." + $X'
+          - pattern: '$X + "..."'
+          - pattern: '`...${$X}...`'
+      - label: SQLTEXT  # the same, and the text reads as SQL (D-209)
+        requires: INPUT
+        patterns:
+          - pattern-either:
+              - pattern: '"..." + $X'
+              - pattern: '$X + "..."'
+              - pattern: '`...${$X}...`'
+          - pattern: $S
+          - metavariable-regex:
+              metavariable: $S
+              regex: '(?is)(?!.*\bmatch\s*\(\s*\w*\s*[:)]).*(\bselect\b.*\bfrom\b|\binsert\s+(into|ignore|or)\b|\bupdate\b.*\bset\b|\bdelete\s+from\b|\bwhere\b|\bvalues\s*\(|\border\s+by\b|\b(create|drop|alter|truncate)\s+table\b|\bunion\s+(all\s+)?select\b)'
+      - label: STATEMENT  # any text that starts with an SQL keyword
+        patterns:
+          - pattern: $TEXT
+          - metavariable-regex:
+              metavariable: $TEXT
+              regex: (?is)^["'`][\s(]*(?:select|insert|update|delete|replace|with|create|drop|alter|merge|call|exec|execute|values|pragma|explain|/\*|--)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+    pattern-sinks:
+      - requires: SQL
+        patterns:
+          - pattern: $DB.$EXEC($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(query|execute|prepare|raw)$
+          - metavariable-regex:  # child_process.exec is a shell, not a database (cwe78.yml)
+              metavariable: $DB
+              regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)
+      - requires: SQL
+        patterns:
+          - pattern: $DB.$EXEC($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(run|get|all|each)$
+          - metavariable-regex:
+              metavariable: $DB
+              regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: $DB.$EXEC($TEXT, ...)
+                    - pattern: |
+                        const $Q = $TEXT;
+                        ...
+                - metavariable-regex:
+                    metavariable: $TEXT
+                    regex: |
+                      (?isx)^(?![\s\S]*(?:/\*|--))
+                      (?=["'`](?:
+                        \.{0,2}/[\w:]                        # a path: /api/, ./x, //host
+                      |                                      # or a word then : - or /, not SQL's
+                        (?!(?:select|insert|update|delete|replace|with|create|drop|alter|merge|call|exec
+                          |execute|values|pragma|explain|set|truncate|grant|revoke|do|declare|begin|use
+                          |show|upsert|from|if|while|return|print)\b)
+                        (?!(?:table|lock|comment|copy|load|listen|notify|unlisten|start|release|refresh
+                          |check|checkpoint|move|fetch|close|commit|rollback|savepoint|attach|detach
+                          |vacuum|analyze|analyse|reindex|cluster|discard|reset|describe|desc|rename
+                          |handler|optimize|repair|flush|install|import|export|prepare|deallocate
+                          |summarize|pivot|unpivot|end|abort|kill)\b(?!:))
+                        [a-z_]\w*[-:/]
+                      ))
+                      (?:
+                        `(?:[\w\-./:?&=%\#@~,+] | \$\{[^{}`"']*\})* (?:\$\{[^{}`"']*\}?)? `?
+                      |
+                        (?:"[\w\-./:?&=%\#@~,+]*" | '[\w\-./:?&=%\#@~,+]*')
+                        (?:\s*\+\s*(?:"[\w\-./:?&=%\#@~,+]*" | '[\w\-./:?&=%\#@~,+]*' | [\w$.?!()\[\]]+))*
+                      )$
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: $DB.$EXEC($TEXT, ...)
+                    - pattern: |
+                        const $Q = $TEXT;
+                        ...
+                        <... $DB.$EXEC($Q, ...) ...>;
+                - metavariable-regex:  # named like a database: report it
+                    metavariable: $DB
+                    regex: (?i)^(?![\s\S]*(?:db|database|sql|conn|pool|repo|knex|pg|stmt|statement|session|trx|tx|transaction|(?:^|\.)client$))
+                - metavariable-regex:
+                    metavariable: $TEXT
+                    regex: |
+                      (?isx)^(?![\s\S]*(?:/\*|--))
+                      (?=["'`](?!                             # one word, then a value: "item" + id
+                        (?:[a-jl-z]|se|sel|sele|selec|select|in|ins|inse|inser|insert|up|upd|upda|updat
+                          |update|de|del|dele|delet|delete|re|rep|repl|repla|replac|replace|wi|wit|with
+                          |cr|cre|crea|creat|create|dr|dro|drop|al|alt|alte|alter|me|mer|merg|merge|ca
+                          |cal|call|ex|exe|exec|execu|execut|execute|va|val|valu|value|values|pr|pra
+                          |prag|pragm|pragma|expl|expla|explai|explain|set|show|use|do|begin|grant
+                          |truncate|table|lock|copy|load|attach|from|if)
+                        (?:\$\{|["']))
+                        [a-z_]\w*(?:\$\{|["']))
+                      (?:
+                        `(?:[\w\-./:?&=%\#@~,+] | \$\{[^{}`"']*\})* (?:\$\{[^{}`"']*\}?)? `?
+                      |
+                        (?:"[\w\-./:?&=%\#@~,+]*" | '[\w\-./:?&=%\#@~,+]*')
+                        (?:\s*\+\s*(?:"[\w\-./:?&=%\#@~,+]*" | '[\w\-./:?&=%\#@~,+]*' | [\w$.?!()\[\]]+))*
+                      )$
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: $DB.$EXEC($TEXT, ...)
+                    - pattern: |
+                        const $Q = $TEXT;
+                        ...
+                        <... $DB.$EXEC($Q, ...) ...>;
+                - metavariable-regex:  # named like a database: report it
+                    metavariable: $DB
+                    regex: (?i)^(?![\s\S]*(?:db|database|sql|conn|pool|repo|knex|pg|stmt|statement|session|trx|tx|transaction|(?:^|\.)client$))
+                - metavariable-regex:  # an address in a variable, then a path: `${config.uri}/x/${id}`
+                    metavariable: $TEXT
+                    regex: |
+                      (?isx)^(?![\s\S]*(?:/\*|--))(?![\s\S]*\b(?:select|union|where|from|and|or)\b)
+                      `\$\{[\w$.]*(?:url|uri|href|origin|endpoint|host|hostname)\}(?=[\w\-.?]*/)
+                      (?:[\w\-./:?&=%\#@~,+] | \$\{[^{}`"']*\})* (?:\$\{[^{}`"']*\}?)? `?$
+      - requires: SQLTEXT  # exec() is also a shell's, an SSH client's and a RegExp's (D-209)
+        patterns:
+          - pattern: $DB.exec($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $DB
+              regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)
+      - requires: SQL and STATEMENT  # SQL reaches it after all: `uri` held a statement
+        patterns:
+          - pattern: $DB.$EXEC($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(run|get|all|each)$
+          - metavariable-regex:
+              metavariable: $DB
+              regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)

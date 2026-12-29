@@ -124,7 +124,7 @@ def _model() -> tuple[str, int]:
         return "not set", RED
     name = os.environ.get(f"{provider.upper()}_MODEL") or os.environ.get("MODEL_NAME") or ""
     label = name if name.startswith(provider) else f"{provider} {name}".strip()
-    if provider == "gemini":
+    if provider in ("gemini", "openrouter"):
         return f"{label} · dev model (test apps only)", WARN
     return label, VALUE
 
