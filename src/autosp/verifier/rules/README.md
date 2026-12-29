@@ -65,6 +65,8 @@ Python's rules hash is unchanged.
   the changed files (functions and their ranges, string-built SQL at query calls, shell text and
   HTML built from a parameter, stubbed bodies and every return, exports), because autosp adds no
   JavaScript parser. Tested in tests/test_javascript_audit.py.
+- `javascript/functions/functions.yml` is not a re-scan rule either: it only gives every function's
+  first and last line, for grouping (Task 114, D-121). Tested in tests/test_node_grouping.py.
 
 `--scan` uses `cwe89.yml` and `cwe79.yml` on a repo set to JavaScript (Task 112, D-119), so a change
 to either changes what customers' scans report as well as Gate 3. Known false alarm there: any

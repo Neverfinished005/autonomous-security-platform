@@ -58,6 +58,7 @@ from autosp.ingest import parse_sarif
 from autosp.ingest.sarif import IngestResult
 from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
+from autosp.node import functions, own_line
 from autosp.notify import Event, Notification, dispatch
 from autosp.policy import is_dependency_file
 from autosp.recommend import (
@@ -96,6 +97,7 @@ from autosp.verifier import VerificationResult, verify
 from autosp.verifier.checks import checks_for
 from autosp.verifier.dependency import verify_dependency_upgrade
 from autosp.verifier.osv_rescan import OsvConfig
+from autosp.verifier.trigate import record_json
 from autosp.workspace import repo_paths
 
 PROMPT_VERSIONS = {"red": "red-v3", "blue": "blue-v2", "advisor": "advisor-v1"}
@@ -868,13 +870,30 @@ class _Breaker:
         self.failures = self.failures + 1 if failed else 0
 
 
+def _plan_groups(
+    findings: list[Finding], cfg: PipelineConfig, deps: PipelineDeps
+) -> list[PlanItem]:
+    if cfg.tests.language != "javascript":
+        return grouping.plan(findings, cfg.repo)
+    usage = UsageLog()
+    where, unclear = functions.locate(
+        findings, cfg.repo, runner=deps.runner, usage=usage, job_id=cfg.assessment_id
+    )
+    with tenant_session(deps.dsn, cfg.tenant_id) as conn:
+        record_usage(conn, cfg.tenant_id, usage.events)
+        if unclear:  # these run alone
+            entry = {"assessment_id": cfg.assessment_id, "reasons": unclear}
+            append_audit(conn, cfg.tenant_id, "group.unclear", entry)
+    return grouping.plan(findings, cfg.repo, where)
+
+
 def _process_all(
     findings: list[Finding], cfg: PipelineConfig, deps: PipelineDeps
 ) -> list[FindingRun]:
     """Task 046: group by root cause when the tenant opted in; otherwise exactly as before."""
     policy = cfg.tenant_policy or load_tenant_policy(cfg.tenant_id)
     grouped = policy.grouping != "off"
-    items = grouping.plan(findings, cfg.repo) if grouped else [PlanItem((f,)) for f in findings]
+    items = _plan_groups(findings, cfg, deps) if grouped else [PlanItem((f,)) for f in findings]
     runs: list[FindingRun] = []
     breaker = _Breaker()
     for item in items:
@@ -986,6 +1005,7 @@ def _process_group(
 
     verified: list[FindingRun] = []
     failed: dict[str, str] = {}
+    human: dict[str, str] = {}  # Task 114: refused by the own-line check, never re-run alone
     if attempt.escalate:
         for run in alive:
             transition(run.job, State.ESCALATED)
@@ -995,15 +1015,17 @@ def _process_group(
         failed = {r.finding.finding_id: attempt.reason for r in alive}
     else:
         for run in alive:
-            reason = _verify_member(run, attempt, refs, group_id, cfg, deps)
+            reason = _verify_member(run, alive, attempt, refs, group_id, cfg, deps)
             if reason is None:
                 verified.append(run)
+            elif run.verification and run.verification.gates[-1].gate == own_line.GATE:
+                human[run.finding.finding_id] = reason
             else:
                 failed[run.finding.finding_id] = reason
 
     retry = [r for r in alive if r.finding.finding_id in failed]
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
-        outcome = "VERIFIED_FIXED" if verified and not retry else "SPLIT"
+        outcome = "VERIFIED_FIXED" if verified and not retry and not human else "SPLIT"
         append_audit(
             conn,
             cfg.tenant_id,
@@ -1012,9 +1034,13 @@ def _process_group(
                 "group_id": group_id,
                 "outcome": outcome if not attempt.escalate else "ESCALATED",
                 "verified": [r.finding.finding_id for r in verified],
-                "split": sorted(failed),
+                "split": sorted([*failed, *human]),
             },
         )
+    for run in (r for r in alive if r.finding.finding_id in human):
+        transition(run.job, State.ESCALATED)
+        _group_note(cfg, deps, group_id, run, "split", human[run.finding.finding_id])
+        _finish(cfg, deps, run)
     if verified and attempt.patch is not None:
         _finish_group(verified, group_id, attempt.patch, cfg, deps)
     for run in retry:  # Task 046: re-run alone once, with the reason recorded
@@ -1116,6 +1142,7 @@ def _group_attempt(
 
 def _verify_member(
     run: FindingRun,
+    alive: list[FindingRun],
     attempt: _GroupAttempt,
     refs: dict[str, str],
     group_id: str,
@@ -1137,6 +1164,22 @@ def _verify_member(
         runner=deps.runner,
         plan=cfg.tests,
     )
+    if cfg.tests.language == "javascript":  # Task 114, D-121: this can only refuse
+        refused = own_line.refuse(
+            run.finding,
+            [r.finding for r in alive if r is not run],
+            result,
+            cfg.repo,
+            attempt.patch,
+            _read_artifact(cfg.artifact_dir, refs[run.finding.finding_id]),
+            runner=deps.runner,
+            usage=run.usage,
+            job_id=run.job.job_id,
+            plan=cfg.tests,
+        )
+        if refused is not None:
+            result = refused
+            run.finding.verification_record = record_json(result)
     run.verification = result
     detail = {"outcome": result.outcome.value, "group_id": group_id}
     if result.outcome is VerificationOutcome.VERIFIED_FIXED:
@@ -1151,6 +1194,8 @@ def _verify_member(
         _persist(cfg, deps, run, "verification.completed", detail)
         return None
     _persist(cfg, deps, run, "verification.completed", detail)
+    if result.gates[-1].gate == own_line.GATE:
+        return f"{result.outcome.value}, a human must look: {result.gates[-1].details[0]}"
     failing = [f"{g.gate} {g.status}" for g in result.gates if g.status != "pass"]
     return f"{result.outcome.value} on the group patch ({', '.join(failing)})"
 

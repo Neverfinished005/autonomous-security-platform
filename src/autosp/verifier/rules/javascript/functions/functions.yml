@@ -1,0 +1,17 @@
+# Where JavaScript functions start and end (Task 114, D-121): grouping reads only the line ranges,
+# never a finding. Semgrep's `function` pattern also matches methods, getters, object methods and
+# generators. Not part of the re-scan or --scan: copy_rules() never copies this folder with
+# rules/javascript.
+rules:
+  - id: autosp.functions.range
+    message: function
+    severity: INFO
+    languages: [javascript]
+    pattern-either:
+      - pattern: function $F(...) { ... }
+      - pattern: function (...) { ... }
+      - pattern: (...) => $BODY
+      - pattern: (...) => { ... }
+      - pattern: async (...) => { ... }
+      - pattern: async function $F(...) { ... }
+      - pattern: function* $F(...) { ... }

@@ -91,7 +91,9 @@ Source: blueprint Part C.5-C.11.
     Tri-Gate stay per finding. Members the patch doesn't verify are split with reasons and re-run
     alone once. One PR, one approval, one merge per group (`job_groups`, migration 0006); retention
     and rollback act on the whole group. Shared work is recorded under the group id and split
-    equally in the ledger, marked "shared".
+    equally in the ledger, marked "shared". JavaScript (Task 114, D-121): `node/functions.py` finds
+    the functions with the pinned Semgrep, and `node/own_line.py` sends a member to a human when its
+    test turns out to prove another line.
   - Rollback (`rollback.py`, `python -m autosp rollback`, Task 045, Phase A4): a revert PR for a
     merged fix (and its merged regression test) built from GitHub's recorded trees; refuses the
     whole rollback if any file changed since; creates refs only, never merges. A human merge of

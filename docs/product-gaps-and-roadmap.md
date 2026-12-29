@@ -328,7 +328,7 @@ think it's worth doing. Section 3 ranks them.
   customer with a real backlog.
 - **Effort:** M (A3), M (B2).
 - **Worth it:** A3 is done (Task 046, 2026-10-31; dev tenant only, not yet on by default). B2 after
-  a partner has a backlog.
+  a partner has a backlog. JavaScript groups too since Task 114 (D-121), with the same default.
 
 ### L15. autosp's own vendor trust
 - **Where:** product.md (no SOC 2 for autosp yet; "SOC 2 readiness after launch", D-002);
