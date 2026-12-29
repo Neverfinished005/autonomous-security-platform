@@ -2,7 +2,9 @@
 
 The rules find server-side SQL injection and XSS. Code autosp could never prove a fix for is left
 out, counted and named: test files, bundled or minified files, browser code, and files that are not
-plain JavaScript. When the evidence is mixed the file is checked. Reads files, runs nothing.
+plain JavaScript. A folder named `test` or `vendor` is a reason to look, not to skip: the file is
+left out only if its text shows it is a test or a bundle (Task 113, D-120). When the evidence is
+mixed the file is checked. Reads files, runs nothing.
 """
 
 from __future__ import annotations
@@ -27,17 +29,40 @@ REASONS = (TEST, BUNDLED, BROWSER, OTHER, LINK)
 MAX_BYTES = 1_000_000  # nobody writes a bigger source file by hand: counted as bundled
 EXAMPLES = 20  # paths kept per reason in the record; the count is always the whole number
 
-_TEST_DIRS = frozenset(
-    "test tests __tests__ __mocks__ __fixtures__ fixtures spec specs e2e cypress".split()
-)
-_TEST_NAME = re.compile(r"(?:^|[._-])(?:test|tests|spec|specs|e2e|cy)\.[cm]?jsx?$", re.I)
-_BUNDLE_DIRS = frozenset("dist vendor vendors bower_components coverage .next .nuxt".split())
+# Names only a tool uses: enough on their own.
+_TEST_DIRS = frozenset("__tests__ __mocks__ __fixtures__ cypress".split())
+_TEST_NAME = re.compile(r"\.(?:test|tests|spec|specs|e2e|cy)\.[cm]?jsx?$", re.I)
+_BUNDLE_DIRS = frozenset("bower_components .next .nuxt lcov-report".split())
 _BUNDLE_NAME = re.compile(r"[._-](?:min|bundle|chunk)\.[cm]?js$", re.I)
 _BUNDLE_TEXT = re.compile(
     r"__webpack_(?:require|modules)__|webpackBootstrap|\bparcelRequire\b"
     r"|^//[#@] sourceMappingURL=",
     re.M,
 )
+# Names people also give to server code (routes/vendor/, routes/test/): the text must agree.
+_MAYBE_TEST_DIRS = frozenset("test tests fixtures spec specs e2e".split())
+_MAYBE_TEST_NAME = re.compile(r"(?:^|[_-])(?:test|tests|spec|specs|e2e|cy)\.[cm]?jsx?$", re.I)
+_MAYBE_BUNDLE_DIRS = frozenset("dist vendor vendors coverage".split())
+_TEST_PACKAGES = (
+    "node:test|mocha|chai|jest|@jest/globals|vitest|jasmine|ava|tap|tape|supertest|sinon|nock"
+    "|@playwright/test|cypress|@testing-library/[a-z-]+"
+)
+_LOADS_TEST = re.compile(
+    rf"(?:\brequire\s*\(|\bfrom|\bimport\s*\(|\bimport)\s*[\"'](?:{_TEST_PACKAGES})(?:/[\w./-]+)?[\"']"
+)
+# In code whose strings are blanked: describe("", ...), it("", ...), beforeEach(...), at line start.
+_CALLS_TEST = re.compile(
+    r"^[ \t]*(?:(?:describe|it|test|suite|context)(?:\.\w+)?\s*\(\s*\"\"\s*,"
+    r"|(?:beforeEach|afterEach|beforeAll|afterAll)\s*\()",
+    re.M,
+)
+_COMPILED = re.compile(  # written by a compiler or a library's build, never by hand
+    r"Object\.defineProperty\s*\(\s*exports\s*,\s*[\"']__esModule[\"']"
+    r"|\b(?:__importDefault|__importStar|_interopRequireDefault)\b"
+    r"|\btypeof\s+define\s*={2,3}\s*[\"']function[\"']\s*&&\s*define\.amd\b"
+)
+_OWN_FILES = re.compile(r"(?:\brequire\s*\(|\bfrom|\bimport\s*\(|\bimport)\s*[\"']\.\.?/")
+_LICENCE = re.compile(r"\A\s*/\*!|@(?:license|licence|preserve)\b", re.I)
 _BROWSER_DIRS = frozenset("public static assets wwwroot".split())
 # Comments, strings and template literals: a server file may print a page that names `window`.
 _TEXT = re.compile(
@@ -117,6 +142,15 @@ def _in(path: str, folders: frozenset[str]) -> bool:
     return any(part.lower() in folders for part in path.split("/")[:-1])
 
 
+def _is_built(text: str) -> bool:
+    """A file in dist/ or vendor/ that a compiler wrote, or somebody else's library."""
+    if _COMPILED.search(text):
+        return True
+    # A company's own files can carry a licence too: not if it loads server code or its neighbours.
+    ours = _SERVER.search(text) or _OWN_FILES.search(text)
+    return bool(_LICENCE.search(text)) and not ours
+
+
 def _is_minified(code: str) -> bool:
     """Most of the code (strings and comments aside) sits on lines no person writes."""
     long = sum(len(line) for line in code.splitlines() if len(line) > 1000)
@@ -128,12 +162,17 @@ def reason_to_skip(path: str, text: str) -> str | None:
     name = path.rsplit("/", 1)[-1]
     if _in(path, _TEST_DIRS) or _TEST_NAME.search(name):
         return TEST
+    maybe_test = _in(path, _MAYBE_TEST_DIRS) or bool(_MAYBE_TEST_NAME.search(name))
+    if maybe_test and _LOADS_TEST.search(text):
+        return TEST
     if _in(path, _BUNDLE_DIRS) or _BUNDLE_NAME.search(name):
         return BUNDLED
     if len(text) > MAX_BYTES or _BUNDLE_TEXT.search(text):
         return BUNDLED
     code = _TEXT.sub(lambda m: '""' if m[0][0] in "\"'`" else " ", text)
-    if _is_minified(code):
+    if maybe_test and _CALLS_TEST.search(code):
+        return TEST
+    if _is_minified(code) or (_in(path, _MAYBE_BUNDLE_DIRS) and _is_built(text)):
         return BUNDLED
     return BROWSER if _is_browser(path, text, code) else None
 

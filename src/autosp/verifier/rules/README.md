@@ -45,6 +45,9 @@ Python's rules hash is unchanged.
   first argument of `query`, `execute`, `run`, `get`, `all`, `each`, `exec`, `prepare` or `raw`.
   `Number()`, `parseInt()` and `parseFloat()` clear it; a call on a receiver named like
   `child_process` is a shell, not a database. Cases: `testapps/rule_cases/cwe89_cases.js`.
+  `run`, `get`, `all`, `each` and `exec` are also methods of caches, maps and web clients. Since
+  Task 113 (D-120) such a call is left out when its whole argument can only be a key or an address.
+  Unclear means reported. Don't add library names. Cases: `cwe89_shared_names_cases.js`.
 - `javascript/cwe78.yml` (Task 101, D-106): the same sources reaching text a shell reads (`exec`
   and `execSync`'s command, every argument under `shell: true`, the word after `sh -c`) or choosing
   the program (`execFile`, `execFileSync`, `spawn`, `spawnSync`, `fork`). An argv argument without
@@ -64,9 +67,8 @@ Python's rules hash is unchanged.
   JavaScript parser. Tested in tests/test_javascript_audit.py.
 
 `--scan` uses `cwe89.yml` and `cwe79.yml` on a repo set to JavaScript (Task 112, D-119), so a change
-to either changes what customers' scans report as well as Gate 3. Known false alarms there: a web
-request such as `axios.get(url)` matches the database call `get`, and any text with an HTML tag in
-it, such as a log message, counts as HTML.
+to either changes what customers' scans report as well as Gate 3. Known false alarm there: any
+text with an HTML tag in it, such as a log message, counts as HTML.
 
 Known limits for JavaScript, besides the ones above: taint is not followed through object
 properties set elsewhere or across modules. Since Task 101 the audit's stub check reads every

@@ -176,6 +176,11 @@ think it's worth doing. Section 3 ranks them.
   in browser code, TypeScript or templates, command injection, and a value passed from one function
   or file to another. JavaScript with a value built in one place and used in another is common, so
   expect misses.
+- **Update 2026-12-29 (Task 113, D-120):** the two `axios.get` false alarms are gone, along with cache
+  and map lookups, by looking at what the text can be, not at library names. 1 hit is left on the
+  clean copies (the `<body>` message, a false alarm). Server code in folders named `vendor`, `test`
+  and similar is now checked. Still reported although harmless: a key in a `let`, a key that starts
+  with an SQL word (`set:`), and a web request whose address has a space, a quote or a bracket.
 
 ### L6. Python version pinned to 3.11.9
 - **Where:** testing.py:27 and the same image elsewhere.
