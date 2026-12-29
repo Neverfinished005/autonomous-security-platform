@@ -147,3 +147,15 @@ const apart89ok = ({ dir, name }) => {
   // ok: autosp.cwe89.js-sql-built-from-strings
   return db.query(`SELECT * FROM ${fixed} WHERE name = ?`, [name]);
 };
+
+// exec() is a database's only when the text reads as SQL (D-209)
+function execIsSql(db, name) {
+  // ruleid: autosp.cwe89.js-sql-built-from-strings
+  db.exec(`DELETE FROM users WHERE name = '${name}'`);
+}
+function execIsNotSql(client, matcher, dir) {
+  // ok: autosp.cwe89.js-sql-built-from-strings
+  client.exec(`ls -l ${dir}`);
+  // ok: autosp.cwe89.js-sql-built-from-strings
+  return matcher.exec(`${dir}/x`);
+}

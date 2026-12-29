@@ -158,6 +158,17 @@ D-200).
   - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
     never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
   - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
+- **D-209 What the rules call SQL, and commands started elsewhere (2026-12-30, Rudra; JavaScript's and
+  Python's rules too, for the founder to review).** From scanning published bugs in four real apps:
+  - *exec()* is SQL only when the text reads as SQL; on a shell, shelljs or ssh receiver it is a
+    command. It had called nodejs-whisper's command injection SQL injection.
+  - *Python:* other clients' method and keyword names (`execute_statement(statement=...)`, `query`,
+    `read_sql`), only for text that reads as SQL. Found mem0's bug. Cypher is not SQL.
+  - *`js-command-text-from-input`:* a function named ...Command or ...Cmd that returns text built from
+    unquoted input, because this scanner can't follow it into the file that starts it. It relies on
+    the name; it also reports code whose caller may be safe.
+  - *Quoting helpers* are trusted by name (escapeArg, shQuote, safeInteger and the like added).
+  - 30 seconds per rule and file, not 5: a 5,000-line file timed out, which sends a fix to a human.
 - **D-208 Parameters taken apart in the signature are inputs (2026-12-29, Rudra; JavaScript's rules
   too, for the founder to review).** `({ a, b }: { a: string }) =>`, renamed, defaulted, nested, rest
   and list forms: each name bound there is an input for the CWE-78, 79 and 89 rules and for the audit's

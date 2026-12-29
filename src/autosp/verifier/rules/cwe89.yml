@@ -44,6 +44,19 @@ rules:
           - pattern: '"..." % $X'
           - pattern: '"...".format(...)'
           - pattern: 'f"..."'
+      - label: SQLTEXT  # the same, and the text reads as SQL (D-209)
+        requires: INPUT
+        patterns:
+          - pattern-either:
+              - pattern: '"..." + $X'
+              - pattern: '$X + "..."'
+              - pattern: '"..." % $X'
+              - pattern: '"...".format(...)'
+              - pattern: 'f"..."'
+          - pattern: $S
+          - metavariable-regex:
+              metavariable: $S
+              regex: '(?is)(?!.*\bmatch\s*\(\s*\w*\s*[:)]).*(\bselect\b.*\bfrom\b|\binsert\s+(into|ignore|or)\b|\bupdate\b.*\bset\b|\bdelete\s+from\b|\bwhere\b|\bvalues\s*\(|\border\s+by\b|\b(create|drop|alter|truncate)\s+table\b|\bunion\s+(all\s+)?select\b)'
     pattern-propagators:
       - pattern: $LIST.append($X)
         from: $X
@@ -66,3 +79,16 @@ rules:
           - metavariable-regex:
               metavariable: $EXEC
               regex: ^(execute|executemany|executescript|raw)$
+      - requires: SQLTEXT  # other clients' names, only for text that reads as SQL (D-209)
+        patterns:
+          - pattern-either:
+              - pattern: $DB.$EXEC($Q, ...)
+              - patterns:
+                  - pattern: $DB.$EXEC(..., $KW=$Q, ...)
+                  - metavariable-regex:
+                      metavariable: $KW
+                      regex: ^(statement|sql|query|query_string|operation|command)$
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(execute|execute_\w+|exec_driver_sql|query|run_query|sql|read_sql|read_sql_query|fetch|fetchrow|fetchval|fetch_all|fetch_one|fetchall|fetchone|command)$

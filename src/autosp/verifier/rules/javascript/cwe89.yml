@@ -4,7 +4,8 @@
 # INPUT is any value a caller or a request can choose: a function or arrow parameter, or an
 # Express-style request's query, body, params, headers or cookies. SQL is text built from INPUT by
 # `+` or a template literal, inline or through variables. Only SQL reaching the first argument of
-# query, execute, run, get, all, each, exec, prepare or raw is reported: a wrapper that passes its
+# query, execute, run, get, all, each, prepare or raw is reported (exec only if the
+# text reads as SQL): a wrapper that passes its
 # own parameter straight to query() builds no SQL. Number(), parseInt() and parseFloat() clear it.
 rules:
   - id: autosp.cwe89.js-sql-built-from-strings
@@ -35,109 +36,57 @@ rules:
         patterns:
           - pattern-either:
               - pattern-inside: '(..., {..., $ARG, ...}, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $ARG, ...}, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $ARG, ...}, ...) { ... }'
               - pattern-inside: '(..., {..., $ARG, ...}: $T, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $ARG, ...}: $T, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}: $T, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $ARG, ...}: $T, ...) { ... }'
               - pattern-inside: '(..., {..., $ARG, ...} = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $ARG, ...} = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $ARG, ...} = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $ARG, ...} = $E, ...) { ... }'
               - pattern-inside: '(..., {..., $ARG, ...}: $T = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $ARG, ...}: $T = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $ARG, ...}: $T = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $ARG, ...}: $T = $E, ...) { ... }'
               - pattern-inside: '(..., {..., $K: $ARG, ...}, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $K: $ARG, ...}, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $K: $ARG, ...}, ...) { ... }'
               - pattern-inside: '(..., {..., $K: $ARG, ...}: $T, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $K: $ARG, ...}: $T, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}: $T, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $K: $ARG, ...}: $T, ...) { ... }'
               - pattern-inside: '(..., {..., $K: $ARG, ...} = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $K: $ARG, ...} = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...} = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $K: $ARG, ...} = $E, ...) { ... }'
               - pattern-inside: '(..., {..., $K: $ARG, ...}: $T = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $K: $ARG, ...}: $T = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $K: $ARG, ...}: $T = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $K: $ARG, ...}: $T = $E, ...) { ... }'
               - pattern-inside: '(..., {..., $ARG = $D, ...}, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $ARG = $D, ...}, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $ARG = $D, ...}, ...) { ... }'
               - pattern-inside: '(..., {..., $ARG = $D, ...}: $T, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $ARG = $D, ...}: $T, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}: $T, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $ARG = $D, ...}: $T, ...) { ... }'
               - pattern-inside: '(..., {..., $ARG = $D, ...} = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $ARG = $D, ...} = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...} = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $ARG = $D, ...} = $E, ...) { ... }'
               - pattern-inside: '(..., {..., $ARG = $D, ...}: $T = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $ARG = $D, ...}: $T = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $ARG = $D, ...}: $T = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $ARG = $D, ...}: $T = $E, ...) { ... }'
               - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $K: {..., $ARG, ...}, ...}, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}, ...) { ... }'
               - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}: $T, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $K: {..., $ARG, ...}, ...}: $T, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}: $T, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}: $T, ...) { ... }'
               - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...} = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $K: {..., $ARG, ...}, ...} = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...} = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $K: {..., $ARG, ...}, ...} = $E, ...) { ... }'
               - pattern-inside: '(..., {..., $K: {..., $ARG, ...}, ...}: $T = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., $K: {..., $ARG, ...}, ...}: $T = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}: $T = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., $K: {..., $ARG, ...}, ...}: $T = $E, ...) { ... }'
               - pattern-inside: '(..., {..., ...$ARG}, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., ...$ARG}, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., ...$ARG}, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., ...$ARG}, ...) { ... }'
               - pattern-inside: '(..., {..., ...$ARG}: $T, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., ...$ARG}: $T, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., ...$ARG}: $T, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., ...$ARG}: $T, ...) { ... }'
               - pattern-inside: '(..., {..., ...$ARG} = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., ...$ARG} = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., ...$ARG} = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., ...$ARG} = $E, ...) { ... }'
               - pattern-inside: '(..., {..., ...$ARG}: $T = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., {..., ...$ARG}: $T = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., {..., ...$ARG}: $T = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., {..., ...$ARG}: $T = $E, ...) { ... }'
               - pattern-inside: '(..., [..., $ARG, ...], ...) => { ... }'
-              - pattern-inside: 'async (..., [..., $ARG, ...], ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., [..., $ARG, ...], ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., [..., $ARG, ...], ...) { ... }'
               - pattern-inside: '(..., [..., $ARG, ...]: $T, ...) => { ... }'
-              - pattern-inside: 'async (..., [..., $ARG, ...]: $T, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., [..., $ARG, ...]: $T, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., [..., $ARG, ...]: $T, ...) { ... }'
               - pattern-inside: '(..., [..., $ARG, ...] = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., [..., $ARG, ...] = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., [..., $ARG, ...] = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., [..., $ARG, ...] = $E, ...) { ... }'
               - pattern-inside: '(..., [..., $ARG, ...]: $T = $E, ...) => { ... }'
-              - pattern-inside: 'async (..., [..., $ARG, ...]: $T = $E, ...) => { ... }'
               - pattern-inside: 'function $FUNC(..., [..., $ARG, ...]: $T = $E, ...) { ... }'
-              - pattern-inside: 'async function $FUNC(..., [..., $ARG, ...]: $T = $E, ...) { ... }'
               - pattern-inside: '(..., ...$ARG) => { ... }'
-              - pattern-inside: 'async (..., ...$ARG) => { ... }'
               - pattern-inside: 'function $FUNC(..., ...$ARG) { ... }'
-              - pattern-inside: 'async function $FUNC(..., ...$ARG) { ... }'
               - pattern-inside: '(..., ...$ARG: $T) => { ... }'
-              - pattern-inside: 'async (..., ...$ARG: $T) => { ... }'
               - pattern-inside: 'function $FUNC(..., ...$ARG: $T) { ... }'
-              - pattern-inside: 'async function $FUNC(..., ...$ARG: $T) { ... }'
           - pattern: $ARG
       - label: INPUT
         pattern-either:
@@ -152,6 +101,17 @@ rules:
           - pattern: '"..." + $X'
           - pattern: '$X + "..."'
           - pattern: '`...${$X}...`'
+      - label: SQLTEXT  # the same, and the text reads as SQL (D-209)
+        requires: INPUT
+        patterns:
+          - pattern-either:
+              - pattern: '"..." + $X'
+              - pattern: '$X + "..."'
+              - pattern: '`...${$X}...`'
+          - pattern: $S
+          - metavariable-regex:
+              metavariable: $S
+              regex: '(?is)(?!.*\bmatch\s*\(\s*\w*\s*[:)]).*(\bselect\b.*\bfrom\b|\binsert\s+(into|ignore|or)\b|\bupdate\b.*\bset\b|\bdelete\s+from\b|\bwhere\b|\bvalues\s*\(|\border\s+by\b|\b(create|drop|alter|truncate)\s+table\b|\bunion\s+(all\s+)?select\b)'
     pattern-sanitizers:
       - pattern-either:
           - pattern: Number(...)
@@ -164,7 +124,11 @@ rules:
           - focus-metavariable: $Q
           - metavariable-regex:
               metavariable: $EXEC
-              regex: ^(query|execute|run|get|all|each|exec|prepare|raw)$
-          - metavariable-regex:  # child_process.exec is a shell, not a database (cwe78.yml)
+              regex: ^(query|execute|run|get|all|each|prepare|raw)$
+      - requires: SQLTEXT  # exec() is also a shell's, an SSH client's and a RegExp's (D-209)
+        patterns:
+          - pattern: $DB.exec($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
               metavariable: $DB
               regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)

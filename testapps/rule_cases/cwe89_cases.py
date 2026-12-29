@@ -160,3 +160,34 @@ def composed(db: object, column: str) -> object:
     query = sql.SQL("SELECT {} FROM users").format(sql.Identifier(column))
     # ok: autosp.cwe89.sql-built-from-strings
     return db.cursor().execute(query)
+
+
+# Other clients' method and argument names, for text that reads as SQL (D-209)
+def warehouse_delete(client, vector_id):
+    sql = f"DELETE FROM memories WHERE id = '{vector_id}'"
+    # ruleid: autosp.cwe89.sql-built-from-strings
+    client.statement_execution.execute_statement(statement=sql, wait_timeout="30s")
+
+
+def warehouse_query(client, name):
+    # ruleid: autosp.cwe89.sql-built-from-strings
+    return client.query("SELECT id FROM users WHERE name = '" + name + "'")
+
+
+def not_a_database(client, city):
+    # ok: autosp.cwe89.sql-built-from-strings
+    client.fetch(f"https://weather.example/{city}")
+    # ok: autosp.cwe89.sql-built-from-strings
+    return client.query(f"weather in {city}")
+
+
+def graph_query(graph, label):
+    # ok: autosp.cwe89.sql-built-from-strings
+    return graph.query(f"MATCH (n:{label}) WHERE n.id = $id RETURN n")
+
+
+def warehouse_bound(client, vector_id):
+    # ok: autosp.cwe89.sql-built-from-strings
+    client.execute_statement(
+        statement="DELETE FROM memories WHERE id = :id", parameters=[vector_id]
+    )

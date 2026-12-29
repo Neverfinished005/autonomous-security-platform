@@ -28,6 +28,7 @@ RULE_IDS = {
     "javascript": {
         "autosp.cwe89.js-sql-built-from-strings",
         "autosp.cwe78.js-command-built-from-input",
+        "autosp.cwe78.js-command-text-from-input",
         "autosp.cwe79.js-html-built-from-unescaped-input",
     },
 }
