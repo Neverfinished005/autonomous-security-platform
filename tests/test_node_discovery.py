@@ -16,6 +16,7 @@ from autosp.github.client import GitHubClient
 from autosp.ingest import parse_sarif
 from autosp.models import VerificationOutcome
 from autosp.node.discover import SPLIT
+from autosp.node.images import build_node_image
 from autosp.node.scan_files import (
     BROWSER,
     BUNDLED,
@@ -29,7 +30,7 @@ from autosp.node.scan_files import (
 from autosp.pipeline import PipelineDeps, run_scan
 from autosp.report import NO_FINDINGS
 from autosp.sandbox import SandboxResult, SandboxSpec
-from autosp.testplan import TestPlan
+from autosp.testplan import DEFAULT_NODE, TestPlan
 from autosp.verifier.rescan import FILES_DIFFER, RULES_DIR, copy_rules, rules_hash
 from tests.fake_github import fake_github
 from tests.osv_support import TEST_OSV
@@ -399,6 +400,7 @@ def test_real_semgrep_cannot_leave_a_file_out_silently(tmp_path: Path) -> None:
 def test_from_scan_to_verdict_with_scripted_models(
     postgres_dsn: str, tmp_path: Path, fix: str
 ) -> None:
+    build_node_image(DEFAULT_NODE)  # a fresh machine has none, whichever test runs first
     tenant = uuid.uuid4()
     with tenant_session(postgres_dsn, tenant) as conn:
         create_tenant(conn, tenant, "scan-js")
