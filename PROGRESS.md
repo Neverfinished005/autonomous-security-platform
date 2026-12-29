@@ -3,6 +3,15 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-29, Task 112 (D-119, amends D-044 for JavaScript), one push, no model called: `--scan`
+  finds SQL injection and XSS in server-side JavaScript with autosp's own two rules, picked by the
+  language setting (`autosp scan` gets `--language` and `--repo-policy`). Test, bundled, browser and
+  non-JavaScript files are left out and counted; a file Semgrep couldn't read is a scanner error,
+  never "no findings". On Task 110's planted copies: the 5 covered bugs found, B1 (command injection)
+  named as not covered; 3 hits on the clean copies, all false alarms. A1 and B2 went from `--scan` to
+  VERIFIED_FIXED with scripted answers, their known-bad fixes did not. Python's scan is unchanged.
+  Shared code: discovery.py, cli.py, evidence_pack.py, rescan.py. tasks/112. Follow-ups, not
+  started: web clients (`axios.get`) taken for database calls; Python's scan skips files silently.
 - 2026-12-28, Task 111 (D-118, amends D-039 for JavaScript), one push, no model called: Gate 3's
   re-scan no longer rejects two correct JavaScript fixes. It accepts `list.map(...).join("")` when
   every item is escaped, and compares the exact finding by its line instead of its rule and file. A

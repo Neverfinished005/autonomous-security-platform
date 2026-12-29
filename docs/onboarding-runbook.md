@@ -271,7 +271,9 @@ python -m autosp refresh-lock --repo <checkout> --authorization <scope document 
 - **autosp's own scanners** (Task 038): replace `--sarif results.sarif` below with `--scan`.
   Default classes become CWE-89,CWE-79,SCA. Scanner errors exit 7. `python -m autosp scan --repo
   <checkout> --tenant <id> --authorization <doc id> [--out f.json]` lists findings without
-  remediating; both print the coverage statement. Refresh the OSV database first (B0).
+  remediating; both print the coverage statement. Refresh the OSV database first (B0). For a
+  JavaScript repo the rules follow the language setting (Task 112): `--language javascript`, or
+  `language` in config/tenant_policies.toml (for `scan`, name its entry with `--repo-policy`).
 - **Code scanners** (SARIF):
   ```
   python -m autosp run --sarif results.sarif --repo <local checkout> --tenant <tenant id> \

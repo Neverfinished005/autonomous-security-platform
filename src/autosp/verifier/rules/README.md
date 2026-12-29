@@ -63,6 +63,11 @@ Python's rules hash is unchanged.
   HTML built from a parameter, stubbed bodies and every return, exports), because autosp adds no
   JavaScript parser. Tested in tests/test_javascript_audit.py.
 
+`--scan` uses `cwe89.yml` and `cwe79.yml` on a repo set to JavaScript (Task 112, D-119), so a change
+to either changes what customers' scans report as well as Gate 3. Known false alarms there: a web
+request such as `axios.get(url)` matches the database call `get`, and any text with an HTML tag in
+it, such as a log message, counts as HTML.
+
 Known limits for JavaScript, besides the ones above: taint is not followed through object
 properties set elsewhere or across modules. Since Task 101 the audit's stub check reads every
 return, as Python's does.

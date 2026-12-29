@@ -74,3 +74,41 @@ New, JavaScript only: `node/scan_files.py`, `node/discover.py`. No migration, no
 
 ## 9. Rollback
 Revert the pull request. Nothing is stored in a new format.
+
+## 10. Results
+On the same local copies as Task 110, with scripted answers and a fake GitHub. No model was called.
+
+**The 6 planted bugs, `--scan` only:**
+
+| Bug | Class | Found | Where |
+|---|---|---|---|
+| A1 | CWE-89 | Yes | `order-repository.js:55` |
+| A2 | CWE-89 | Yes | `order-repository.js:55` |
+| B1 | CWE-78 | No, not covered: the coverage statement names command injection | |
+| B2 | CWE-79 | Yes, on two lines (9 and 10) | `report.js` |
+| C1 | CWE-79 | Yes, plus the safe line 165 beside it | `addressController.js:163` |
+| C2 | CWE-89 | Yes | `HelperService.js:13` |
+
+**The clean copies, every hit judged by reading the code:**
+
+| Repo | JavaScript files checked | Left out: test, bundled, browser, not plain JavaScript | Hits | Verdict |
+|---|---|---|---|---|
+| A | 18 | 10, 0, 0, 15 | `order-service.js:68`, CWE-89 | False alarm: a web request, `axios.get(url)`, taken for a database call |
+| B | 11 | 12, 0, 0, 3 | `detect.js:34`, CWE-79 | False alarm: a message containing `<body>`; its values are counts |
+| C | 26 | 14, 2, 6, 36 | `addressController.js:148`, CWE-89 | False alarm: `axios.get(url)` again |
+
+So 3 hits on clean code, 3 false alarms. No file was unreadable.
+
+**From `--scan` to a verdict** (scope: the planted file):
+
+| Bug | Correct fix | Task 110's known-bad fix |
+|---|---|---|
+| A1 | VERIFIED_FIXED | NOT_FIXED |
+| B2 | VERIFIED_FIXED | NOT_FIXED |
+
+## 11. Known limits
+- **False alarms cost a run.** Each one starts RED, which should fail to reproduce it. The two `axios.get` ones have one cause. A follow-up could stop the rule from matching web clients. It isn't done here because Gate 3 uses the same rule.
+- **One bug can be two findings,** and then two pull requests: B2 is reported where the list is built and where the page is built. Python has the same limit.
+- **Misses:** a value passed from one function or file to another, anything in the left-out files, and any database call with a name outside the rule's list.
+- **The file picker is a set of rules of thumb.** The counts and paths are there so a person can check them.
+- **Python's `--scan` still has the silent gaps in section 4.** Follow-up for whoever owns Python.
