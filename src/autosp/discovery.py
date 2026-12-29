@@ -11,6 +11,9 @@ statement accompanies every discovery record.
 Task 065 (D-053): for autosp's own open-source outreach, an operator can add CodeQL with
 `--codeql OWNER/NAME`. It runs only after codeql.check_repository allows it (public, OSI-licensed,
 clean checkout of a commit hosted on GitHub.com); a refusal is a scanner error, never zero findings.
+
+Task 112 (D-119): a repo whose language setting is JavaScript gets JavaScript's rules and its own
+coverage statement (node/discover.py). Every other language is scanned as before.
 """
 
 from __future__ import annotations
@@ -47,22 +50,29 @@ DEFAULT_SCAN_CWES = ("CWE-89", "CWE-79", "SCA")  # what the built-in scanners ca
 # Gate 3 re-scan only (founder, 2026-12-22): CWE-78 findings come from customers' SARIF and CodeQL
 # outreach, never from `--scan`.
 RESCAN_ONLY_RULES = ("cwe78.yml",)
+CODEQL_PYTHON_ONLY = "--codeql has Python queries only: not for a JavaScript repository (D-053)"
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 Runner = Callable[[SandboxSpec], SandboxResult]
 
 
+def _osv_coverage(osv_db_date: str | None) -> str:
+    db = osv_db_date[:10] if osv_db_date else "unknown (database unavailable)"
+    return (
+        "osv-scanner checks dependencies in manifest and lock files it recognises, against an "
+        f"offline database dated {db}."
+    )
+
+
 def coverage_statement(osv_db_date: str | None, codeql: cq.CodeqlConfig | None = None) -> str:
     """The fixed coverage line printed with every discovery record (founder, 2026-10-22), plus
     one sentence when CodeQL ran (Task 065)."""
-    db = osv_db_date[:10] if osv_db_date else "unknown (database unavailable)"
     line = (
         "Built-in coverage is narrow. Semgrep runs 2 autosp rules for Python only: SQL built from "
         "strings reaching execute() (CWE-89) and HTML built from unescaped input (CWE-79). No "
-        "built-in rule detects IDOR or any other class. osv-scanner checks dependencies in "
-        "manifest and lock files it recognises, against an offline database dated "
-        f"{db}. These rules have been validated only on autosp's test apps. No findings does not "
-        "mean the code is secure."
+        f"built-in rule detects IDOR or any other class. {_osv_coverage(osv_db_date)} These rules "
+        "have been validated only on autosp's test apps. No findings does not mean the code is "
+        "secure."
     )
     if codeql is not None:
         line += (
@@ -97,6 +107,8 @@ class Discovery:
     code_findings: list[Finding] = field(default_factory=list)
     dependency_findings: list[Finding] = field(default_factory=list)
     codeql: dict[str, str] | None = None  # Task 065: the licence evidence CodeQL ran on
+    language: str | None = None  # Task 112: set, with `files`, for JavaScript only
+    files: dict[str, Any] | None = None  # how many files were checked, and left out by reason
 
     @property
     def any_error(self) -> bool:
@@ -109,6 +121,8 @@ class Discovery:
         }
         if self.codeql is not None:
             rec["codeql"] = self.codeql
+        if self.language is not None:
+            rec.update(language=self.language, files=self.files)
         return rec
 
     def lines(self) -> list[str]:
@@ -315,13 +329,27 @@ def discover(
     codeql: cq.CodeqlConfig | None = None,
     github_get: cq.GitHubGet = cq.github_get,
     codeql_image_ok: Callable[[str], bool] = image_present,
+    language: str = "python",
 ) -> Discovery:
     """Run the scanners and parse their output with the existing ingest code. No model calls.
-    CodeQL runs only when the operator named the GitHub repository (`codeql_repo`, Task 065)."""
+    CodeQL runs only when the operator named the GitHub repository (`codeql_repo`, Task 065).
+    language: the operator's setting, never guessed from the repo; it picks Semgrep's rules."""
     usage = usage or UsageLog()
     osv_cfg = osv or load_osv()
-    sem, sarif = run_semgrep(repo, runner=runner, usage=usage, job_id=job_id,
-                             scanner=scanner or load_scanner())  # fmt: skip
+    files: dict[str, Any] | None = None
+    if language == "javascript":
+        from autosp.node import discover as javascript
+
+        if codeql_repo is not None:
+            raise ValueError(CODEQL_PYTHON_ONLY)
+        sem, sarif, files = javascript.run_semgrep(
+            repo, runner=runner, usage=usage, job_id=job_id, scanner=scanner or load_scanner()
+        )
+        coverage = javascript.coverage(_osv_coverage(db_status(osv_cfg)[0]))
+    else:
+        sem, sarif = run_semgrep(repo, runner=runner, usage=usage, job_id=job_id,
+                                 scanner=scanner or load_scanner())  # fmt: skip
+        coverage = ""
     scanners = [sem]
     codeql_sarif: bytes | None = None
     evidence: dict[str, str] | None = None
@@ -339,10 +367,12 @@ def discover(
     ran = cq_cfg if codeql_sarif is not None else None
     found = Discovery(
         scanners,
-        coverage_statement(db_status(osv_cfg)[0], ran),
+        coverage or coverage_statement(db_status(osv_cfg)[0], ran),
         merge_sarif([d for d in (sarif, codeql_sarif) if d is not None]),
         osv_raw,
         codeql=evidence,
+        language=language if files is not None else None,
+        files=files,
     )
     if sarif is not None:
         sem.findings = len(parse_sarif(sarif, assessment_id).findings)
