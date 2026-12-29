@@ -29,7 +29,8 @@ The reason is kept in the audit log (`group.unclear`).
 4. **It adds refusals only.** A member still needs VERIFIED_FIXED from the same three gates first, so what VERIFIED_FIXED means does not change.
 5. **A function is known by its name and first line,** so two functions with one name never mix.
 6. **Two lines of one bug that the fix escapes twice go to a human:** each line alone then hides the other's proof.
-7. **Only for `language = "javascript"`.** TypeScript stays ungrouped until its owner asks for it.
+7. **Gate 3 is not loosened for groups.** See the limits in section 9.
+8. **Only for `language = "javascript"`.** TypeScript stays ungrouped until its owner asks for it.
 
 ## 5. Shared code
 `grouping.py` (an optional argument) and `pipeline.py` (pass the locator; ask for the own-line check in a group). Python and Java take the same path as before. No migration, no new dependency.
@@ -39,7 +40,7 @@ A2 (the sort column), command injection in `--scan`, the XSS rule's false alarms
 
 ## 7. Acceptance criteria
 1. Two lines of one bug: one group, one pull request, both findings named on it with their own results.
-2. Two separate bugs in one function and a fix for one: only that one is on the pull request.
+2. Two separate bugs in one function and a fix for one: the other is never marked fixed and never on a pull request.
 3. Same class in different functions, or different classes in one function: not grouped.
 4. Arrow functions, class methods, nested functions, code outside any function, a file that can't be parsed: tested.
 5. A member that can't be reproduced leaves the group, with its reason, and is not on the pull request.
