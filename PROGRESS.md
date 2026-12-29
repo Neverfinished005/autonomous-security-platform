@@ -99,6 +99,17 @@ Resume from: AGENTS.md, then this file.
   the next blockers are native modules (sqlite3, bcrypt), A's self-started docker-compose
   Postgres, and a 1179-package unpack on Windows Docker. MongoDB recorded as not supported (gaps
   L3). tasks/105 sections 7 and 8 have the table and the proposals; no new brief (founder).
+- 2026-12-26, Task 200 (D-200), one push: TypeScript on the founder's Node base (Rudra's pack,
+  D-100). The Task 200 brief plans Tasks 200-204 and was approved with Rudra's answers. Node strips
+  types itself on 22, 24 and 26 (offsets kept, so the tracer reads .ts files unchanged); autosp's
+  new resolve hook `docker/node-test/autosp/ts-hooks.cjs`, preloaded in every Node process of a
+  TypeScript run, resolves `./x.js` and `./x` to `x.ts`, folder `index.ts`, and tsconfig
+  `paths`/`baseUrl` through `extends`, inside the repo only. `TypeScriptPack(JavaScriptPack)` is
+  registered; RED's test stays CommonJS; check-repo warns about `.tsx` and syntax Node can't strip.
+  testapps/ts_plain_app passes on all three images and can't load without the hook. `run` still
+  refuses TypeScript until its verifier checks (Task 202). No new dependency.
+  Next: Task 201 brief (non-erasable syntax through the repo's own `typescript`, source-mapped
+  E2, RED for TypeScript).
 - 2026-12-25, Task 104 (D-110), one push: pnpm and yarn 1 lock files for JavaScript. pnpm-lock.yaml
   9.0 and yarn.lock v1 are read into the same hash-checked install as package-lock.json, with a
   hoisted node_modules autosp builds and checks (no manager runs for tests); berry, other versions,

@@ -56,8 +56,8 @@ MAX_ARGS = 20
 NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")  # a uv extra or group
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 ENV_RESERVED = re.compile(r"PATH|HOME|PYTHON.*|LD_.*|AUTOSP_.*", re.I)  # autosp's or the loader's
-# Task 100, D-101: languages whose tests run on the shared Node base (TypeScript adds itself here).
-NODE_LANGUAGES = frozenset({"javascript"})
+# Task 100, D-101: languages whose tests run on the shared Node base; TypeScript since Task 200.
+NODE_LANGUAGES = frozenset({"javascript", "typescript"})
 DEFAULT_NODE = "24"
 # Task 100 (D-102): an operator's npm_skip_install_scripts entry, exact name@version
 NPM_SPEC = re.compile(
@@ -202,7 +202,11 @@ class TestPlan:
     @property
     def env(self) -> tuple[tuple[str, str], ...]:
         if self.on_node or self.on_java:  # a writable home (vitest keeps a token file there)
-            return (("HOME", "/tmp"), *self.test_env)
+            # Task 200: a pack's own preload (TypeScript's resolve hook) in every Node process;
+            # NODE_OPTIONS is autosp's (NODE_ENV_RESERVED), so a repo's test_env can't change it
+            opts = getattr(self.pack, "node_options", "")
+            own = (("NODE_OPTIONS", opts),) if opts else ()
+            return (("HOME", "/tmp"), *own, *self.test_env)
         base = (("PYTHONDONTWRITEBYTECODE", "1"),)
         return base + ((("PYTHONPATH", DEPS_TARGET),) if self.deps_dir else ()) + self.test_env
 

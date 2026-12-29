@@ -1,0 +1,7 @@
+{
+  "name": "autosp-ts-plain-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 200): a plain TypeScript app with no dependencies",
+  "engines": { "node": ">=22" }
+}

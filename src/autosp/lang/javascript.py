@@ -45,6 +45,7 @@ class JavaScriptPack:
     test_name = re.compile(r"^[a-z0-9_]{1,40}\.test\.cjs$")
     test_name_hint = "*.test.cjs"
     red_test_kind = "Node.js node:test (CommonJS)"
+    node_options = ""  # a subclass's preload for every Node process (TypeScript, Task 200)
 
     def red_note(self, runner: str) -> str:
         note = (
