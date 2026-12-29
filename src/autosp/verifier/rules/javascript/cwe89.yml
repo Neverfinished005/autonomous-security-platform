@@ -4,9 +4,15 @@
 # INPUT is any value a caller or a request can choose: a function or arrow parameter, or an
 # Express-style request's query, body, params, headers or cookies. SQL is text built from INPUT by
 # `+` or a template literal, inline or through variables. Only SQL reaching the first argument of
-# query, execute, run, get, all, each, prepare or raw is reported (exec only if the
-# text reads as SQL): a wrapper that passes its
+# query, execute, run, get, all, each, prepare or raw is reported (exec only if the text reads as
+# SQL): a wrapper that passes its
 # own parameter straight to query() builds no SQL. Number(), parseInt() and parseFloat() clear it.
+#
+# run, get, all and each are also methods of caches, maps and web clients (Task 113, D-120).
+# There, and only there, a call is left out when its whole argument is shown not to be SQL: built
+# text, inline or in a `const`, that starts like a key or an address and has no space, quote,
+# bracket, `*` or `;`. Anything else is reported. Never add a library's name here.
+# Semgrep gives a regex a template literal without its closing } and `, so both are optional.
 rules:
   - id: autosp.cwe89.js-sql-built-from-strings
     message: SQL text built from a caller- or request-controlled value reaches a database query call (CWE-89)
@@ -112,6 +118,12 @@ rules:
           - metavariable-regex:
               metavariable: $S
               regex: '(?is)(?!.*\bmatch\s*\(\s*\w*\s*[:)]).*(\bselect\b.*\bfrom\b|\binsert\s+(into|ignore|or)\b|\bupdate\b.*\bset\b|\bdelete\s+from\b|\bwhere\b|\bvalues\s*\(|\border\s+by\b|\b(create|drop|alter|truncate)\s+table\b|\bunion\s+(all\s+)?select\b)'
+      - label: STATEMENT  # any text that starts with an SQL keyword
+        patterns:
+          - pattern: $TEXT
+          - metavariable-regex:
+              metavariable: $TEXT
+              regex: (?is)^["'`][\s(]*(?:select|insert|update|delete|replace|with|create|drop|alter|merge|call|exec|execute|values|pragma|explain|/\*|--)
     pattern-sanitizers:
       - pattern-either:
           - pattern: Number(...)
@@ -124,11 +136,111 @@ rules:
           - focus-metavariable: $Q
           - metavariable-regex:
               metavariable: $EXEC
-              regex: ^(query|execute|run|get|all|each|prepare|raw)$
+              regex: ^(query|execute|prepare|raw)$
+          - metavariable-regex:  # child_process.exec is a shell, not a database (cwe78.yml)
+              metavariable: $DB
+              regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)
+      - requires: SQL
+        patterns:
+          - pattern: $DB.$EXEC($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(run|get|all|each)$
+          - metavariable-regex:
+              metavariable: $DB
+              regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: $DB.$EXEC($TEXT, ...)
+                    - pattern: |
+                        const $Q = $TEXT;
+                        ...
+                - metavariable-regex:
+                    metavariable: $TEXT
+                    regex: |
+                      (?isx)^(?![\s\S]*(?:/\*|--))
+                      (?=["'`](?:
+                        \.{0,2}/[\w:]                        # a path: /api/, ./x, //host
+                      |                                      # or a word then : - or /, not SQL's
+                        (?!(?:select|insert|update|delete|replace|with|create|drop|alter|merge|call|exec
+                          |execute|values|pragma|explain|set|truncate|grant|revoke|do|declare|begin|use
+                          |show|upsert|from|if|while|return|print)\b)
+                        (?!(?:table|lock|comment|copy|load|listen|notify|unlisten|start|release|refresh
+                          |check|checkpoint|move|fetch|close|commit|rollback|savepoint|attach|detach
+                          |vacuum|analyze|analyse|reindex|cluster|discard|reset|describe|desc|rename
+                          |handler|optimize|repair|flush|install|import|export|prepare|deallocate
+                          |summarize|pivot|unpivot|end|abort|kill)\b(?!:))
+                        [a-z_]\w*[-:/]
+                      ))
+                      (?:
+                        `(?:[\w\-./:?&=%\#@~,+] | \$\{[^{}`"']*\})* (?:\$\{[^{}`"']*\}?)? `?
+                      |
+                        (?:"[\w\-./:?&=%\#@~,+]*" | '[\w\-./:?&=%\#@~,+]*')
+                        (?:\s*\+\s*(?:"[\w\-./:?&=%\#@~,+]*" | '[\w\-./:?&=%\#@~,+]*' | [\w$.?!()\[\]]+))*
+                      )$
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: $DB.$EXEC($TEXT, ...)
+                    - pattern: |
+                        const $Q = $TEXT;
+                        ...
+                        <... $DB.$EXEC($Q, ...) ...>;
+                - metavariable-regex:  # named like a database: report it
+                    metavariable: $DB
+                    regex: (?i)^(?![\s\S]*(?:db|database|sql|conn|pool|repo|knex|pg|stmt|statement|session|trx|tx|transaction|(?:^|\.)client$))
+                - metavariable-regex:
+                    metavariable: $TEXT
+                    regex: |
+                      (?isx)^(?![\s\S]*(?:/\*|--))
+                      (?=["'`](?!                             # one word, then a value: "item" + id
+                        (?:[a-jl-z]|se|sel|sele|selec|select|in|ins|inse|inser|insert|up|upd|upda|updat
+                          |update|de|del|dele|delet|delete|re|rep|repl|repla|replac|replace|wi|wit|with
+                          |cr|cre|crea|creat|create|dr|dro|drop|al|alt|alte|alter|me|mer|merg|merge|ca
+                          |cal|call|ex|exe|exec|execu|execut|execute|va|val|valu|value|values|pr|pra
+                          |prag|pragm|pragma|expl|expla|explai|explain|set|show|use|do|begin|grant
+                          |truncate|table|lock|copy|load|attach|from|if)
+                        (?:\$\{|["']))
+                        [a-z_]\w*(?:\$\{|["']))
+                      (?:
+                        `(?:[\w\-./:?&=%\#@~,+] | \$\{[^{}`"']*\})* (?:\$\{[^{}`"']*\}?)? `?
+                      |
+                        (?:"[\w\-./:?&=%\#@~,+]*" | '[\w\-./:?&=%\#@~,+]*')
+                        (?:\s*\+\s*(?:"[\w\-./:?&=%\#@~,+]*" | '[\w\-./:?&=%\#@~,+]*' | [\w$.?!()\[\]]+))*
+                      )$
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: $DB.$EXEC($TEXT, ...)
+                    - pattern: |
+                        const $Q = $TEXT;
+                        ...
+                        <... $DB.$EXEC($Q, ...) ...>;
+                - metavariable-regex:  # named like a database: report it
+                    metavariable: $DB
+                    regex: (?i)^(?![\s\S]*(?:db|database|sql|conn|pool|repo|knex|pg|stmt|statement|session|trx|tx|transaction|(?:^|\.)client$))
+                - metavariable-regex:  # an address in a variable, then a path: `${config.uri}/x/${id}`
+                    metavariable: $TEXT
+                    regex: |
+                      (?isx)^(?![\s\S]*(?:/\*|--))(?![\s\S]*\b(?:select|union|where|from|and|or)\b)
+                      `\$\{[\w$.]*(?:url|uri|href|origin|endpoint|host|hostname)\}(?=[\w\-.?]*/)
+                      (?:[\w\-./:?&=%\#@~,+] | \$\{[^{}`"']*\})* (?:\$\{[^{}`"']*\}?)? `?$
       - requires: SQLTEXT  # exec() is also a shell's, an SSH client's and a RegExp's (D-209)
         patterns:
           - pattern: $DB.exec($Q, ...)
           - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $DB
+              regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)
+      - requires: SQL and STATEMENT  # SQL reaches it after all: `uri` held a statement
+        patterns:
+          - pattern: $DB.$EXEC($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(run|get|all|each)$
           - metavariable-regex:
               metavariable: $DB
               regex: ^(?![\s\S]*child_?process)(?!(cp|proc)$)

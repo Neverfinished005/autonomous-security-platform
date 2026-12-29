@@ -168,8 +168,19 @@ think it's worth doing. Section 3 ranks them.
 - **Update 2026-12-28 (Task 111, D-118):** two correct-fix shapes the JavaScript re-scan rejected are
   accepted: escaping inside `list.map(...).join("")`, and a fix beside another reported line in the
   same file. Still rejected although correct: an allowlisted sort column, `join()` with no text,
-  `reduce`, and a list built on one line and joined on another. **`--scan` still has no JavaScript
-  rules**, so autosp can't find JavaScript bugs by itself: a separate follow-up.
+  `reduce`, and a list built on one line and joined on another.
+- **Update 2026-12-29 (Task 112, D-119):** `--scan` finds SQL injection and XSS in server-side
+  JavaScript. On 6 bugs planted in copies of 3 public repos it found the 5 it covers; the sixth is
+  command injection. On the clean copies it gave 3 hits, all false alarms: two web requests
+  (`axios.get(url)`) taken for database calls, and a message containing `<body>`. Not found: anything
+  in browser code, TypeScript or templates, command injection, and a value passed from one function
+  or file to another. JavaScript with a value built in one place and used in another is common, so
+  expect misses.
+- **Update 2026-12-29 (Task 113, D-120):** the two `axios.get` false alarms are gone, along with cache
+  and map lookups, by looking at what the text can be, not at library names. 1 hit is left on the
+  clean copies (the `<body>` message, a false alarm). Server code in folders named `vendor`, `test`
+  and similar is now checked. Still reported although harmless: a key in a `let`, a key that starts
+  with an SQL word (`set:`), and a web request whose address has a space, a quote or a bracket.
 
 ### L6. Python version pinned to 3.11.9
 - **Where:** testing.py:27 and the same image elsewhere.
@@ -202,7 +213,7 @@ think it's worth doing. Section 3 ranks them.
   058), and nothing may claim a rate until then.
 
 ### L8. Built-in detection is narrow
-- **Where:** discovery.py:45-49 coverage statement ("Semgrep runs 2 autosp rules for Python
+- **Where (Python; JavaScript: the 2026-12-29 update under L5):** discovery.py coverage statement ("Semgrep runs 2 autosp rules for Python
   only"); src/autosp/verifier/rules/cwe89.yml and cwe79.yml; no CWE-639 rule on purpose
   (rules/README.md); registry packs not shipped until counsel reviews the Semgrep Rules License
   (ROADMAP backlog, founder 2026-10-22).
@@ -317,7 +328,7 @@ think it's worth doing. Section 3 ranks them.
   customer with a real backlog.
 - **Effort:** M (A3), M (B2).
 - **Worth it:** A3 is done (Task 046, 2026-10-31; dev tenant only, not yet on by default). B2 after
-  a partner has a backlog.
+  a partner has a backlog. JavaScript groups too since Task 114 (D-121), with the same default.
 
 ### L15. autosp's own vendor trust
 - **Where:** product.md (no SOC 2 for autosp yet; "SOC 2 readiness after launch", D-002);

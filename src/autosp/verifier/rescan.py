@@ -212,12 +212,7 @@ def scan_tree(
         src.mkdir()
         tree_builder(src)
         copy_rules(rules, ws / "rules")
-        command: tuple[str, ...] = SEMGREP
-        if verify:
-            manifest = file_manifest(src)
-            (ws / MANIFEST).write_bytes(manifest)
-            digest = hashlib.sha256(manifest).hexdigest()
-            command = ("sh", "-c", _CHECKED, "autosp-scan", digest, *SEMGREP)
+        command = checked_command(ws, src, SEMGREP) if verify else SEMGREP
         readable_by_sandbox(ws)
         spec = SandboxSpec(
             image=scanner.image,
@@ -239,6 +234,14 @@ def scan_tree(
             if not (verify and files_differ(result)):
                 return parse_output(result, src)
         return Scan(False, error=DIFFER_ERROR)
+
+
+def checked_command(ws: Path, src: Path, command: tuple[str, ...]) -> tuple[str, ...]:
+    """The command, run only if the container sees src's files exactly as autosp wrote them."""
+    manifest = file_manifest(src)
+    (ws / MANIFEST).write_bytes(manifest)
+    digest = hashlib.sha256(manifest).hexdigest()
+    return ("sh", "-c", _CHECKED, "autosp-scan", digest, *command)
 
 
 def file_manifest(src: Path) -> bytes:

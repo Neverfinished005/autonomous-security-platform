@@ -397,6 +397,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="recommendations for what was found (advice, not verified fixes; calls the model)",
     )
     sc.add_argument("--model-factory", default="env", help="used only with --advise")
+    sc.add_argument(
+        "--language",
+        choices=["python", "javascript"],
+        help="which rules to scan with (default: the tenant policy's language, else python)",
+    )
+    sc.add_argument("--repo-policy", help="use this repo entry of tenant_policies.toml")
     _codeql_flag(sc)
     t = sub.add_parser("tenant", help="operator: add tenants, map GitHub App installations")
     tsub = t.add_subparsers(dest="tenant_command", required=True)
@@ -747,7 +753,17 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
     if not args.authorization.strip():
         print("rejected: no authorization basis given", file=sys.stderr)
         return 3
-    found = discovery.discover(args.repo, "scan-only", codeql_repo=args.codeql)
+    try:
+        language = args.language or load_settings(args.tenant, args.repo_policy).get("language")
+    except TestSetupError as exc:
+        print(f"rejected: {exc}", file=sys.stderr)
+        return 3
+    if args.codeql and language == "javascript":
+        print(f"rejected: {discovery.CODEQL_PYTHON_ONLY}", file=sys.stderr)
+        return 3
+    found = discovery.discover(
+        args.repo, "scan-only", codeql_repo=args.codeql, language=language or "python"
+    )
     entry = {"scope": "scan-only", "repo": args.repo.name, "authorization": args.authorization}
     with tenant_session(dsn, args.tenant) as conn:
         append_audit(conn, args.tenant, "discovery.completed", {**entry, **found.record()})
@@ -935,6 +951,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ScopeError, TestSetupError) as exc:  # e.g. an assessment id unfit for branch names
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
+    if args.codeql and cfg.tests.language == "javascript":
+        print(f"rejected: {discovery.CODEQL_PYTHON_ONLY}", file=sys.stderr)
+        return 3
     try:
         factory = load_factory(args.model_factory)
     except providers.ProviderConfigError as exc:
@@ -944,7 +963,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     found = None
     try:
         if args.scan:
-            found = discovery.discover(args.repo, args.assessment, codeql_repo=args.codeql)
+            found = discovery.discover(
+                args.repo, args.assessment, codeql_repo=args.codeql, language=cfg.tests.language
+            )
             print("\n".join(found.lines()))
             results = run_scan(cfg, deps, found)
         elif args.osv is not None:

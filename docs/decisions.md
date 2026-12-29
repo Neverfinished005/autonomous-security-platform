@@ -36,6 +36,7 @@ D-115 (2026-12-27) Node images on Debian trixie, glibc 2.41 (amends D-101 and D-
 D-116 (2026-12-27) a suite's own database address, setup commands and memory (amends D-051, D-105);
 D-117 (2026-12-28) a model answer without a usable tool call is never a finish;
 D-118 (2026-12-28) JavaScript's re-scan compares the exact finding (amends D-039 for JavaScript);
+D-119 (2026-12-29) `--scan` for JavaScript, and what it leaves out is counted (amends D-044);
 D-300 to D-305 (2026-12-24, with the Task 300 brief) the Java pack: images, autosp-run compile and
 tests, a hash-pinned dependency lock, E2 by a Java agent, the SQLi Gate 2 rule for JDBC, Gate 3
 through Semgrep; D-306 (2026-12-24) push.sh reuses a verify pass for `-u origin <current branch>`
@@ -65,6 +66,18 @@ D-200).
   fixed. tar in testapps/node_native_app was not deliberate and is fixed by an override.
 
 ## DECIDED
+- **D-119 `--scan` for JavaScript (DECIDED 2026-12-29, founder, with Task 112; amends D-044 for
+  JavaScript).** Every other language is scanned as before.
+  - *Rules:* autosp's own rules/javascript/cwe89.yml and cwe79.yml, the ones Gate 3 uses. Picked by
+    the operator's language setting, never guessed from the repo. No public Semgrep rule is copied.
+  - *Command injection* stays out, as for Python (2026-12-22). The coverage statement names it.
+  - *Left out and counted, never silently:* test files, bundled or minified files, browser code,
+    files that aren't plain JavaScript, and symbolic links. Mixed evidence means the file is checked.
+  - *Semgrep's own skipping is switched off* (.semgrepignore, 1 MB limit, default ignore list,
+    `nosemgrep`), and autosp checks Semgrep's list of the files it read.
+  - *A scanner error,* never "no findings": a file that could not be read or parsed (findings in the
+    others are kept), and a repo with no JavaScript file left to check.
+  - *CodeQL* (D-053) is refused for JavaScript: its queries here are for Python only.
 - **D-118 JavaScript's re-scan compares the exact finding (DECIDED 2026-12-28, founder, with Task 111;
   amends D-039 for JavaScript, D-107's re-scan rule).** Python, TypeScript and Java keep D-039's
   comparison by rule, file and function.

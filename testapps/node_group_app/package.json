@@ -1,0 +1,8 @@
+{
+  "name": "autosp-node-group-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "autosp test app (Task 114): several findings of one class in one function (CWE-79)",
+  "main": "src/list.js",
+  "engines": { "node": ">=22" }
+}

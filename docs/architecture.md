@@ -45,6 +45,9 @@ Source: blueprint Part C.5-C.11.
     run Semgrep (autosp's committed rules) and osv-scanner in the offline sandbox; output feeds the
     existing ingest. `discovery.completed` audit entry; every record carries the coverage statement;
     no findings is never "clean", a scanner error is never zero findings.
+  - For a JavaScript repo (`node/discover.py`, `node/scan_files.py`, Task 112, D-119): JavaScript's
+    CWE-89 and CWE-79 rules on the server-side files autosp picks; the rest is counted by reason, and
+    a file Semgrep didn't fully read is a scanner error. Own coverage statement.
   - CodeQL for outreach (`codeql.py`, Task 065, D-053): `--codeql OWNER/NAME` adds CodeQL to
     discovery for a public, OSI-licensed GitHub.com repository only (checked through GitHub's API
     and the checkout before it runs). Local `autosp-codeql` image (scripts/setup-codeql.sh), sandbox
@@ -88,7 +91,9 @@ Source: blueprint Part C.5-C.11.
     Tri-Gate stay per finding. Members the patch doesn't verify are split with reasons and re-run
     alone once. One PR, one approval, one merge per group (`job_groups`, migration 0006); retention
     and rollback act on the whole group. Shared work is recorded under the group id and split
-    equally in the ledger, marked "shared".
+    equally in the ledger, marked "shared". JavaScript (Task 114, D-121): `node/functions.py` finds
+    the functions with the pinned Semgrep, and `node/own_line.py` sends a member to a human when its
+    test turns out to prove another line.
   - Rollback (`rollback.py`, `python -m autosp rollback`, Task 045, Phase A4): a revert PR for a
     merged fix (and its merged regression test) built from GitHub's recorded trees; refuses the
     whole rollback if any file changed since; creates refs only, never merges. A human merge of
