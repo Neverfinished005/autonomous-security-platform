@@ -17,3 +17,4 @@ local under artifacts/evidence/ (not committed).
 | 2026-10-31 | [2026-10-31-grouping.md](2026-10-31-grouping.md) | Task 046: 13/15 findings verified across 5 groups (one PR each); split path did not fire live; 6 of 11 attempts interrupted by provider failures, not counted |
 | 2026-11-02 | [2026-11-02-provider-resilience.md](2026-11-02-provider-resilience.md) | Task 048: 5/5 unpaced runs finished, 15/15 verified; 5 retries, all HTTP 429; the interruption path did not fire live |
 | 2026-12-28 | [2026-12-28-task-110-free-preparation.md](2026-12-28-task-110-free-preparation.md) | Task 110, no model: 6 planted JavaScript bugs with scripted answers. Known-bad fixes 6/6 rejected; correct fixes 3/6 verified, 3 wrongly rejected; 0 real findings confirmed |
+| 2026-12-30 | [2026-12-30-published-bugs-scan.md](2026-12-30-published-bugs-scan.md) | autosp's own rules on published bugs, no model: 0 of 10 unseen; 5 of 5 on the four apps the rules were changed for |

@@ -3,6 +3,8 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-30, scanner on published bugs (D-208, D-209), not pushed, no model: 5 of 5 on four apps after
+  changing the rules for them, **0 of 10 on an unseen set**. docs/reliability/2026-12-30-published-bugs-scan.md.
 - 2026-12-29, Task 205 (D-205 to D-207), not pushed: autosp on a real published bug with free models.
   App: a private copy of code-review-mcp-server 1.5.1 (MIT, GHSA-jq3q-62jc-fqq9, TypeScript), with our
   own tests added and a hidden check autosp never sees. 3 runs, prompts changed between them: E0, E0,

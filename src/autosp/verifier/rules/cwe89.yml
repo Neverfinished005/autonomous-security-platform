@@ -79,6 +79,13 @@ rules:
           - metavariable-regex:
               metavariable: $EXEC
               regex: ^(execute|executemany|executescript|raw)$
+      - requires: SQL  # raw SQL inside SQLAlchemy, wherever it is used afterwards (D-209)
+        patterns:
+          - pattern-either:
+              - pattern: sqlalchemy.text($Q, ...)
+              - pattern: sqlalchemy.sql.text($Q, ...)
+              - pattern: sqlalchemy.literal_column($Q, ...)
+          - focus-metavariable: $Q
       - requires: SQLTEXT  # other clients' names, only for text that reads as SQL (D-209)
         patterns:
           - pattern-either:

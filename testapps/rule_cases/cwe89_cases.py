@@ -191,3 +191,17 @@ def warehouse_bound(client, vector_id):
     client.execute_statement(
         statement="DELETE FROM memories WHERE id = :id", parameters=[vector_id]
     )
+
+
+def search_vector(value):
+    from sqlalchemy import func, text
+
+    # ruleid: autosp.cwe89.sql-built-from-strings
+    return func.websearch_to_tsquery(text("'simple'"), text(f"'{value}'"))
+
+
+def search_bound(value):
+    from sqlalchemy import text
+
+    # ok: autosp.cwe89.sql-built-from-strings
+    return text("SELECT id FROM users WHERE name = :name").bindparams(name=value)
