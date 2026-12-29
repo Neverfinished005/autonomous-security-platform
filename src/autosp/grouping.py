@@ -5,6 +5,9 @@ enclosing function (Python `ast`). Two findings at the exact same file:line neve
 triage already suppresses the second as a duplicate, with its reason recorded. An unparseable file,
 a location outside any function and dependency findings run alone. Every input finding comes out in
 exactly one plan item; grouping never drops one. No model is involved.
+
+JavaScript's functions are found by the pinned scanner (node/functions.py, Task 114, D-121), which
+the pipeline hands to plan() as `where`.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from pathlib import Path
 from autosp.ingest.sca import SCA_CATEGORY
 from autosp.models import Finding
 
+Where = dict[str, str]  # finding id -> "<file>:<function>"; not in it: runs alone
 MAX_GROUP = 10  # keeps the PR reviewable; a larger set becomes several groups
 
 
@@ -25,7 +29,7 @@ class PlanItem:
     key: str | None = None  # "<class>:<file>:<function>"; None means the finding runs alone
 
 
-def _split_location(location: str) -> tuple[str, int] | None:
+def split_location(location: str) -> tuple[str, int] | None:
     head, sep, tail = location.rpartition(":")
     return (head.replace("\\", "/"), int(tail)) if sep and tail.isdigit() else None
 
@@ -53,7 +57,7 @@ def _innermost(tree: ast.AST, line: int) -> str | None:
 
 def enclosing_function(repo: Path, location: str) -> str | None:
     """`<file>:<function>` for a location, or None when it can't be told for certain."""
-    parsed = _split_location(location)
+    parsed = split_location(location)
     if parsed is None:
         return None
     rel, line = parsed
@@ -69,16 +73,22 @@ def enclosing_function(repo: Path, location: str) -> str | None:
     return f"{rel}:{function}" if function else None
 
 
-def plan(findings: list[Finding], repo: Path) -> list[PlanItem]:
-    """Every finding exactly once, in first-seen order. Groups have 2 to MAX_GROUP members."""
+def plan(findings: list[Finding], repo: Path, where: Where | None = None) -> list[PlanItem]:
+    """Every finding exactly once, in first-seen order. Groups have 2 to MAX_GROUP members.
+    `where`: each finding's function, already known; None: read the repo's Python."""
     keyed: dict[str, list[Finding]] = {}
     order: list[str | Finding] = []
     for f in findings:
-        where = None if f.category == SCA_CATEGORY else enclosing_function(repo, f.location)
-        if where is None:
+        if f.category == SCA_CATEGORY:
+            function = None
+        elif where is not None:
+            function = where.get(f.finding_id)
+        else:
+            function = enclosing_function(repo, f.location)
+        if function is None:
             order.append(f)
             continue
-        key = f"{f.category}:{where}"
+        key = f"{f.category}:{function}"
         if key not in keyed:
             keyed[key] = []
             order.append(key)
