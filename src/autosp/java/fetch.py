@@ -44,9 +44,14 @@ def one(opener: urllib.request.OpenerDirector, out: Path, name: str, url: str) -
     for attempt in range(1, 4):
         try:
             with opener.open(url, timeout=60) as res:
+                length = res.headers.get("Content-Length")
                 data = res.read(MAX_FILE + 1)
             if len(data) > MAX_FILE:
                 raise FetchError(f"{url}: over {MAX_FILE >> 20} MiB")
+            # read(n) returns what came when a connection ends early, with no IncompleteRead:
+            # a cut-off jar would only fail the host's hash check. Fetch it again instead.
+            if length is not None and length.isdigit() and int(length) != len(data):
+                raise OSError(f"{len(data)} of {length} bytes")
             (out / name).write_bytes(data)
             return
         except (urllib.error.URLError, TimeoutError, OSError) as exc:

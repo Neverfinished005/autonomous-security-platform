@@ -44,6 +44,26 @@ rules:
         from: $X
         to: $LIST
     pattern-sanitizers:
+      # Task 111: a whole list.map(...).join("fixed text") in which every item is escaped. The
+      # callback's body must be, character for character, one escaping call on a plain value, or a
+      # template literal whose every ${...} is one. Not taint mode's job: its match inside a nested
+      # callback is not reliable, so accepting any template here would pass `<li>${x}</li>`. (Semgrep
+      # leaves a template's closing backtick off the metavariable's text.) No further method may be
+      # called on the result: .replace("a", () => raw) would add text unseen.
+      - patterns:
+          - pattern-either:
+              - pattern: '$L.map(($P) => $BODY).join("...")'
+              - pattern: '$L.map(($P) => { return $BODY; }).join("...")'
+          - metavariable-regex: {metavariable: $L, regex: '^[\w$]+(\.[\w$]+)*$'}
+          - pattern-not-inside: $A.map(...).join(...).$M(...)
+          - metavariable-regex:
+              metavariable: $BODY
+              regex: '(?s)(^`([^`$\\]|\$(?!\{)|\$\{\s*([\w$]+\.)?(escape|escapeHtml|htmlEscape|escapeXml|encodeHtml|htmlEncode|sanitize|sanitizeHtml)\((String\([\w$]+(\.[\w$]+)*\)|[\w$]+(\.[\w$]+)*)\)\s*\})*`?$|^([\w$]+\.)?(escape|escapeHtml|htmlEscape|escapeXml|encodeHtml|htmlEncode|sanitize|sanitizeHtml)\((String\([\w$]+(\.[\w$]+)*\)|[\w$]+(\.[\w$]+)*)\)$)'
+      - patterns:
+          - pattern: '$L.map($F).join("...")'
+          - metavariable-regex: {metavariable: $L, regex: '^[\w$]+(\.[\w$]+)*$'}
+          - pattern-not-inside: $A.map(...).join(...).$M(...)
+          - metavariable-regex: {metavariable: $F, regex: '^(escape|escapeHtml|htmlEscape|escapeXml|encodeHtml|htmlEncode|sanitize|sanitizeHtml)$'}
       - pattern-either:
           - pattern: Number(...)
           - pattern: parseInt(...)

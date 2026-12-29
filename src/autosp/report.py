@@ -212,6 +212,8 @@ RESCAN_MEANING = {
     "re-check this finding.** It only checked that the patch introduced no new ERROR findings.",
     "fail": "fail: see the details below.",
     "error": "**error: the scanner could not run, so nothing was re-checked; this is not a pass.**",
+    "unclear": "**unclear: a similar line is still reported and could be this finding, so a human "
+    "must decide; this is not a pass.**",
 }
 
 
@@ -257,6 +259,13 @@ def rescan_lines(record: dict[str, Any] | None, profile: str = "tri-gate") -> li
     lines = [f"- Gate 3 scanner re-scan: {RESCAN_MEANING.get(status, status)}"]
     if record.get("finding_still_reported"):
         lines.append("  - still reported: " + "; ".join(record["finding_still_reported"]))
+    if record.get("match_unclear"):
+        lines.append("  - unclear: " + "; ".join(record["match_unclear"]))
+    if record.get("other_findings_left"):
+        lines.append(
+            "  - **other reported lines this fix does not touch** (reported before it too; not "
+            "checked, not fixed): " + "; ".join(record["other_findings_left"])
+        )
     if record.get("new_error_hits"):
         lines.append("  - new ERROR findings: " + "; ".join(record["new_error_hits"]))
     if record.get("error"):

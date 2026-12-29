@@ -126,7 +126,8 @@ think it's worth doing. Section 3 ranks them.
   D is still NOT READY: the script setting, then its own Postgres settings and those failing tests.
 - **Update (Task 109, 2026-12-27, D-116):** a suite can have its database at a fixed localhost address
   and login, setup commands and up to 4 GB. A is READY on a copy with its lock refreshed: 3 of the 5
-  (B narrowed). D reaches its database, then 56 of its own tests fail; E needs a Babel build step.
+  (B narrowed). D reaches its database, then 56 of its own tests fail, the same 56 without
+  autosp (tasks/109 section 17); E needs a Babel build step.
 
 ### L5. Python only
 - **Where:** evidence_pack.py:29 (`LANGUAGE_NOTE`); docs/stack-estimate.md lists the 8
@@ -164,6 +165,11 @@ think it's worth doing. Section 3 ranks them.
   Also not covered: HTML a function returns inside an object rather than as a string (no HTML
   output is seen, so it goes to a human), and taint from one function or module into another in
   Gate 3's re-scan (Semgrep CE follows a value within one function).
+- **Update 2026-12-28 (Task 111, D-118):** two correct-fix shapes the JavaScript re-scan rejected are
+  accepted: escaping inside `list.map(...).join("")`, and a fix beside another reported line in the
+  same file. Still rejected although correct: an allowlisted sort column, `join()` with no text,
+  `reduce`, and a list built on one line and joined on another. **`--scan` still has no JavaScript
+  rules**, so autosp can't find JavaScript bugs by itself: a separate follow-up.
 
 ### L6. Python version pinned to 3.11.9
 - **Where:** testing.py:27 and the same image elsewhere.

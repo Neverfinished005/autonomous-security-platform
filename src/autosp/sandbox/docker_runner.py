@@ -139,6 +139,7 @@ class SandboxSpec:
     env: tuple[tuple[str, str], ...] = field(default=())
     service: str | None = None  # D-051: test runs only; "postgres"
     service_env: str = ""  # the variable that gets the service's URL
+    service_url: str = "uri"  # its form: "uri" (Python, Node) or "jdbc" (Java, Task 305)
     service_login: ServiceLogin | None = None  # Task 109: set = the service is at localhost
     setup: tuple[tuple[str, ...], ...] = ()  # Task 109: argv lists run before the tests
     setup_env: tuple[tuple[str, str], ...] = ()  # what setup sees: the plan's env, never a tracer's
@@ -225,6 +226,8 @@ def validate(spec: SandboxSpec) -> None:
             raise SandboxPolicyError(f"service {spec.service!r}: {sorted(SERVICES)} for test runs")
         if not _ENV_NAME.fullmatch(spec.service_env) or _ENV_RESERVED.fullmatch(spec.service_env):
             raise SandboxPolicyError(f"service variable {spec.service_env[:40]!r} is not allowed")
+        if spec.service_url not in ("uri", "jdbc"):
+            raise SandboxPolicyError(f"service URL form {spec.service_url[:20]!r}: uri or jdbc")
     if spec.service_login is not None:
         check_login(spec.service, spec.service_login)
     check_setup(spec.setup)
@@ -489,6 +492,23 @@ def _service_ready(name: str, service: str, login: ServiceLogin) -> bool:
     return False
 
 
+def service_url(service: str, form: str, login: ServiceLogin, host: str) -> str:
+    """The URL a test run gets for its service. "uri" (Python, Node): user and password in the
+    authority. "jdbc" (Java, Task 305): user and password as URL options, as JDBC drivers read
+    them. MySQL 8.4 logs in with caching_sha2_password, which over a connection without TLS needs
+    the server's RSA key, so Connector/J may fetch it (allowPublicKeyRetrieval) and TLS is off
+    (sslMode=DISABLED, which replaced useSSL=false). The database is this run's alone."""
+    scheme = "mysql" if service == "mysql" else "postgresql"
+    password = quote(login.password, safe="")
+    where = f"{host}:{login.port}/{login.database}"
+    if form == "jdbc":
+        url = f"jdbc:{scheme}://{where}?user={quote(login.user, safe='')}&password={password}"
+        return url + (
+            "&sslMode=DISABLED&allowPublicKeyRetrieval=true" if service == "mysql" else ""
+        )
+    return f"{scheme}://{login.user}:{password}@{where}"
+
+
 def _run_with_service(spec: SandboxSpec) -> SandboxResult:
     """D-051: the one place a test run joins a network. By default a fresh `--internal` network for
     this run alone, with only this run's Postgres or MySQL on it (alias `db`, random password, data
@@ -522,10 +542,7 @@ def _with_database(
             why = started.stderr.strip()[-500:] or "not ready in time"
             return SandboxResult(125, "", f"autosp: the {service} service failed: {why}",
                                  False, 0.0, name)  # fmt: skip
-        scheme = "mysql" if service == "mysql" else "postgresql"
-        host = "db" if net else "localhost"
-        password = quote(login.password, safe="")
-        url = f"{scheme}://{login.user}:{password}@{host}:{login.port}/{login.database}"
+        url = service_url(service, spec.service_url, login, "db" if net else "localhost")
         test = replace(spec, env=(*spec.env, (spec.service_env, url)))
         args = build_run_args(test, name)
         args[args.index("--network") + 1] = net or f"container:{db}"

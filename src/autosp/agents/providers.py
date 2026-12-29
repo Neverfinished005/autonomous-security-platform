@@ -1,9 +1,9 @@
 """Provider-agnostic model layer (Task 022).
 
-`from_env()` selects the provider (MODEL_PROVIDER = gemini | anthropic), the model name
-(GEMINI_MODEL / ANTHROPIC_MODEL, falling back to MODEL_NAME) and the key (GEMINI_API_KEY /
-ANTHROPIC_API_KEY). Each agent run gets a fresh transport wrapped in `ResilientModelClient`, which
-adds backoff on rate limits / transient errors and never retries auth errors. Free-tier providers
+`from_env()` selects the provider (MODEL_PROVIDER = gemini | openrouter | anthropic), the model name
+(GEMINI_MODEL / OPENROUTER_MODEL / ANTHROPIC_MODEL, falling back to MODEL_NAME) and the key
+(GEMINI_API_KEY / OPENROUTER_API_KEY / ANTHROPIC_API_KEY). OpenRouter runs free models only (D-205).
+Each agent run gets a fresh transport wrapped in `ResilientModelClient`, which adds backoff on rate limits / transient errors and never retries auth errors. Free-tier providers
 may only be pointed at `testapps/` or an explicit allowlist of our own test repos.
 
 Never logged: API keys, prompts, model output. Logged: provider, stage, attempt, wait, and the HTTP
@@ -22,12 +22,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from autosp.agents.model_client import ModelClient, ModelRequest, ModelResponse, ToolCall
+from autosp.agents.model_client import (
+    Message,
+    ModelClient,
+    ModelRequest,
+    ModelResponse,
+    NoCall,
+    ToolCall,
+)
 
 log = logging.getLogger("autosp.agents.providers")
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TESTAPPS = REPO_ROOT / "testapps"
-DEV_PROVIDERS = frozenset({"gemini"})  # free tier: development only (D-036)
+DEV_PROVIDERS = frozenset({"gemini", "openrouter"})  # free tiers: development only (D-036, D-205)
 DEV_MAX_ATTEMPTS = 8  # enough to outlast a per-minute limit, within max_total_wait (Task 048)
 DEV_MAX_DELAY_S = 60.0
 # Task 058: operator setting for the free dev provider only (overloaded free endpoints); the paid
@@ -35,8 +42,17 @@ DEV_MAX_DELAY_S = 60.0
 DEV_RETRY_BUDGET_VAR = "AUTOSP_DEV_RETRY_BUDGET_S"
 DEV_RETRY_BUDGET_S = 120.0
 MAX_DEV_RETRY_BUDGET_S = 3600.0
-KEY_VARS = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
-MODEL_VARS = {"gemini": "GEMINI_MODEL", "anthropic": "ANTHROPIC_MODEL"}
+KEY_VARS = {
+    "gemini": "GEMINI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
+MODEL_VARS = {
+    "gemini": "GEMINI_MODEL",
+    "openrouter": "OPENROUTER_MODEL",
+    "anthropic": "ANTHROPIC_MODEL",
+}
+FREE_SUFFIX = ":free"  # how OpenRouter marks a model that costs nothing
 
 
 # ---------- errors a transport raises ----------
@@ -72,6 +88,25 @@ class ProviderUnavailable(ProviderError):
         self.waited = waited
 
 
+class ModelRefused(ProviderUnavailable):
+    """D-117: the model declined. It stops this finding only, like an outage: it says nothing about
+    the code. Raised by the agent after the call's usage is recorded, so its cost still counts."""
+
+    def __init__(self, stage: str) -> None:
+        super().__init__(f"the model refused the {stage} request", NoCall.REFUSED.value, 1)
+
+
+def unusable_answer(stage: str, answer: NoCall) -> Message:
+    """What the agent tells the model after an answer without a usable tool call. A refusal is not
+    argued with: it raises ModelRefused."""
+    if answer is NoCall.REFUSED:
+        raise ModelRefused(stage)
+    if answer is NoCall.CUT_OFF:
+        text = "Your last answer was cut off at the output limit and nothing in it was run. "
+        return Message("user", text + "Send one shorter tool call.")
+    return Message("user", "Your last answer had no tool call, so nothing was run. Send one.")
+
+
 class ProviderConfigError(ValueError):
     """Missing or invalid provider configuration (names the variable, never its value)."""
 
@@ -104,7 +139,7 @@ def classify_http_status(
 
 @dataclass(frozen=True)
 class TransportResult:
-    tool_call: ToolCall
+    tool_call: ToolCall | NoCall
     model: str
     input_tokens: int
     output_tokens: int
@@ -115,7 +150,8 @@ class ProviderTransport(Protocol):
     """One instance per agent run. `send` makes one provider call for one ModelRequest.
 
     Contract (README "Model provider interface"):
-    - return exactly one ToolCall; `finish` with no args when the model gives none or declines;
+    - return exactly one ToolCall, and only from an answer the model completed; otherwise the NoCall
+      that says why (no tool call, cut off, refused), never a made-up `finish` (D-117);
     - report real token counts from the provider response;
     - raise RateLimited / TransientError / AuthError (use `classify_http_status`) and never put the
       key, prompt or response body in an exception message.
@@ -287,11 +323,22 @@ def from_env() -> ProviderFactory:
     model = os.environ.get(model_var, "").strip() or os.environ.get("MODEL_NAME", "").strip()
     if not model:
         raise ProviderConfigError(f"{model_var} (or MODEL_NAME) is not set")
+    if provider == "openrouter":  # D-205: never a model that can charge the account
+        paid = [m for m in model_list(model) if not m.endswith(FREE_SUFFIX)]
+        if paid or not model_list(model):
+            raise ProviderConfigError(
+                f"{model_var} may only name free models (ending in {FREE_SUFFIX}), comma separated"
+            )
     key_var = KEY_VARS[provider]
     key = os.environ.get(key_var, "").strip()
     if not key:
         raise ProviderConfigError(f"{key_var} is not set; it is required for {provider}")
     return ProviderFactory(provider, model, key, TRANSPORTS[provider], _dev_retry_budget())
+
+
+def model_list(model: str) -> list[str]:
+    """OPENROUTER_MODEL's names in order: the next one is tried when one is busy."""
+    return [m.strip() for m in model.split(",") if m.strip()]
 
 
 def _dev_retry_budget() -> float:

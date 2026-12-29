@@ -3,6 +3,24 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-28, Task 111 (D-118, amends D-039 for JavaScript), one push, no model called: Gate 3's
+  re-scan no longer rejects two correct JavaScript fixes. It accepts `list.map(...).join("")` when
+  every item is escaped, and compares the exact finding by its line instead of its rule and file. A
+  doubtful match goes to a human; another reported line left in the file is named in the report and
+  the pull request as not checked. On Task 110's six bugs: B2 and C1's correct fixes are verified
+  (5 of 6 now; A2's sort column is still rejected), 6 of 6 known-bad fixes and 6 new ones are not.
+  Shared code: rescan.py, trigate.py, report.py; off for Python, TypeScript and Java. tasks/111.
+  Follow-ups, not started: A2 (send a recognised allowlist to a human) and JavaScript rules for
+  `--scan`.
+- 2026-12-28, Task 110 free preparation (section 9 step 3), docs only, no model called: 6 planted
+  JavaScript bugs, scripted answers. Known-bad fixes: 6 of 6 rejected. Correct fixes: 3 of 6 verified;
+  A2, B2 and C1 were wrongly rejected (an allowlisted sort column; escaping inside `list.map()`;
+  another hit from the same rule in the same file). 0 real findings confirmed in A, B and C. B2 and C1
+  are fixed in Task 111. Results:
+  docs/reliability/2026-12-28-task-110-free-preparation.md. Steps 4 to 6 stay ON HOLD: no budget.
+- 2026-12-28, Task 110 section 7 (D-117), shared code: a model answer with no tool call, a cut-off
+  answer or a refusal is recorded as itself, never as finished and never as a pass. Claude is asked
+  for a tool call, not forced. Fake responses only; no model was called.
 - 2026-12-28, Tasks 202 and 203 (D-202, D-203): all three gates for TypeScript, for SQL injection, XSS
   and command injection. Gate 2 is JavaScript's rules on the compiled code. Gate 3 is JavaScript's
   audit and re-scan read as TypeScript, removed public methods, and the repo's own type check: a fix
@@ -22,10 +40,11 @@ Resume from: AGENTS.md, then this file.
   database (Postgres or MySQL, no network at all), `test_setup` commands before every test run, and
   `test_memory_mb` up to 4096. A failed setup is never a pass or a reproduction, runs without the
   tracer, and a fix that changes what it uses goes to a human. check-repo names the setting that
-  helps. Fixed: check-repo called a suite flaky when its output was cut at 4000 characters. On copies
-  with refreshed locks: **A is READY** (50 tests), D reaches its database and is NOT READY (56 of its
-  own tests fail), E is NOT READY (Babel build step). testapps/node_localdb_app runs the whole
-  pipeline. tasks/109 sections 14 to 16.
+  helps. Fixed: check-repo called a suite flaky when its output was cut at 4000 characters. On
+  copies with refreshed locks: **A is READY** (50 tests), D reaches its database and is NOT READY
+  (56 of its own tests fail, the same 56 without autosp: two faults in its test code, tasks/109
+  section 17), E is NOT READY (Babel build step). testapps/node_localdb_app runs the whole pipeline.
+  tasks/109 sections 14 to 16.
 - 2026-12-27, Task 108 (D-115, amends D-101 and D-112), one push: the Node 22, 24 and 26 images moved
   from Debian bookworm (glibc 2.36) to trixie (2.41), same Node versions. sqlite3 6.0.1 loads and
   works; every listed native module version, and better-sqlite3, is load-tested on all three lines.
@@ -139,6 +158,14 @@ Resume from: AGENTS.md, then this file.
   database (scripts/update-osv-db.sh). testapps/npm_upgrade_app, the whole pipeline (lodash 4.18.0
   -> 4.18.1 verified with a PR; 4.17.20 -> 4.18.0 brings CVE-2026-2950, so a human). Task 101
   follow-ups: a throwing XSS fix never passes (test); Python's double decode in gaps L19.
+- 2026-12-28, Task 305 (Java push 4, D-304): Gate 2 for Java, `sqli-queryshape-java-v1`. autosp's
+  agent captures SQL text, bound values and database errors at the JDBC driver, outermost call per
+  thread, in the oracle's run only. A data-only Gate 2 file calls the oracle in the launcher, which
+  runs each variant alone in a fresh loader with a stand-in Assertions that never throws. The
+  bad-fix table passes on H2, PostgreSQL and MySQL; Java's service URLs are JDBC URLs (Python and
+  Node unchanged). The launcher now registers JDBC drivers in each fresh loader (new trap), and a
+  cut-off jar download is fetched again. `run` takes Java; every Java fix needs a human until
+  Gate 3 (Task 306). verify not yet run (tasks/305 "As built"). Next: Task 306.
 - 2026-12-26, Task 304 (Java push 3, D-303): E2 for Java. autosp's agent (loaded through
   JAVA_TOOL_OPTIONS for RED's traced run only) probes the first instruction of the finding's line
   in the classes compiled from its file, after the stack map frame; the launcher prints
