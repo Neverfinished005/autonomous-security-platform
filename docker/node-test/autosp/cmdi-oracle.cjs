@@ -276,7 +276,7 @@ function run({ baseline, variants, payloads, file }) {
       const b = await getBase();
       if (!b.length) return t.skip(`${UNOBSERVABLE}: no process started for the harmless marker`);
       const found = problems(b, await launches(source, file), payloads[i]);
-      require("node:assert/strict").deepEqual(found, [], `payload ${i}: ${JSON.stringify(payloads[i])}`);
+      require("node:assert/strict").deepEqual(found, [], `${found.join("; ")} (payload ${i})`);
     });
   });
 }

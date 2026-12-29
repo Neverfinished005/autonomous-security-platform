@@ -3,6 +3,12 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-29, Task 205 (D-205 to D-207), not pushed: autosp on a real published bug with free models.
+  App: a private copy of code-review-mcp-server 1.5.1 (MIT, GHSA-jq3q-62jc-fqq9, TypeScript), with our
+  own tests added and a hidden check autosp never sees. 3 runs, prompts changed between them: E0, E0,
+  then E2 and a fix the strict gate rejected (no `--`), so 0 verified fixes. The author's own fix is
+  rejected for the same reason; with `--` it is VERIFIED_FIXED and passes the hidden check.
+  Known gap: the scanner misses parameters taken apart in the signature (`({ a, b }) =>`).
 - 2026-12-28, Task 111 (D-118, amends D-039 for JavaScript), one push, no model called: Gate 3's
   re-scan no longer rejects two correct JavaScript fixes. It accepts `list.map(...).join("")` when
   every item is escaped, and compares the exact finding by its line instead of its rule and file. A

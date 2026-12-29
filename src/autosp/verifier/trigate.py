@@ -36,7 +36,7 @@ from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tr
 from autosp.testplan import TestPlan
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
-from autosp.verifier import sqli_oracle
+from autosp.verifier import cmdi_oracle, sqli_oracle
 from autosp.verifier.checks import checks_for
 from autosp.verifier.rescan import Scan, ScannerConfig, load_scanner, rules_for, scan_tree
 from autosp.verifier.rescan import rescan as scanner_rescan
@@ -370,6 +370,8 @@ def verify(
             f"rule={gate2_rule}",
             *fallback,
         ]
+        if gate2_rule == checks.cmdi_rule and not (run.errors or run.skipped):
+            detail += cmdi_oracle.still_open(run.output, run.failures)
         code_rule = not gate2_rule.startswith("red-assertions")
         if unreachable:
             gates.append(GateResult("gate2", "n/a", VO.NEEDS_HUMAN_REVIEW, detail))

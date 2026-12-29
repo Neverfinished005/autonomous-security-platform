@@ -37,6 +37,8 @@ _PREFIXES = (
     "baseline (unpatched)",
     "ignored protected",
     "re-scan:",
+    "still open:",  # D-207: fixed sentences from cmdi_oracle.still_open
+    "the input no longer reaches a shell",
 )
 _MARKERS = (
     "SQL still built",

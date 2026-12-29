@@ -72,6 +72,17 @@ TOOL_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
         "read_file": _obj({"path": _PATH}, ["path"]),
         "list_files": _LIST_FILES,
         "search": _SEARCH,
+        "edit_file": _obj(
+            {
+                "path": _PATH,
+                "old": {
+                    "type": "string",
+                    "description": "Exact current text to replace; must occur once in the file",
+                },
+                "new": {"type": "string", "description": "The text to put in its place"},
+            },
+            ["path", "old", "new"],
+        ),
         "write_file": _obj(
             {"path": _PATH, "content": {"type": "string", "description": "Full new file content"}},
             ["path", "content"],

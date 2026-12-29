@@ -158,6 +158,18 @@ D-200).
   - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
     never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
   - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
+- **D-207 The command-injection gate stays strict, and BLUE is told all of it (DECIDED 2026-12-29,
+  Rudra).** Found on a real app: a fix without a shell was NOT_FIXED because input that starts with
+  `-` could still be read as an option. The rule doesn't change. BLUE gets it before its first attempt,
+  and after a failed one the part that failed, in fixed words that hold no attack input; the report
+  shows the same words. BLUE can change a small piece of a file (`edit_file`), with every limit
+  `write_file` has: rewriting a 390-line file had cut its answer off.
+- **D-206 RED's first message (2026-12-29):** the code around the finding, where RED's test is saved,
+  a starting test for Node, 12 steps instead of 8, and after 4 steps without a test only write_test or
+  finish. On the same real app RED went from no test to E2.
+- **D-205 OpenRouter's free models as a development provider (2026-12-29).** Free models only: any
+  other name is refused, and every request sets the highest accepted price to zero. Under the same
+  repo limits as Gemini's free tier (D-036). TypeScript's re-scan compares the exact finding (D-118).
 - **D-203 Gate 3 for TypeScript (2026-12-28, Rudra's pack; the type check is Rudra's answer 3 of
   2026-12-26).**
   - *Audit and re-scan:* JavaScript's rules, copied to rules/typescript/ and read as TypeScript; a test

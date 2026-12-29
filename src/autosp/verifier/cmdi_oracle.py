@@ -28,6 +28,7 @@ import ast
 import inspect
 import json
 import os
+import re
 import shlex
 from typing import Any
 
@@ -60,6 +61,47 @@ def launch(args: Any, shell: bool) -> Launch:
     if name in SHELLS and len(parts) >= 3 and parts[1].lower() in SHELL_FLAGS:
         return {"shell": True, "cmd": parts[2], "argv": None}
     return {"shell": False, "cmd": None, "argv": parts}
+
+
+# D-207: what a failed variant means, in fixed words. Read from the rule's own messages, which hold
+# no input; only these sentences leave the gate, for BLUE's next attempt and for the report.
+SHELL_OPEN = "still open: the input still reaches a shell command"
+OPTION_OPEN = "still open: input that starts with '-' can be read as an option (no '--' first)"
+OTHER_OPEN = "still open: the input still changes which program or arguments are started"
+SHELL_CLOSED = "the input no longer reaches a shell"
+_KINDS = (
+    ("input can be read as an option", OPTION_OPEN),
+    ("input reaches a shell command", SHELL_OPEN),
+    ("shell command changed", SHELL_OPEN),
+    ("shell command can't be split", SHELL_OPEN),
+    ("shell use changed", SHELL_OPEN),
+    ("input chooses the program", OTHER_OPEN),
+    ("is not the input as given", OTHER_OPEN),
+    ("argument count changed", OTHER_OPEN),
+    (" changed", OTHER_OPEN),
+)
+_SAID = re.compile(r"process(?:es started| \d+:) ([^;\n]+)")  # one message of problems()
+_NODE_FAILED = re.compile(r'^AUTOSP-TEST (\{.*"status":"failed".*\})\s*$', re.M)
+
+
+def still_open(output: str, failures: int) -> list[str]:
+    """Which parts of the rule the failed variants broke. "No longer reaches a shell" is said only
+    when every failure was read, one by one, and none was about a shell (Node's reporter lines)."""
+    if not failures:
+        return []
+    messages = [str(json.loads(m).get("message", "")) for m in _NODE_FAILED.findall(output)]
+    every = len(messages) == failures
+    kinds: list[str] = []
+    for text in messages or [output]:
+        said = [
+            next((k for words, k in _KINDS if words in f" {m}"), OTHER_OPEN)
+            for m in _SAID.findall(text)
+        ]
+        every = every and bool(said)
+        kinds += [k for k in dict.fromkeys(said) if k not in kinds]
+    if every and kinds == [OPTION_OPEN]:
+        return [SHELL_CLOSED, OPTION_OPEN]
+    return kinds
 
 
 def problems(base: list[Launch], var: list[Launch], payload: str, mark: str = MARK) -> list[str]:
