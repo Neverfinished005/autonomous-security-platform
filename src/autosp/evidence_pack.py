@@ -550,6 +550,12 @@ def _pct(n: int, d: int) -> str:
     return f"{n} of {d}" + (f" ({n / d:.0%})" if d else "")
 
 
+def coverage_lines(discovered: list[dict[str, Any]]) -> list[str]:
+    """The latest coverage statement of each language: JavaScript's differs (Task 112)."""
+    latest = {d.get("language"): d.get("coverage", "") for d in discovered}
+    return [f"- {text}" for text in latest.values()]
+
+
 def dependency_lines(with_deps: list[dict[str, Any]]) -> list[str]:
     """The Dependencies section: what each assessment installed (Task 054; npm, Task 100)."""
     if not with_deps:
@@ -623,7 +629,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         for a in discovered:
             sums = "; ".join(scanner_summary(sc) for sc in a["discovery"].get("scanners", []))
             lines.append(f"- {a['assessment_id']}: {sums}")
-        lines.append(f"- {discovered[-1]['discovery'].get('coverage', '')}")
+        lines += coverage_lines([a["discovery"] for a in discovered])
     lines += dependency_lines([a for a in data["assessments"] if a.get("dependencies")])
     lines += [
         "",

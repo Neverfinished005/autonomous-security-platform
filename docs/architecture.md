@@ -45,6 +45,9 @@ Source: blueprint Part C.5-C.11.
     run Semgrep (autosp's committed rules) and osv-scanner in the offline sandbox; output feeds the
     existing ingest. `discovery.completed` audit entry; every record carries the coverage statement;
     no findings is never "clean", a scanner error is never zero findings.
+  - For a JavaScript repo (`node/discover.py`, `node/scan_files.py`, Task 112, D-119): JavaScript's
+    CWE-89 and CWE-79 rules on the server-side files autosp picks; the rest is counted by reason, and
+    a file Semgrep didn't fully read is a scanner error. Own coverage statement.
   - CodeQL for outreach (`codeql.py`, Task 065, D-053): `--codeql OWNER/NAME` adds CodeQL to
     discovery for a public, OSI-licensed GitHub.com repository only (checked through GitHub's API
     and the checkout before it runs). Local `autosp-codeql` image (scripts/setup-codeql.sh), sandbox
