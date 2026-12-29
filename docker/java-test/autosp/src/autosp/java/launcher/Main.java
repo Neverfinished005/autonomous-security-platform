@@ -12,7 +12,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -133,6 +136,7 @@ public final class Main {
         compileCp.addAll(junit);  // autosp's JUnit first: the loader's parent holds it, so it wins
         compileCp.addAll(deps.test());
         Launcher launcher = LauncherFactory.create();
+        SqlOracle.use(javac, compileCp, app);  // Task 305: Gate 2's file compiles variants the same way
 
         if (suite) {
             report.file("suite");
@@ -166,6 +170,22 @@ public final class Main {
         return report.bad() == 0 && report.ran() > 0 ? 0 : 1;
     }
 
+    /**
+     * Registers the JDBC drivers that {@code loader} provides. DriverManager looks for drivers once, in
+     * the first loader that asks, and hands a driver only to code whose loader sees that very class: a
+     * second fresh loader would find no driver at all, where Maven's one loader finds it.
+     */
+    static void registerDrivers(ClassLoader loader) {
+        Iterator<java.sql.Driver> drivers = ServiceLoader.load(java.sql.Driver.class, loader).iterator();
+        try {
+            while (drivers.hasNext()) {
+                drivers.next();  // made: its static initializer registers it, as with Maven
+            }
+        } catch (ServiceConfigurationError | LinkageError e) {
+            // a broken driver entry stops the search: a test that needs a driver fails and says why
+        }
+    }
+
     /** Runs the test classes found in {@code classes}, loaded by a fresh loader over {@code path}. */
     static void execute(Launcher launcher, Report report, List<Path> path, Path classes, boolean suiteOnly)
             throws IOException {
@@ -176,6 +196,7 @@ public final class Main {
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
         try (URLClassLoader loader = new URLClassLoader(urls, Main.class.getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);  // junit-platform.properties, as Maven
+            registerDrivers(loader);
             List<DiscoverySelector> selectors = new ArrayList<>();
             for (String name : classNames(classes)) {
                 if (suiteOnly && !SUITE_CLASS.matcher(name).matches()) {

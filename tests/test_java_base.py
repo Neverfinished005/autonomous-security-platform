@@ -170,6 +170,7 @@ def test_command() -> None:
     java = suite.index("java")
     assert "-Djava.io.tmpdir=/workspace/.autosp-tmp" in suite[java:]  # trap 5: /tmp is noexec
     assert "-XX:+UseSerialGC" in suite and any(a.startswith("-Xmx") for a in suite)
+    assert "-javaagent:/opt/autosp/java/autosp-agent.jar" in suite  # idle: Task 305
     assert suite[-4:] == ("autosp.java.launcher.Main", "--release", "21", "suite")
     assert runners.command("17", "autosp_red")[-4:] == ("--release", "17", "own", "autosp_red")
 
@@ -281,8 +282,11 @@ def test_cli_flags_reach_the_plan(tmp_path: Path) -> None:
     assert _test_plan(args) == TestPlan("junit", language="java", java="17")
 
 
-def test_pipeline_refuses_java_before_any_model_call(tmp_path: Path) -> None:
+def test_pipeline_takes_java_and_a_human_reviews_every_fix(tmp_path: Path) -> None:
+    """Task 305 built Java's Gate 2, so `run` no longer refuses Java. Gate 3 is Task 306: until
+    then its code audit is NEEDS_HUMAN_REVIEW, so no Java fix is ever VERIFIED_FIXED."""
     from autosp.pipeline import _check_test_image
+    from autosp.verifier.checks import checks_for
 
     class Cfg:
         repo = make_repo(tmp_path)
@@ -291,9 +295,9 @@ def test_pipeline_refuses_java_before_any_model_call(tmp_path: Path) -> None:
     class Deps:
         runner = staticmethod(lambda spec: None)
 
-    # no verifier checks for Java until Task 305: refused here, before RED or BLUE run
-    with pytest.raises(TestSetupError, match="can't verify fixes in this language yet"):
-        _check_test_image(Cfg, Deps)  # type: ignore[arg-type]
+    _check_test_image(Cfg, Deps)  # type: ignore[arg-type]
+    audit = checks_for("java").audit_diff(tmp_path, None, "CWE-89")  # type: ignore[arg-type]
+    assert [outcome.name for outcome, _ in audit] == ["NEEDS_HUMAN_REVIEW"]
 
 
 def test_copy_wrapper_per_image(tmp_path: Path) -> None:

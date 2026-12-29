@@ -46,10 +46,15 @@ class LanguageChecks(Protocol):
 
 
 def checks_for(language: str) -> LanguageChecks:
+    from autosp.verifier.java_checks import JAVA_CHECKS
     from autosp.verifier.javascript_checks import JAVASCRIPT_CHECKS
     from autosp.verifier.python_checks import PYTHON_CHECKS
 
-    checks: dict[str, LanguageChecks] = {"python": PYTHON_CHECKS, "javascript": JAVASCRIPT_CHECKS}
+    checks: dict[str, LanguageChecks] = {
+        "python": PYTHON_CHECKS,
+        "javascript": JAVASCRIPT_CHECKS,
+        "java": JAVA_CHECKS,  # Task 305
+    }
     if language not in checks:
         raise ValueError(f"no verifier checks for {language!r}")
     return checks[language]

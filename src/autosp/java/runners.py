@@ -35,6 +35,9 @@ JVM_FLAGS = (
     "-XX:-UsePerfData",
     "-Dfile.encoding=UTF-8",
     f"-Djava.io.tmpdir={TMP_DIR}",
+    # Task 305 (D-303, D-304): autosp's agent, idle unless RED's traced run or Gate 2's oracle
+    # wakes it; idle, it registers no transformer, so classes load untouched.
+    f"-javaagent:{AUTOSP_DIR}/autosp-agent.jar",
 )
 CLASSPATH = f"{AUTOSP_DIR}/classes:{AUTOSP_DIR}/junit/*"
 MAIN = "autosp.java.launcher.Main"

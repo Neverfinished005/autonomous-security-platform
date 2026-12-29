@@ -340,14 +340,16 @@ def aged(app: str, repo: Path) -> tuple[Path, bytes]:
         path = repo / "yarn.lock"
         original = path.read_bytes()
         lines = original.decode().splitlines(keepends=True)
-        path.write_text("".join(x for x in lines if not x.startswith("  integrity ")), "utf-8")
+        path.write_text(
+            "".join(x for x in lines if not x.startswith("  integrity ")), "utf-8", newline="\n"
+        )
         return path, original
     path = repo / "package-lock.json"
     original = path.read_bytes()
     doc = json.loads(original)
     for e in list(doc["packages"].values())[1:]:
         del e["resolved"], e["integrity"]
-    path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", "utf-8")
+    path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", "utf-8", newline="\n")
     return path, original
 
 

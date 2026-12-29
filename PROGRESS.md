@@ -124,6 +124,14 @@ Resume from: AGENTS.md, then this file.
   database (scripts/update-osv-db.sh). testapps/npm_upgrade_app, the whole pipeline (lodash 4.18.0
   -> 4.18.1 verified with a PR; 4.17.20 -> 4.18.0 brings CVE-2026-2950, so a human). Task 101
   follow-ups: a throwing XSS fix never passes (test); Python's double decode in gaps L19.
+- 2026-12-28, Task 305 (Java push 4, D-304): Gate 2 for Java, `sqli-queryshape-java-v1`. autosp's
+  agent captures SQL text, bound values and database errors at the JDBC driver, outermost call per
+  thread, in the oracle's run only. A data-only Gate 2 file calls the oracle in the launcher, which
+  runs each variant alone in a fresh loader with a stand-in Assertions that never throws. The
+  bad-fix table passes on H2, PostgreSQL and MySQL; Java's service URLs are JDBC URLs (Python and
+  Node unchanged). The launcher now registers JDBC drivers in each fresh loader (new trap), and a
+  cut-off jar download is fetched again. `run` takes Java; every Java fix needs a human until
+  Gate 3 (Task 306). verify not yet run (tasks/305 "As built"). Next: Task 306.
 - 2026-12-26, Task 304 (Java push 3, D-303): E2 for Java. autosp's agent (loaded through
   JAVA_TOOL_OPTIONS for RED's traced run only) probes the first instruction of the finding's line
   in the classes compiled from its file, after the stack map frame; the launcher prints

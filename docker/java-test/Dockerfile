@@ -60,19 +60,28 @@ ADD --chmod=644 --checksum=sha256:088d444dbcedfb384630d8686697ece3c401d6f33c8f8b
 ADD --chmod=644 --checksum=sha256:05a63effd67e2d6b9d610cc82e2bd7473289d34802e57a529b28110f28af5679 ${MC}/org/codehaus/plexus/plexus-utils/3.6.1/plexus-utils-3.6.1.jar /opt/autosp/java/mvnlib/
 ADD --chmod=644 --checksum=sha256:d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0 ${MC}/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar /opt/autosp/java/mvnlib/
 COPY autosp/ /opt/autosp/java/
-# --release 17: one launcher build that every supported JDK runs.
-RUN javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d /opt/autosp/java/classes \
-      -cp '/opt/autosp/java/junit/*' $(find /opt/autosp/java/src -name '*.java') \
-    && javac --release 17 -encoding UTF-8 -Xlint:all -Werror \
-      -d /opt/autosp/java/lockgen-classes -cp '/opt/autosp/java/mvnlib/*' \
-      $(find /opt/autosp/java/lockgen -name '*.java') \
-    && javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d /tmp/agent-classes \
+# --release 17: one build that every supported JDK runs. The agent first: the launcher's Gate 2
+# oracle (Task 305) calls its Recorder.
+RUN javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d /tmp/agent-classes \
       $(find /opt/autosp/java/agent -name '*.java') \
     && printf 'Premain-Class: autosp.java.agent.Agent\n' > /tmp/agent-manifest.txt \
     && jar --create --file /opt/autosp/java/autosp-agent.jar --manifest /tmp/agent-manifest.txt \
       -C /tmp/agent-classes . \
+    && javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d /opt/autosp/java/classes \
+      -cp '/opt/autosp/java/junit/*:/tmp/agent-classes' $(find /opt/autosp/java/src -name '*.java') \
+    && javac --release 17 -encoding UTF-8 -Xlint:all -Werror \
+      -d /opt/autosp/java/lockgen-classes -cp '/opt/autosp/java/mvnlib/*' \
+      $(find /opt/autosp/java/lockgen -name '*.java') \
     && javac --release 17 -encoding UTF-8 -Xlint:all -Werror \
       -d /opt/autosp/java/agent-probe-classes -cp /opt/autosp/java/asm/asm-9.11.1.jar \
       $(find /opt/autosp/java/agent-probe -name '*.java') \
     && rm -r /tmp/agent-classes /tmp/agent-manifest.txt \
+    && javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d /tmp/standin-gen \
+      $(find /opt/autosp/java/standin-gen -name '*.java') \
+    && mkdir -p /tmp/standin-src/org/junit/jupiter/api \
+    && java -cp "/tmp/standin-gen:/opt/autosp/java/junit/*" autosp.java.standin.Gen \
+      > /tmp/standin-src/org/junit/jupiter/api/Assertions.java \
+    && javac --release 17 -encoding UTF-8 -nowarn -d /opt/autosp/java/standin \
+      -cp '/opt/autosp/java/junit/*' /tmp/standin-src/org/junit/jupiter/api/Assertions.java \
+    && rm -r /tmp/standin-gen /tmp/standin-src \
     && chmod a+rx /opt/autosp && chmod -R a+rX /opt/autosp/java  # ADD --chmod also sets parents
