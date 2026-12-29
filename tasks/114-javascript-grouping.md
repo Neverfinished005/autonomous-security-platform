@@ -52,3 +52,27 @@ A2 (the sort column), command injection in `--scan`, the XSS rule's false alarms
 
 ## 8. Rollback
 Revert the pull request, or leave `grouping = "off"`: nothing here runs then.
+
+## 9. Results (2026-12-29; scripted answers, no model called)
+
+**B2 and C1 from `--scan`, on local copies and the fake GitHub:**
+
+| Planted bug | Case | Grouping off | Grouping on |
+|---|---|---|---|
+| B2 (lines 9 and 10) | correct fix | 2 pull requests, both VERIFIED_FIXED | **1 pull request**, both VERIFIED_FIXED |
+| B2 | bad fix | none, NOT_FIXED | none, both NOT_FIXED |
+| C1 (bug on 163, safe line 165) | correct fix | not run from `--scan` | 1 pull request for 163; 165 "not reproduced" |
+| C1 | 165's test runs line 165 but fails because of 163 | not run | 1 pull request for 163; 165 to a human, not marked fixed |
+| C1 | the same test, and the fix changes both lines | not run | 1 pull request for 163; 165 to a human, not marked fixed |
+
+In that last case line 165 passed all three gates. Only the own-line check stopped it from being marked fixed.
+
+**All 6 planted bugs, grouping off, one finding each:** the 12 verdicts, every gate's status and the pull request counts are the same as Task 113's.
+
+**Limits, stated rather than hidden:**
+1. **Another reported line in the same file, outside the group, can send the whole group to a human.** Gate 3 (Task 111) calls the result unclear when the fix also changes a line that is not the finding's, and the other members' lines count as such. The members are then re-run alone, as in Task 046. It errs safe. Telling Gate 3 about the group's own lines would change what it accepts, so that is the founder's decision.
+2. **A partial fix often verifies nobody,** because the code audit reads the whole changed function. The unfixed bug is never marked fixed.
+3. **The own-line check runs only on a group's patch.** A finding that runs alone, or is re-run alone, is judged exactly as with grouping off: a misleading test for a safe line could still pass there, if the fix changes the safe line too.
+4. **A shared fix above both lines:** if neither line changes and the scanner stops reporting both, a misleading test for a safe line can't be told from one bug on two lines.
+5. **One bug in two functions or two files** still opens two pull requests.
+6. **Prettier-style parameters on several lines** make a function unclear, so its findings run alone.
