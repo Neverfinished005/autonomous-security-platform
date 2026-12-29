@@ -158,6 +158,14 @@ D-200).
   - *Runner:* the operator's `test_runner` follows what the repo's `npm test` runs; repo files
     never choose it. check-repo adds a one-line WARN when `npm test` runs another runner.
   - *MongoDB:* not supported; recorded in the gaps doc (L3), no brief.
+- **D-208 Parameters taken apart in the signature are inputs (2026-12-29, Rudra; JavaScript's rules
+  too, for the founder to review).** `({ a, b }: { a: string }) =>`, renamed, defaulted, nested, rest
+  and list forms: each name bound there is an input for the CWE-78, 79 and 89 rules and for the audit's
+  shell and HTML checks. Each name is matched exactly; treating every undeclared name in such a
+  function as an input was tried and dropped, because imported constants became false alarms. On
+  code-review-mcp-server 1.5.1: 11 findings before, 16 after, of 17 shell commands (the last one
+  cleans its input with escapeShellArg, which the rule trusts by name); on its author's fixed
+  version, 0.
 - **D-207 The command-injection gate stays strict, and BLUE is told all of it (DECIDED 2026-12-29,
   Rudra).** Found on a real app: a fix without a shell was NOT_FIXED because input that starts with
   `-` could still be read as an option. The rule doesn't change. BLUE gets it before its first attempt,

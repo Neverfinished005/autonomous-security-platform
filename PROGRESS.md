@@ -8,7 +8,8 @@ Resume from: AGENTS.md, then this file.
   own tests added and a hidden check autosp never sees. 3 runs, prompts changed between them: E0, E0,
   then E2 and a fix the strict gate rejected (no `--`), so 0 verified fixes. The author's own fix is
   rejected for the same reason; with `--` it is VERIFIED_FIXED and passes the hidden check.
-  Known gap: the scanner misses parameters taken apart in the signature (`({ a, b }) =>`).
+  D-208: the JavaScript and TypeScript rules now read parameters taken apart in the signature: 11
+  findings on that app became 16, and 0 on its author's fixed version.
 - 2026-12-28, Task 111 (D-118, amends D-039 for JavaScript), one push, no model called: Gate 3's
   re-scan no longer rejects two correct JavaScript fixes. It accepts `list.map(...).join("")` when
   every item is escaped, and compares the exact finding by its line instead of its rule and file. A

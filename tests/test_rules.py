@@ -118,3 +118,38 @@ def test_typescripts_rules_match_javascripts_cases(tmp_path: Path) -> None:
     assert {(h.rule, h.path, h.line) for h in scan.hits} == {
         (rule, name.replace(".js", ".ts"), line) for rule, name, line in required
     }
+
+
+PACKED = """\
+import { TABLE } from "./tables";
+export const typed = ({ dir, name }: { dir: string; name: string }): Row[] => {
+  return db.all(`SELECT 1 FROM t WHERE n = '${name}'`); // BAD
+};
+export const all = ({ name = "x" }: { name?: string } = {}) =>
+  db.all(`SELECT 1 FROM t WHERE n = '${name}'`); // BAD
+export class Store {
+  find({ by: { name } }: Query): Row[] {
+    const sql = "SELECT 1 FROM t WHERE n = '" + name + "'";
+    return this.db.all(sql); // BAD
+  }
+}
+export const imported = ({ name }: { name: string }) => db.all(`SELECT 1 FROM ${TABLE}`, [name]);
+export const loop = ({ name }: { name: string }) => {
+  for (const i of [1, 2]) db.all(`SELECT ${i} FROM t WHERE n = ?`, [name]);
+};
+"""
+
+
+@pytest.mark.usefixtures("docker")
+def test_typed_parameters_taken_apart_are_inputs() -> None:
+    """D-208: found on a real app, whose exported functions take `({ a, b }: { ... })`."""
+    from autosp.sandbox import run
+
+    def build(dst: Path) -> None:
+        (dst / "a.ts").write_text(PACKED)
+
+    scan = scan_tree(build, runner=run, usage=UsageLog(), job_id="j", finding_id="rules",
+                     scanner=load_scanner(), rules=rules_for("typescript"))  # fmt: skip
+    assert scan.ok, scan.error
+    bad = {n for n, text in enumerate(PACKED.splitlines(), 1) if text.endswith("// BAD")}
+    assert {h.line for h in scan.hits} == bad

@@ -219,3 +219,42 @@ module.exports = {
   rawList41, rawList42, rawList43, rawList44, escapedList9, escapedList10,
   rawList45, rawList46, rawList47,
 };
+
+// Parameters taken apart where they are declared (D-208)
+const apart79x1 = ({ dir, name }) => {
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${name}</b>`;
+};
+const apart79x2 = ({ dir, ...name }) => {
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${name}</b>`;
+};
+const apart79x3 = ({ name = 'main' }) => {
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${name}</b>`;
+};
+const apart79x4 = ({ name } = {}) => {
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${name}</b>`;
+};
+const apart79x5 = ({ where: { name } }) => {
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${name}</b>`;
+};
+const apart79x6 = ([name]) => {
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${name}</b>`;
+};
+const apart79x7 = (...name) => {
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${name}</b>`;
+};
+function apart79fn({ dir: name }) {
+  // ruleid: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${name}</b>`;
+}
+const apart79ok = ({ dir, name }) => {
+  const fixed = 'x';
+  // ok: autosp.cwe79.js-html-built-from-unescaped-input
+  return `<b>${fixed}</b>${escapeHtml(name)}`;
+};

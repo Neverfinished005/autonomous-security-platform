@@ -112,3 +112,42 @@ module.exports = {
   forked, shDashCInline, shDashCVariable, shellTrueInline, shellTrueVariable, argv, argvSpawn,
   quoted, numeric, regexExec, constant,
 };
+
+// Parameters taken apart where they are declared (D-208)
+const apart78x1 = ({ dir, name }) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x2 = ({ dir, ...name }) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x3 = ({ name = 'main' }) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x4 = ({ name } = {}) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x5 = ({ where: { name } }) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x6 = ([name]) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+const apart78x7 = (...name) => {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+};
+function apart78fn({ dir: name }) {
+  // ruleid: autosp.cwe78.js-command-built-from-input
+  return execSync(`git fetch ${name}`);
+}
+const apart78ok = ({ dir, name }) => {
+  const fixed = 'x';
+  // ok: autosp.cwe78.js-command-built-from-input
+  return execFileSync('git', ['fetch', fixed, '--', name]);
+};
