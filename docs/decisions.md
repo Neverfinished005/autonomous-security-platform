@@ -61,6 +61,20 @@ on the exact commit.
   fixed. tar in testapps/node_native_app was not deliberate and is fixed by an override.
 
 ## DECIDED
+- **D-120 JavaScript: what is not SQL, and what is not a test (DECIDED 2026-12-29, founder, with Task
+  113; amends D-104 and D-119 for JavaScript).** Every other language is as before.
+  - *The SQL rule* reports `query`, `execute`, `prepare` and `raw` exactly as before. `get`, `all`,
+    `each`, `run` and `exec` are left out only when the whole argument, inline or in a `const`, is
+    shown not to be SQL: it starts like a key or an address and has no space, quote, bracket, `*` or
+    `;`. A plain word (`"k" + id`), or an address held in a variable, also needs a receiver not named
+    like a database. Unclear means reported.
+  - *No library is named* in the rule, and none may be added. A name can only cause a report.
+  - *Known gap, accepted:* a key passed to the repo's own wrapper, which builds SQL from it without
+    `+` or a template literal, is no longer reported at the call. Gate 2's attacks catch it (tested).
+  - *`--scan`'s file picker:* a folder named `test`, `spec`, `fixtures`, `vendor`, `dist`, `coverage`
+    and so on, or a file named `test.js`, is not enough. The text must show a test or a bundle. Names
+    only a tool uses (`__tests__`, `x.test.js`, `x.min.js`, `lcov-report`) still are.
+  - *Command injection* stays out of `--scan` (founder, 2026-12-29).
 - **D-119 `--scan` for JavaScript (DECIDED 2026-12-29, founder, with Task 112; amends D-044 for
   JavaScript).** Every other language is scanned as before.
   - *Rules:* autosp's own rules/javascript/cwe89.yml and cwe79.yml, the ones Gate 3 uses. Picked by
