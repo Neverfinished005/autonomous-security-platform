@@ -7,6 +7,7 @@
 # Java (Task 302, D-300): one autosp-java image per line in config/java_images.toml.
 # Usage: bash scripts/setup-test-images.sh [3.10 3.11 ...]   (no arguments: every version, Node too)
 #        bash scripts/setup-test-images.sh node [22 24 ...]  (Node images only)
+#        bash scripts/setup-test-images.sh browser           (the headless browser, D-127)
 #        bash scripts/setup-test-images.sh java [17 21 25]   (Java images only)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,6 +19,13 @@ from autosp.java.images import build_java_image, load_java_images
 for major in sys.argv[1:] or list(load_java_images()):
     print("setup-test-images: java", major, "ready as", build_java_image(major), flush=True)
 ' "$@"
+  exit 0
+fi
+if [ "${1:-}" = "browser" ]; then
+  uv run python -c '
+from autosp.node.page import build_browser_image
+print("setup-test-images: browser ready as", build_browser_image(), flush=True)
+'
   exit 0
 fi
 if [ "${1:-}" = "node" ]; then
@@ -49,5 +57,6 @@ for svc in ("postgres", "mysql", "redis", "mongodb"):  # D-051, D-105, D-123: pu
 ' "$@"
 if [ $# -eq 0 ]; then
   bash scripts/setup-test-images.sh node
+  bash scripts/setup-test-images.sh browser
   bash scripts/setup-test-images.sh java
 fi

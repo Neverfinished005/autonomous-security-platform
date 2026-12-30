@@ -1,0 +1,105 @@
+# Browser XSS for plain JavaScript and JSX (Task 116 part 5, D-127). Used by `--scan` and Gate 3 only
+# when the operator set browser_pages; offline, never fetched. Cases: testapps/browser_rule_cases/cases.jsx.
+#
+# markup: a value that is not a constant reaches dangerouslySetInnerHTML, innerHTML, outerHTML,
+#   insertAdjacentHTML, srcDoc or document.write without DOMPurify.sanitize or a number conversion.
+#   Whether the value is an attacker's is not known here: RED's page has to show it.
+# link: an address that a visitor or a profile sets (the page's own URL, route parameters, a typed
+#   value, a field named website, homepage or the like) becomes a link with no check of its scheme.
+# React's own output, {value} and title={value}, is escaped and never reported.
+rules:
+  - id: autosp.browser.markup-from-value
+    message: "A value becomes page markup without being sanitized; React and the browser do not escape it here (CWE-79)"
+    severity: ERROR
+    languages: [javascript]
+    metadata: {cwe: CWE-79}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $X
+          - metavariable-regex: {metavariable: $X, regex: '^(?!undefined$|null$|this$)[A-Za-z_$][\w$]*(\??\.[A-Za-z_$][\w$]*)*$'}
+          - pattern-not: '"..."'
+          - pattern-not-inside: import $M from "..."
+          - pattern-not: $X(...)
+          # a constant (never reassigned) that already is fixed text or a sanitizer's result
+          - pattern-not-inside: |
+              const $X = "...";
+              ...
+          - pattern-not-inside: |
+              const $X = DOMPurify.sanitize(...);
+              ...
+          - pattern-not-inside: |
+              const $X = sanitizeHtml(...);
+              ...
+          - pattern-not-inside: |
+              const $X = useMemo(() => DOMPurify.sanitize(...), ...);
+              ...
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: DOMPurify.sanitize(...)
+          - pattern: useMemo(() => DOMPurify.sanitize(...), ...)
+          - pattern: $D.sanitize(...)
+          - pattern: sanitizeHtml(...)
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: encodeURIComponent(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '<$T ... dangerouslySetInnerHTML={{__html: $V}} ... />'
+              - pattern: '({..., dangerouslySetInnerHTML: {__html: $V}, ...})'
+              - pattern: '({__html: $V})'
+              - pattern: $E.innerHTML = $V
+              - pattern: $E.innerHTML += $V
+              - pattern: $E.outerHTML = $V
+              - pattern: $E.insertAdjacentHTML($P, $V)
+              - pattern: document.write(..., $V, ...)
+              - pattern: document.writeln(..., $V, ...)
+              - pattern: '<$T ... srcDoc={$V} ... />'
+          - focus-metavariable: $V
+  - id: autosp.browser.link-from-value
+    message: "An address a visitor can set becomes a link without a check that it starts with http or https; javascript: links run code (CWE-79)"
+    severity: ERROR
+    languages: [javascript]
+    metadata: {cwe: CWE-79}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: location.search
+          - pattern: location.hash
+          - pattern: window.location.search
+          - pattern: window.location.hash
+          - pattern: document.location.search
+          - pattern: document.location.hash
+          - pattern: document.referrer
+          - pattern: new URLSearchParams(...)
+          - pattern: useParams(...)
+          - pattern: useSearchParams(...)
+          - pattern: $E.target.value
+          - pattern: $R.query.$K
+          - patterns:
+              - pattern: $O.$K
+              - metavariable-regex: {metavariable: $K, regex: '(?i)^(website|websiteUrl|homepage|home_?page_?url|blog|blogUrl|personal_?(site|url)|profile_?(url|link)|returnTo|return_?url|redirect(_?(to|url|uri))?|next_?url|callback_?url)$'}
+    pattern-sanitizers:
+      - patterns:
+          - pattern: '$C ? $X : $Y'
+          - metavariable-regex: {metavariable: $C, regex: '^(/\^https\?:|/\^\(https\?|/\^\(\?:https\?)'}
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex: {metavariable: $F, regex: '^(safeUrl|safeHref|safeLink|sanitizeUrl|sanitizeHref|sanitizeLink|encodeURIComponent)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '<$T ... href={$V} ... />'
+              - pattern: '<$T ... formAction={$V} ... />'
+              - pattern: '<iframe ... src={$V} ... />'
+              - pattern: $E.href = $V
+              - pattern: $E.setAttribute("href", $V)
+              - pattern: window.location = $V
+              - pattern: location.assign($V)
+              - pattern: location.replace($V)
+              - pattern: window.location.assign($V)
+              - pattern: window.location.replace($V)
+          - focus-metavariable: $V

@@ -20,7 +20,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from autosp.lang import LanguagePack, get_pack
+from autosp.lang import PAGE_PACK, LanguagePack, get_pack
+from autosp.models import Finding
 from autosp.node.build import Build, as_settings, check_build
 from autosp.sandbox import SandboxPolicyError, SandboxResult, SandboxSpec, readable_by_sandbox
 from autosp.sandbox.docker_runner import (
@@ -198,6 +199,16 @@ class TestPlan:
     workspace: str = ""
     workspace_tests: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
     follow_calls: bool = False  # Task 116 (D-126): --scan and Gate 3 follow request values
+    browser_pages: bool = False  # Task 116 (D-127): browser XSS, shown in a headless browser
+    page: bool = False  # set by for_finding only: this finding's proofs are browser pages
+
+    def for_finding(self, finding: Finding, repo: Path) -> TestPlan:
+        """The plan for one finding: pages for XSS in browser code, if the operator allows it."""
+        if not self.browser_pages or self.page:
+            return self
+        from autosp.node.page import is_page_finding
+
+        return replace(self, page=True) if is_page_finding(finding, repo) else self
 
     def tested_packages(self, repo: Path) -> tuple[str, ...]:
         """The workspace packages to install for; () for a repo with no workspace setting."""
@@ -233,7 +244,7 @@ class TestPlan:
 
     @property
     def pack(self) -> LanguagePack:
-        return get_pack(self.language)
+        return get_pack(PAGE_PACK if self.page else self.language)
 
     @property
     def on_node(self) -> bool:
@@ -255,6 +266,17 @@ class TestPlan:
         service (D-051), its own internal network and a fresh database, set up by the sandbox."""
         check_workspace_size(ws)
         readable_by_sandbox(ws)
+        if (
+            self.page and command[:2] == self._page_run()
+        ):  # no service, setup or build: only the page
+            from autosp.node.page import MEMORY_MB, browser_image_tag
+
+            return SandboxSpec(
+                image=browser_image_tag(), command=command, workspace=ws, workspace_copy=True,
+                env=(("HOME", "/tmp"),), extra_mounts=self.mounts, timeout_s=timeout_s,
+                memory=f"{max(self.memory_mb, MEMORY_MB)}m", tmpfs_size="256m", pids_limit=256,
+                cpus="2",
+            )  # fmt: skip
         return SandboxSpec(
             image=self.image,
             command=command,
@@ -278,6 +300,12 @@ class TestPlan:
     def mounts(self) -> tuple[Mount, ...]:
         target = NODE_MODULES_TARGET if self.on_node else DEPS_TARGET
         return (Mount(Path(self.deps_dir), target),) if self.deps_dir else ()
+
+    @staticmethod
+    def _page_run() -> tuple[str, ...]:
+        from autosp.node.page import RUN
+
+        return RUN
 
     def _check_workspace(self) -> None:
         from autosp.node.runners import RUNNERS
@@ -352,6 +380,8 @@ class TestPlan:
             EXTRA_SERVICES[s] for s in extra
         ]:
             raise TestSetupError(f"service_port {self.service_login.port} is another service's")
+        if self.language == PAGE_PACK or (self.browser_pages and self.language != "javascript"):
+            raise TestSetupError("browser_pages is for JavaScript")
         if self.follow_calls and self.language != "javascript":
             raise TestSetupError("follow_calls is for JavaScript")
         if self.build is not None and self.language != "javascript":
@@ -485,6 +515,8 @@ class TestPlan:
         if self.on_node:
             from autosp.node import runners
 
+            if target is not None and self.page:
+                return (*self._page_run(), target)
             if target is not None:
                 return runners.command(self.runner, self.args, target)
             if self.runner == "node":
@@ -794,18 +826,24 @@ def plan_for(
         mongodb_url_env=mongo_env,
         build=build,
         follow_calls=follow_calls(s, lang),
+        browser_pages=switch(s, lang, "browser_pages"),
         workspace=workspace,
         workspace_tests=workspace_tests,
     )
 
 
 def follow_calls(settings: dict[str, Any], language: str | None) -> bool:
-    """tenant_policies.toml's follow_calls (Task 116, D-126); off unless set, JavaScript only."""
-    value = settings.get("follow_calls", False)
+    """tenant_policies.toml's follow_calls (Task 116, D-126)."""
+    return switch(settings, language, "follow_calls")
+
+
+def switch(settings: dict[str, Any], language: str | None, key: str) -> bool:
+    """An on/off setting of Task 116: off unless set, JavaScript only."""
+    value = settings.get(key, False)
     if not isinstance(value, bool):
-        raise TestSetupError("tenant_policies.toml: follow_calls is true or false")
+        raise TestSetupError(f"tenant_policies.toml: {key} is true or false")
     if value and language != "javascript":
-        raise TestSetupError("follow_calls is for JavaScript")
+        raise TestSetupError(f"{key} is for JavaScript")
     return value
 
 
@@ -917,3 +955,10 @@ def require_image(plan: TestPlan) -> None:
                 else plan.python
             )
         )
+    if plan.browser_pages:
+        from autosp.node.page import browser_image_tag
+
+        if not image_present(tag := browser_image_tag()):
+            raise TestSetupError(
+                f"browser image {tag} is not built; run: bash scripts/setup-test-images.sh browser"
+            )

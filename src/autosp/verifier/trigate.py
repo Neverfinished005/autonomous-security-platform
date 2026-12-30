@@ -190,6 +190,18 @@ def _unobservable_reason(output: str) -> str | None:
     return None
 
 
+def page_doubt(output: str) -> str:
+    """Task 116 (D-127): why a page whose attack did not run is still not a pass."""
+    markup = re.search(r"^AUTOSP-SKIP autosp-page-markup: (.*)$", output, re.M)
+    if markup and "AUTOSP-TEST" in output and '"status":"errors"' not in output:
+        return (
+            f"browser: {markup[1][:200]}. The fix may use a sanitizer that keeps harmless tags (a "
+            "good fix); a human checks its settings"
+        )
+    problem = re.search(r'"status":"errors","message":"((?:[^"\\]|\\.)*)"', output)
+    return f"browser: {problem[1][:300] if problem else 'the page could not be judged'}"
+
+
 _SETUP_DIRS = frozenset(
     {"migrations", "migration", "migrate", "seeds", "seed", "seeders", "seeder", "alembic",
      "prisma"}
@@ -247,8 +259,8 @@ def verify(
 ) -> VerificationResult:
     if job.state is not State.RETEST:
         raise ValueError(f"job must be in RETEST, not {job.state}")
-    plan = plan or TestPlan()
-    checks = checks_for(plan.language)
+    plan = (plan or TestPlan()).for_finding(finding, original)
+    checks = checks_for(plan.pack.id)
     red_file = plan.pack.test_file("red")
     transition(job, State.VERIFICATION)
     gates: list[GateResult] = []
@@ -284,8 +296,13 @@ def verify(
                     [*detail, "RED test no longer reproduces on original"],
                 )
             )
-        elif on_patch.all_passed:
+        elif on_patch.all_passed and not (plan.page and on_patch.skipped):
             gates.append(GateResult("gate1", "pass", VO.VERIFIED_FIXED, detail))
+        elif plan.page and not on_patch.failures:  # Task 116 (D-127): the attack did not run
+            doubt = page_doubt(on_patch.output)
+            gates.append(
+                GateResult("gate1", "inconclusive", VO.NEEDS_HUMAN_REVIEW, [*detail, doubt])
+            )
         else:
             gates.append(GateResult("gate1", "fail", VO.NOT_FIXED, detail))
 
@@ -348,7 +365,10 @@ def verify(
             run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id, plan)
         fallback: list[str] = []
         unreachable = False
-        if gate2_rule in (checks.cmdi_rule, checks.xss_rule) and run.skipped:
+        if plan.page:
+            if not run.failures and (run.skipped or run.errors):
+                unreachable, fallback = True, [page_doubt(run.output)]  # a human, never a pass
+        elif gate2_rule in (checks.cmdi_rule, checks.xss_rule) and run.skipped:
             cmdi = gate2_rule == checks.cmdi_rule
             if run.skipped == expected and not (run.failures or run.errors):
                 unreachable = True  # nothing observed for the harmless marker either
@@ -386,7 +406,7 @@ def verify(
             gates.append(GateResult("gate2", "n/a", VO.NEEDS_HUMAN_REVIEW, detail))
         elif fallback and gate2_rule in (checks.sql_rule, checks.cmdi_rule, checks.xss_rule):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
-        elif run.timed_out or run.ran < expected or (code_rule and run.errors):
+        elif run.timed_out or run.ran < expected or (code_rule and run.errors and not plan.page):
             gates.append(GateResult("gate2", "inconclusive", VO.INCONCLUSIVE, detail))
         elif run.failures or run.errors:
             gates.append(GateResult("gate2", "fail", VO.NOT_FIXED, detail))
@@ -395,7 +415,7 @@ def verify(
 
     # Gate 3
     scanner = scanner or load_scanner()
-    rules = rules_for(plan.language)
+    rules = rules_for("javascript/browser" if plan.page else plan.language)
 
     verify = plan.on_node  # Task 103: the scanned files are checked in the container (Node)
 
@@ -422,7 +442,7 @@ def verify(
         )  # fmt: skip  (Task 116, D-124)
     problems += [(VO.NEEDS_HUMAN_REVIEW, why) for why in regression.review]  # Task 116, D-125
     followed: list[str] = []
-    if plan.follow_calls:  # Task 116, D-126: only ever a reason against the fix
+    if plan.follow_calls and not plan.page:  # Task 116, D-126: only ever a reason against the fix
         from autosp.node.flow import recheck
 
         flow = recheck(

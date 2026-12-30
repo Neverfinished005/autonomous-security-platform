@@ -74,6 +74,7 @@ COPY_WRAPPER = (
 # times kept, autosp's own dirs and node_modules skipped (mounted read-only on top), then the
 # command.
 NODE_IMAGE_PREFIX = "autosp-node:"
+BROWSER_IMAGE_PREFIX = "autosp-browser:"  # Task 116 (D-127)
 JAVA_IMAGE_PREFIX = "autosp-java:"  # Task 302: no Python in it either (tasks/300, trap 6)
 COPY_WRAPPER_SH = (
     "sh", "-c",
@@ -289,7 +290,9 @@ def build_run_args(spec: SandboxSpec, name: str, *, detach: bool = False) -> lis
         for d in PROTECTED_DIRS:  # not `name`: that is the container's name
             if (ws / d).is_dir():
                 ws_args += ["--mount", f"type=bind,src={ws / d},dst=/workspace/{d},readonly"]
-        no_python = spec.image.startswith((NODE_IMAGE_PREFIX, JAVA_IMAGE_PREFIX))
+        no_python = spec.image.startswith(
+            (NODE_IMAGE_PREFIX, JAVA_IMAGE_PREFIX, BROWSER_IMAGE_PREFIX)
+        )
         command = (*(COPY_WRAPPER_SH if no_python else COPY_WRAPPER), *command)
     else:
         ws_mode = "" if spec.workspace_writable else ",readonly"

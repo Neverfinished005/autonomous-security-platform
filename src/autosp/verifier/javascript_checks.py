@@ -27,6 +27,7 @@ from autosp.verifier.rescan import RULES_DIR, Hit
 SQL_RULE = "sqli-queryshape-node-v1"
 XSS_RULE = "xss-structure-node-v1"  # Task 101, D-107
 CMDI_RULE = "cmdi-argv-node-v1"  # Task 101, D-106
+PAGE_RULE = "xss-browser-v1"  # Task 116, D-127: docker/browser-test/autosp/page.cjs
 # The harmless marker in each rule's baseline: the same as its oracle's MARK (tested).
 XSS_MARK = "autospMARK7"
 CMDI_MARK = "autospmark7"
@@ -237,3 +238,18 @@ class JavaScriptChecks:
 
 
 JAVASCRIPT_CHECKS = JavaScriptChecks()
+
+
+class PageChecks(JavaScriptChecks):
+    """Task 116 part 5 (D-127): RED's page, opened by the browser once per attack."""
+
+    xss_rule = PAGE_RULE
+    corpus_extra = "_page"
+
+    def xss_test(self, red_src: str, corpus: list[str]) -> tuple[str, int] | None:
+        if self.mutate_test(red_src, XSS_MARK, "CWE-79") is None:
+            return None
+        return json.dumps({"page": red_src, "attacks": corpus}), len(corpus)
+
+
+PAGE_CHECKS = PageChecks()

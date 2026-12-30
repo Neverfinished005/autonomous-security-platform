@@ -500,6 +500,10 @@ def check(
         if runner is sandbox_run:
             require_image(plan)
         report.steps.append(Step("test image", "PASS", plan.image))
+        if plan.browser_pages:  # Task 116 (D-127): require_image checked it
+            from autosp.node.page import browser_image_tag
+
+            report.steps.append(Step("browser image", "PASS", browser_image_tag()))
         stage = "workspace"
         size = check_workspace_size(repo)
         report.workspace_mib = round(size / 2**20, 1)

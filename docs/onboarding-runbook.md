@@ -277,6 +277,16 @@ the repo's entry makes `--scan` also follow request values through calls, return
 exports, and shows the whole path. Read the count of links it could not follow: a high number means
 much of the code was not read. Gate 3 then checks each fix with the same analysis.
 
+**Bugs in browser code (Task 116, D-127, JavaScript and JSX only).** `browser_pages = true` in the
+repo's entry, after `bash scripts/setup-test-images.sh browser` on each machine. `--scan` then also
+reports markup built from a value and unchecked links in React and DOM code, and each one is shown
+by opening a page in a headless browser.
+
+- "the input's markup is still in the page; it did not run" usually means the fix uses a sanitizer
+  such as DOMPurify. That can be a good fix: check that it runs on every value and that its settings
+  add no tag or attribute, then decide.
+- "the page did not render" means autosp has no proof either way. Never merge on that verdict alone.
+
 ### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
 When check-repo refuses a package-lock.json or yarn.lock for "sha1 integrity only", "no integrity"
 or "no resolved URL":

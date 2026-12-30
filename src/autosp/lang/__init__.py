@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Protocol
 
 Env = tuple[tuple[str, str], ...]
+PAGE_PACK = "javascript-page"
 
 
 class LanguagePack(Protocol):
@@ -65,6 +66,10 @@ class LanguagePack(Protocol):
 
 
 def get_pack(language: str) -> LanguagePack:
+    if language == PAGE_PACK:  # Task 116 (D-127): set by autosp for one finding, never a setting
+        from autosp.node.page import PAGE
+
+        return PAGE
     from autosp.lang.java import JAVA
     from autosp.lang.javascript import JAVASCRIPT
     from autosp.lang.python import PYTHON

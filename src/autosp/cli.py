@@ -82,6 +82,7 @@ from autosp.testplan import (
     follow_calls,
     load_settings,
     plan_for,
+    switch,
 )
 from autosp.usage import UsageLog
 
@@ -765,6 +766,7 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
         settings = load_settings(args.tenant, args.repo_policy)
         language = args.language or settings.get("language")
         follow = follow_calls(settings, language)
+        pages = switch(settings, language, "browser_pages")
     except TestSetupError as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
@@ -777,6 +779,7 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
         codeql_repo=args.codeql,
         language=language or "python",
         follow_calls=follow,
+        browser_pages=pages,
     )
     entry = {"scope": "scan-only", "repo": args.repo.name, "authorization": args.authorization}
     with tenant_session(dsn, args.tenant) as conn:
@@ -984,6 +987,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 codeql_repo=args.codeql,
                 language=cfg.tests.language,
                 follow_calls=cfg.tests.follow_calls,
+                browser_pages=cfg.tests.browser_pages,
             )
             print("\n".join(found.lines()))
             results = run_scan(cfg, deps, found)

@@ -40,6 +40,8 @@ Source: blueprint Part C.5-C.11.
   changed one (`node/workspaces.py`, D-125).
   `follow_calls`: request values followed between functions and files for `--scan` and Gate 3
   (`node/flow.py`, `docker/node-test/autosp/flow.cjs`, D-126).
+  `browser_pages`: XSS in browser code, shown and re-checked by opening a page in a pinned headless
+  Chromium (`node/page.py`, `docker/browser-test/`, `config/browser_image.toml`, D-127).
 - **Lock refresh** (`node/refresh.py`, `lock_refresh.py`, Task 107, D-113): the operator command
   `autosp refresh-lock` upgrades old hashes in a JavaScript repo's package-lock.json or yarn.lock in
   place (no version change) and, with `--open-pr`, offers the file as a pull request. The fetch

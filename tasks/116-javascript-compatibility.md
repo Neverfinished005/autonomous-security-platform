@@ -91,3 +91,64 @@ free model calls, the owners of the public repos.
 Small choices and results are added per part in section 9.
 
 ## 9. Results, small choices and limits, per part
+
+### Part 1: Redis and MongoDB
+
+- Done. Valkey 8.1 and MongoDB 4.0.3, both checked in the tests and in `check-repo`.
+- **For the founder:** MongoDB 4.0.3 (AGPL-3.0) is old. Suites that need a newer server can't run.
+  A newer one is SSPL: free to use here, but not an open source licence.
+- Limit: Gate 3's audit reads a Redis key built with a template literal as SQL text.
+
+### Part 2: Babel build
+
+- Done. Repo E is READY on Node 22 and 24, with a narrowed suite: 7 tests. Left out:
+  `test/controllers/news.spec.js`, which calls the live Hacker News API; there is no internet.
+
+### Part 3: monorepos
+
+- Done. READY for the picked package: thinkjs (pnpm), helix-shared (npm, a copy with a refreshed
+  lock), mjml (yarn 1, with a Babel build).
+- A harmless change to a shared package passes and a breaking one fails, in thinkjs and helix. Any
+  change to mjml's shared package goes to a human, because its users have no usable suite entry.
+
+### Part 4: values between functions and files
+
+| Clean repo | Findings before | Findings after | False alarms added | Links not followed |
+|---|---|---|---|---|
+| A | 0 | 0 | 0 | 1 |
+| B | 1 | 1 | 0 | 18 |
+| C | 0 | 0 | 0 | 86 |
+
+- Of the planted bugs, C2 is now shown with its whole path. A1, A2, B1, B2 and C1 don't cross a
+  function from a request, so nothing changes for them.
+
+### Part 5: browser code
+
+- Chromium was picked over jsdom. Attacks that ran: raw markup 7 in Chromium and 2 in jsdom; links 4
+  in both.
+- **Planted bugs in public repos (local copies only).** react-tabs 6.1.0 and react-big-calendar,
+  both READY with their own suites (79 and 943 tests).
+
+| Bug | Correct fix | Bad fixes |
+|---|---|---|
+| T1 react-tabs: a hint as raw HTML | VERIFIED_FIXED | strip `<script>`, strip `onerror`: NOT_FIXED |
+| K2 react-big-calendar: a note as raw HTML | K2CORRECT | first `<` only: K2BAD |
+| K1 react-big-calendar: an unchecked link | not a bug: React 19 blocks `javascript:` links itself | - |
+
+- K1 is a false alarm of `--scan` on React 19, and RED can't show it, so nothing is claimed. On
+  React 18 the same code is a real bug, and the test app proves it.
+- `--scan` on clean code, browser rules only:
+
+| Repo | Browser files | Hits | Of them false alarms |
+|---|---|---|---|
+| A, B, C | 0, 1, 6 | 0 | 0 |
+| react-tabs, react-big-calendar | 11, 163 | 0 | 0 |
+| react-hn | 16 | 2 | 0: text from an API shown as raw HTML |
+| react-redux-realworld-example-app | 26 | 1 | 1: `marked` with its old `sanitize` option |
+| react-transition-group | 25 | 1 | 1: the project's own documentation text |
+| feedback-app, react-slick, react-datetime, react-burger-menu, react-modal | 13, 41, 9, 13, 13 | 0 | 0 |
+
+- Small choices: a browser finding is never grouped; its page isn't offered as a regression test; the
+  browser image is built by its own command, so the Node image keeps its tag.
+- Limits: a bug that needs a click, a login or a server's answer needs RED to arrange it in the page.
+  A sanitizer fix always goes to a human. CSS isn't loaded. Only Chromium is used.

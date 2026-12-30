@@ -876,8 +876,10 @@ def _plan_groups(
     if cfg.tests.language != "javascript":
         return grouping.plan(findings, cfg.repo)
     usage = UsageLog()
+    # Task 116 (D-127): a browser finding runs alone; its proof is a page of its own
+    server = [f for f in findings if not cfg.tests.for_finding(f, cfg.repo).page]
     where, unclear = functions.locate(
-        findings, cfg.repo, runner=deps.runner, usage=usage, job_id=cfg.assessment_id
+        server, cfg.repo, runner=deps.runner, usage=usage, job_id=cfg.assessment_id
     )
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
         record_usage(conn, cfg.tenant_id, usage.events)

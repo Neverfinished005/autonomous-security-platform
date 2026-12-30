@@ -1,0 +1,7 @@
+# Task 116 part 5 (D-127): the headless browser that opens pages for browser XSS findings.
+# chromedp/headless-shell is the Chromium project's own headless shell (BSD-3-Clause), packaged by
+# the chromedp project (MIT). Pinned by digest; change both lines together.
+[browser]
+version = "160.0.8195.45"
+base = "chromedp/headless-shell@sha256:4e0b5aa7371da0f37d5aec4287254ee074753ad220a25206332a11459ae2e0b0"
+node = "24"
