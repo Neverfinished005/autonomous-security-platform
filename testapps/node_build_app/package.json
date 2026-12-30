@@ -1,0 +1,14 @@
+{
+  "name": "node-build-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Task 116 (D-124): ES modules and JSX that only run after a Babel build",
+  "scripts": { "build": "babel src -d dist --source-maps", "test": "node --test" },
+  "dependencies": { "better-sqlite3": "13.2.0", "react": "19.2.0", "react-dom": "19.2.0" },
+  "devDependencies": {
+    "@babel/cli": "7.28.3",
+    "@babel/core": "7.28.4",
+    "@babel/preset-env": "7.28.3",
+    "@babel/preset-react": "7.27.1"
+  }
+}

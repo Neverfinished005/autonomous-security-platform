@@ -19,6 +19,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 from autosp.node.images import AUTOSP_DIR
+from autosp.node.workspaces import modules_of
 from autosp.sandbox import SandboxResult
 from autosp.sandbox.docker_runner import NODE_MODULES_TARGET
 from autosp.testplan import TestSetupError
@@ -61,8 +62,18 @@ _SUMMARY = re.compile(r"^AUTOSP-SUMMARY (\{.*\})\s*$", re.M)
 SUPPORTED = {"jest": range(29, 31), "vitest": range(3, 6), "mocha": range(10, 13)}
 
 
-def runner_bin(node_modules: Path, runner: str) -> str:
+def modules_with(node_modules: Path, runner: str, package: str) -> str:
+    """Where the runner is, relative to node_modules: the workspace package's own copy first (Task
+    116), else the root's ("")."""
+    for at in modules_of(package):
+        if (node_modules / at / runner / "package.json").is_file():
+            return at
+    return ""
+
+
+def runner_bin(node_modules: Path, runner: str, at: str = "") -> str:
     """The runner's start file inside the mounted tree, from its own package.json there."""
+    node_modules = node_modules / at
     try:
         data = json.loads((node_modules / runner / "package.json").read_text("utf-8"))
         major = int(str(data["version"]).split(".")[0])
@@ -81,7 +92,7 @@ def runner_bin(node_modules: Path, runner: str) -> str:
     path = PurePosixPath(str(rel))
     if path.is_absolute() or ".." in path.parts:
         raise TestSetupError(f"test runner {runner}: its bin {str(rel)[:80]!r} leaves the package")
-    return f"{NODE_MODULES_TARGET}/{runner}/{path}"
+    return f"{NODE_MODULES_TARGET}/{at}{runner}/{path}"
 
 
 # Task 105: vite 6 and later writes the vitest config it compiles to node_modules/.vite-temp, which
@@ -130,6 +141,13 @@ def command(
     if runner == "vitest":
         return (*start, "run", *extra, f"--reporter={AUTOSP_DIR}/reporter-vitest.mjs", *args)
     return (*start, f"--reporter={AUTOSP_DIR}/reporter-mocha.cjs", *args)
+
+
+def in_folder(package: str, command: tuple[str, ...]) -> tuple[str, ...]:
+    """Task 116 (D-125): a workspace package's suite runs in its own folder, as `npm test` does."""
+    if package in ("", "."):
+        return command
+    return ("sh", "-c", 'cd "$1" && shift && exec "$@"', "autosp-cd", package, *command)
 
 
 def parse(result: SandboxResult) -> UnitTestRun:

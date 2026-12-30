@@ -1,0 +1,1 @@
+{ "name": "@shop/docs", "version": "1.0.0", "dependencies": { "@shop/db": "1.0.0" } }

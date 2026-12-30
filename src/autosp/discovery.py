@@ -109,6 +109,7 @@ class Discovery:
     codeql: dict[str, str] | None = None  # Task 065: the licence evidence CodeQL ran on
     language: str | None = None  # Task 112: set, with `files`, for JavaScript only
     files: dict[str, Any] | None = None  # how many files were checked, and left out by reason
+    flow: dict[str, Any] | None = None  # Task 116 (D-126): what was followed, and what was not
 
     @property
     def any_error(self) -> bool:
@@ -123,6 +124,8 @@ class Discovery:
             rec["codeql"] = self.codeql
         if self.language is not None:
             rec.update(language=self.language, files=self.files)
+        if self.flow is not None:
+            rec["flow"] = self.flow
         return rec
 
     def lines(self) -> list[str]:
@@ -330,10 +333,14 @@ def discover(
     github_get: cq.GitHubGet = cq.github_get,
     codeql_image_ok: Callable[[str], bool] = image_present,
     language: str = "python",
+    follow_calls: bool = False,
+    browser_pages: bool = False,
 ) -> Discovery:
     """Run the scanners and parse their output with the existing ingest code. No model calls.
     CodeQL runs only when the operator named the GitHub repository (`codeql_repo`, Task 065).
-    language: the operator's setting, never guessed from the repo; it picks Semgrep's rules."""
+    language: the operator's setting, never guessed from the repo; it picks Semgrep's rules.
+    follow_calls: also follow request values between functions (Task 116, D-126; JavaScript).
+    browser_pages: also check browser code (Task 116, D-127; JavaScript)."""
     usage = usage or UsageLog()
     osv_cfg = osv or load_osv()
     files: dict[str, Any] | None = None
@@ -345,12 +352,32 @@ def discover(
         sem, sarif, files = javascript.run_semgrep(
             repo, runner=runner, usage=usage, job_id=job_id, scanner=scanner or load_scanner()
         )
-        coverage = javascript.coverage(_osv_coverage(db_status(osv_cfg)[0]))
+        coverage = javascript.coverage(
+            _osv_coverage(db_status(osv_cfg)[0]), follow_calls, browser_pages
+        )
     else:
         sem, sarif = run_semgrep(repo, runner=runner, usage=usage, job_id=job_id,
                                  scanner=scanner or load_scanner())  # fmt: skip
         coverage = ""
     scanners = [sem]
+    flow_run, flow_sarif, flow_record = None, None, None
+    if follow_calls and language == "javascript":
+        from autosp.node import flow
+
+        flow_run, flow_sarif, sarif, flow_record = flow.scan(
+            repo, sarif, runner=runner, usage=usage, job_id=job_id
+        )
+        scanners.append(flow_run)
+    page_run, page_sarif = None, None
+    if browser_pages and language == "javascript":
+        page_run, page_sarif, page_files = javascript.run_semgrep(
+            repo, runner=runner, usage=usage, job_id=job_id, scanner=scanner or load_scanner(),
+            pages=True,
+        )  # fmt: skip
+        if (files or {}).get("checked") == 0 and page_files["checked"]:
+            scanners[0].status = "ok"  # browser code only: checked by the other rules
+        scanners.append(page_run)
+        files = {**(files or {}), "browser": page_files}
     codeql_sarif: bytes | None = None
     evidence: dict[str, str] | None = None
     cq_cfg: cq.CodeqlConfig | None = None
@@ -368,12 +395,17 @@ def discover(
     found = Discovery(
         scanners,
         coverage or coverage_statement(db_status(osv_cfg)[0], ran),
-        merge_sarif([d for d in (sarif, codeql_sarif) if d is not None]),
+        merge_sarif([d for d in (sarif, flow_sarif, page_sarif, codeql_sarif) if d is not None]),
         osv_raw,
         codeql=evidence,
         language=language if files is not None else None,
         files=files,
+        flow=flow_record,
     )
+    if page_run is not None and page_sarif is not None:
+        page_run.findings = len(parse_sarif(page_sarif, assessment_id).findings)
+    if flow_run is not None and flow_sarif is not None:
+        flow_run.findings = len(parse_sarif(flow_sarif, assessment_id).findings)
     if sarif is not None:
         sem.findings = len(parse_sarif(sarif, assessment_id).findings)
     if cq_run is not None and codeql_sarif is not None:

@@ -29,6 +29,7 @@ from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.agents.providers import unusable_answer
 from autosp.lang import Env
 from autosp.models import Finding, FindingStatus
+from autosp.node.build import build_note
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.testplan import TestPlan
@@ -55,8 +56,10 @@ SYSTEM_PROMPT = (
 
 
 def system_prompt(plan: TestPlan) -> str:
-    return SYSTEM_PROMPT.replace("{test_kind}", plan.pack.red_test_kind) + plan.pack.red_note(
-        plan.runner
+    return (
+        SYSTEM_PROMPT.replace("{test_kind}", plan.pack.red_test_kind)
+        + plan.pack.red_note(plan.runner)
+        + (build_note(plan.build) if plan.build and not plan.page else "")
     )
 
 
@@ -210,7 +213,7 @@ def reproduce(
     max_steps: int = 8,
     plan: TestPlan | None = None,
 ) -> RedRun:
-    plan = plan or TestPlan()
+    plan = (plan or TestPlan()).for_finding(finding, repo)
     target = _target_path(finding)
     run = RedRun(
         report=RedReport(
@@ -266,7 +269,7 @@ def reproduce(
 
         for _ in range(max_steps):
             response = client.complete(
-                ModelRequest(STAGE, system_prompt(plan), tuple(messages), RED_TOOLS, plan.language)
+                ModelRequest(STAGE, system_prompt(plan), tuple(messages), RED_TOOLS, plan.pack.id)
             )
             usage.record(
                 LlmUsage(

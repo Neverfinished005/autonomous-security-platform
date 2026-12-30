@@ -3,3 +3,8 @@
 [images]
 postgres = "postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412"
 mysql = "mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea"  # Task 100, D-105
+# Task 116 (D-123), JavaScript only. Redis itself is no longer open source (RSALv2 / SSPL from 7.4), so
+# this is Valkey, BSD-3-Clause, which speaks the same protocol. MongoDB is SSPL from 4.0.4 on: 4.0.3 is
+# its last release under an open source licence (AGPL-3.0). Changing that line is a licence decision.
+redis = "valkey/valkey:8.1-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"
+mongodb = "mongo:4.0.3@sha256:c4e8225e68348b18283cf5c523f99122426fe1e15d883104e24c61bedb4b2ca7"

@@ -162,6 +162,10 @@ think it's worth doing. Section 3 ranks them.
   HTML the server side produces (what the repo's functions return, node:http response bodies).
   React or other code that renders in the browser, and DOM writes such as `innerHTML`, are never
   run in a browser by autosp, so a fix there can't be verified; such findings go to a human.
+  - **Update (Task 116, 2026-12-30, D-127):** with `browser_pages = true`, plain JavaScript and JSX
+    are opened in a headless browser and a fix there can be verified. Still not covered: TypeScript,
+    Vue, Svelte, Angular, jQuery's own calls, a bug that needs a click or a login, and a browser
+    other than Chromium.
   Also not covered: HTML a function returns inside an object rather than as a string (no HTML
   output is seen, so it goes to a human), and taint from one function or module into another in
   Gate 3's re-scan (Semgrep CE follows a value within one function).

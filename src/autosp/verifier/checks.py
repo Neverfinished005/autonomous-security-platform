@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from autosp.agents.blue import BluePatch
+from autosp.lang import PAGE_PACK
 from autosp.models import VerificationOutcome
 
 if TYPE_CHECKING:
@@ -55,6 +56,10 @@ def checks_for(language: str) -> LanguageChecks:
         "javascript": JAVASCRIPT_CHECKS,
         "java": JAVA_CHECKS,  # Task 305
     }
+    if language == PAGE_PACK:  # Task 116 (D-127)
+        from autosp.verifier.javascript_checks import PAGE_CHECKS
+
+        return PAGE_CHECKS
     if language not in checks:
         raise ValueError(f"no verifier checks for {language!r}")
     return checks[language]

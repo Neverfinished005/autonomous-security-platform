@@ -22,16 +22,17 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import posixpath
 import re
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
 from autosp.deps import DepsError
-from autosp.node import npm
+from autosp.node import npm, workspaces
 
 PNPM, YARN = "pnpm-lock.yaml", "yarn.lock"
 LOCK_FILES = {
@@ -54,6 +55,10 @@ YARN_FIX = "refresh the lock with yarn 1.22: delete yarn.lock and run yarn insta
 YARN_STALE_FIX = npm.REFRESH_FIX + (
     "delete the entries named above from yarn.lock, then run yarn install with yarn 1.22 (yarn "
     "keeps what an entry already has; versions may move within their ranges, so review the diff)"
+)
+WORKSPACE_FIX = (
+    'for a monorepo, set workspace_package = "packages/<name>" for this repo in '
+    "tenant_policies.toml (Task 116)"
 )
 _PM = re.compile(r"(npm|pnpm|yarn|bun)@(\d+)\.\d+\.\d+(?:[-+][\w.+=/-]*)?")
 _SHA512 = re.compile(r"(?:^|\s)sha512-([A-Za-z0-9+/]{86}==)(?:\s|$)")
@@ -83,6 +88,12 @@ class Graph:
     root: dict[str, str]  # the project's dependencies: key -> node id
     nodes: dict[str, Node]
     skipped: tuple[str, ...]  # optional packages for another platform
+    # Task 116 (D-125): each workspace package's own dependencies; one that is itself a workspace
+    # package has the id LINK + its folder
+    members: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+LINK = "link:"
 
 
 def package_json(repo: Path) -> dict[str, Any]:
@@ -144,6 +155,27 @@ def read(repo: Path, chosen: Chosen, platform: npm.Platform | None) -> npm.Lock:
     return to_lock(chosen.lock, raw, graph(chosen.lock, raw, package_json(repo), platform))
 
 
+def read_workspace(
+    repo: Path, chosen: Chosen, platform: npm.Platform, tested: tuple[str, ...]
+) -> npm.Lock:
+    """Task 116 (D-125): what the root and the tested workspace packages need, nothing else."""
+    raw = (repo / chosen.lock).read_bytes()
+    known = workspaces.paths(repo)
+    for path in tested:
+        if path not in known:
+            raise DepsError(
+                f"{path!r} is not a workspace package of this repo "
+                f"({', '.join(known[:8]) or 'it has none'})",
+                "set workspace_package and workspace_tests to folders the repo lists",
+            )
+    if chosen.manager == "npm":
+        return workspaces.read_npm(repo, chosen.lock, raw, platform, tested)
+    if chosen.manager == "pnpm":
+        return to_lock(chosen.lock, raw, _pnpm(raw, platform, (repo, tested)))
+    folders = {p: workspaces.manifest(repo, workspaces.folder(repo, p, YARN)) for p in known}
+    return to_lock(chosen.lock, raw, _yarn(raw, package_json(repo), platform, (folders, tested)))
+
+
 def graph(
     found: str, raw: bytes, pkg: dict[str, Any] | None, platform: npm.Platform | None
 ) -> Graph:
@@ -155,17 +187,18 @@ def graph(
 
 
 def to_lock(found: str, raw: bytes, g: Graph) -> npm.Lock:
-    tree = hoist(g.root, g.nodes)
+    tree = hoist(g.root, g.nodes, g.members)
+    links = tuple((p, i[len(LINK) :]) for p, i in sorted(tree.items()) if i.startswith(LINK))
     packages = tuple(
         npm.NpmPackage(p, g.nodes[i].name, g.nodes[i].version, g.nodes[i].sha512,
                        g.nodes[i].install_script)
-        for p, i in sorted(tree.items())
+        for p, i in sorted(tree.items()) if not i.startswith(LINK)
     )  # fmt: skip
     if len(packages) > npm.MAX_PACKAGES:
         raise DepsError(
             f"{found}: {len(packages)} packages; autosp installs at most {npm.MAX_PACKAGES}"
         )
-    return npm.Lock(found, hashlib.sha256(raw).hexdigest(), packages, g.skipped)
+    return npm.Lock(found, hashlib.sha256(raw).hexdigest(), packages, g.skipped, links)
 
 
 def copies(text: str, package: str, found: str) -> dict[str, str]:
@@ -180,7 +213,7 @@ def copies(text: str, package: str, found: str) -> dict[str, str]:
 # ---------- pnpm-lock.yaml 9.0 ----------
 
 
-def _yaml(raw: bytes, found: str) -> Any:
+def load_yaml(raw: bytes, found: str) -> Any:
     """PyYAML's safe loader. Aliases are refused first: pnpm never writes them, and they are how
     a small YAML file expands into a huge one."""
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -207,20 +240,77 @@ def _sha(value: object) -> str | None:
     return base64.b64decode(m[1]).hex() if m else None
 
 
-def _pnpm(raw: bytes, platform: npm.Platform | None) -> Graph:
-    data = _yaml(raw, PNPM)
+def _importer(repo: Path, path: str, ref: str) -> str:
+    """`link:../b` in packages/a -> LINK + packages/b, if that is a real folder in the repo."""
+    target = posixpath.normpath(posixpath.join(path, ref[len("link:") :]))
+    return LINK + workspaces.folder(repo, target, PNPM)
+
+
+def _pnpm_workspace(
+    repo: Path, tested: tuple[str, ...], importers: dict[str, Any], snapshots: dict[str, Any]
+) -> tuple[dict[str, dict[str, str]], set[str]]:
+    """({importer: its dependencies}, the snapshots they reach). The root and the tested packages
+    with their dev dependencies, a package they use without."""
+    problems: list[str] = []
+    out: dict[str, dict[str, str]] = {}
+    queue = deque([(".", True), *((p, True) for p in tested)])
+    while queue:
+        path, dev = queue.popleft()
+        if path in out:
+            continue
+        deps: dict[str, str] = {}
+        for section in ROOT_SECTIONS if dev else ("dependencies", "optionalDependencies"):
+            for key, value in _dict(_dict(importers.get(path)).get(section)).items():
+                ref = str(_dict(value).get("version"))
+                if not npm.NAME.fullmatch(key) or ref.startswith("file:"):
+                    problems.append(f"{key}: {ref[:80]}; registry and workspace packages only")
+                elif ref.startswith("link:"):
+                    deps[key] = _importer(repo, path, ref)
+                    queue.append((deps[key][len(LINK) :], False))
+                else:
+                    deps[key] = _ref(key, ref)
+        out[path] = deps
+    reached: set[str] = set()
+    todo = [i for deps in out.values() for i in deps.values()]
+    while todo:
+        sid = todo.pop()
+        if sid in reached or sid.startswith(LINK):
+            continue
+        reached.add(sid)
+        for section in ("dependencies", "optionalDependencies"):
+            for key, value in _dict(_dict(snapshots.get(sid)).get(section)).items():
+                if str(value).startswith("link:"):  # a workspace package as a peer
+                    problems.append(f"{sid}: its {key} is a workspace package ({value})")
+                else:
+                    todo.append(_ref(key, str(value)))
+    if problems:
+        raise DepsError(f"{PNPM}: {len(problems)} problem(s):\n  " + "\n  ".join(problems))
+    return out, reached
+
+
+def _pnpm(
+    raw: bytes,
+    platform: npm.Platform | None,
+    ws: tuple[Path, tuple[str, ...]] | None = None,
+) -> Graph:
+    data = load_yaml(raw, PNPM)
     version = data.get("lockfileVersion") if isinstance(data, dict) else None
     if version != "9.0":
         raise DepsError(
             f"{PNPM}: lockfileVersion {version!r}; autosp reads 9.0 (pnpm 9 to 11)", PNPM_FIX
         )
     importers = _dict(data.get("importers"))
-    if set(importers) - {"."}:
+    if ws is None and set(importers) - {"."}:
         raise DepsError(
             f"{PNPM}: a workspace ({', '.join(sorted(importers)[:5])}); autosp reads "
-            "single-package repos only"
+            "single-package repos only, unless workspace_package picks one",
+            WORKSPACE_FIX,
         )
     packages, snapshots = _dict(data.get("packages")), _dict(data.get("snapshots"))
+    projects: dict[str, dict[str, str]] = {}
+    if ws is not None:
+        projects, reached = _pnpm_workspace(*ws, importers, snapshots)
+        snapshots = {k: v for k, v in snapshots.items() if k in reached}
     problems: list[str] = []
     nodes: dict[str, Node] = {}
     skipped: set[str] = set()
@@ -250,7 +340,10 @@ def _pnpm(raw: bytes, platform: npm.Platform | None) -> Graph:
             for k, v in _dict(_dict(snap).get(s)).items()
         }
         nodes[sid] = Node(m[1], m[2], sha, deps, bool(info.get("requiresBuild")))
-    root: dict[str, str] = {}
+    if ws is not None:
+        root = projects.pop(".")
+        return _finish(PNPM, root, nodes, skipped, problems, PNPM_FIX, projects)
+    root = {}
     project = _dict(importers.get("."))
     for section in ROOT_SECTIONS:
         for key, value in _dict(project.get(section)).items():
@@ -304,7 +397,63 @@ def _split(spec: str) -> tuple[str, str]:
     return (spec, "") if at < 0 else (spec[:at], spec[at + 1 :])
 
 
-def _yarn(raw: bytes, pkg: dict[str, Any] | None, platform: npm.Platform | None) -> Graph:
+def _yarn_workspace(
+    pkg: dict[str, Any],
+    folders: dict[str, dict[str, Any]],
+    tested: tuple[str, ...],
+    entries: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, Any]], dict[str, str]]:
+    """({package folder: key -> spec or LINK}, the entries they reach, the workspace names). yarn 1
+    leaves a dependency out of the lock when a workspace package satisfies it, so one that is not
+    in the lock but has a workspace package's name is that package."""
+    names = {str(d["name"]): p for p, d in folders.items() if d.get("name")}
+    problems: list[str] = []
+    out: dict[str, dict[str, str]] = {}
+    queue = deque([(".", True), *((p, True) for p in tested)])
+    while queue:
+        path, dev = queue.popleft()
+        if path in out:
+            continue
+        data = pkg if path == "." else folders[path]
+        deps: dict[str, str] = {}
+        for section in ROOT_SECTIONS if dev else ("dependencies", "optionalDependencies"):
+            for key, want in _dict(data.get(section)).items():
+                if f"{key}@{want}" in entries:
+                    deps[key] = f"{key}@{want}"
+                elif key in names:
+                    deps[key] = LINK + names[key]
+                    queue.append((names[key], False))
+                else:
+                    problems.append(f"{key}@{want} ({path}/package.json) is not in {YARN}")
+        out[path] = deps
+    reached: dict[str, dict[str, Any]] = {}
+    todo = [s for deps in out.values() for s in deps.values()]
+    while todo:
+        spec = todo.pop()
+        if spec in reached or spec.startswith(LINK):
+            continue
+        entry = entries.get(spec)
+        if entry is None:
+            continue  # named below, where every entry's needs are checked
+        reached[spec] = entry
+        for section in ("dependencies", "optionalDependencies"):
+            for key, want in _dict(entry.get(section)).items():
+                if f"{key}@{want}" not in entries and key in names:
+                    problems.append(f"{spec}: its {key} is the workspace package {names[key]}")
+                todo.append(f"{key}@{want}")
+    if problems:
+        raise DepsError(
+            f"{YARN}: {len(problems)} problem(s):\n  " + "\n  ".join(problems), YARN_FIX
+        )
+    return out, reached, names
+
+
+def _yarn(
+    raw: bytes,
+    pkg: dict[str, Any] | None,
+    platform: npm.Platform | None,
+    ws: tuple[dict[str, dict[str, Any]], tuple[str, ...]] | None = None,
+) -> Graph:
     del platform  # yarn 1's lock records no os or cpu: every package is fetched
     try:
         text = raw.decode("utf-8")
@@ -317,6 +466,9 @@ def _yarn(raw: bytes, pkg: dict[str, Any] | None, platform: npm.Platform | None)
             f"{YARN} has no '# yarn lockfile v1' header; autosp reads yarn 1 locks only"
         )
     entries = _yarn_entries(text)
+    projects: dict[str, dict[str, str]] = {}
+    if ws is not None:
+        projects, entries, _ = _yarn_workspace(pkg or {}, *ws, entries)
     problems: list[str] = []
     stale = 0  # entries yarn keeps as they are on install (YARN_STALE_FIX)
     ids: dict[int, str] = {}  # one node per block: its first spec
@@ -359,9 +511,19 @@ def _yarn(raw: bytes, pkg: dict[str, Any] | None, platform: npm.Platform | None)
                     deps[dep] = ids[id(target)]
         nodes[spec] = Node(name, version, sha, deps)
     root: dict[str, str] = {}
-    if pkg is not None:
+    if ws is not None:  # a spec's node is its block's first spec
+        projects = {
+            p: {k: s if s.startswith(LINK) else ids[id(entries[s])] for k, s in deps.items()}
+            for p, deps in projects.items()
+        }
+        root = projects.pop(".")
+    elif pkg is not None:
         if pkg.get("workspaces"):
-            raise DepsError("package.json has workspaces; autosp reads single-package repos only")
+            raise DepsError(
+                "package.json has workspaces; autosp reads single-package repos only, unless "
+                "workspace_package picks one",
+                WORKSPACE_FIX,
+            )
         for section in ROOT_SECTIONS:
             for dep, want in _dict(pkg.get(section)).items():
                 target = entries.get(f"{dep}@{want}")
@@ -376,7 +538,7 @@ def _yarn(raw: bytes, pkg: dict[str, Any] | None, platform: npm.Platform | None)
         if stale == len(problems)
         else YARN_FIX + f"; or {YARN_STALE_FIX}" * bool(stale)
     )
-    return _finish(YARN, root, nodes, set(), problems, fix)
+    return _finish(YARN, root, nodes, set(), problems, fix, projects)
 
 
 def _finish(
@@ -386,6 +548,7 @@ def _finish(
     skipped: set[str],
     problems: list[str],
     fix: str,
+    members: dict[str, dict[str, str]] | None = None,
 ) -> Graph:
     """Edges to optional packages for another platform are dropped; any other missing one is a
     problem. Every problem is named at once, as package-lock.json's are."""
@@ -394,18 +557,19 @@ def _finish(
     def keep(deps: dict[str, str], who: str) -> dict[str, str]:
         out = {}
         for key, nid in deps.items():
-            if nid in nodes:
+            if nid in nodes or nid.startswith(LINK):
                 out[key] = nid
             elif nid.split("(", 1)[0] not in skipped and not refused:
                 problems.append(f"{nid} (needed by {who}) is not in {found}")
         return out
 
     root = keep(root, "the project")
+    members = {p: keep(deps, p) for p, deps in (members or {}).items()}
     nodes = {i: Node(n.name, n.version, n.sha512, keep(n.deps, i), n.install_script)
              for i, n in nodes.items()}  # fmt: skip
     if problems:
         raise DepsError(f"{found}: {len(problems)} problem(s):\n  " + "\n  ".join(problems), fix)
-    return Graph(root, nodes, tuple(sorted(skipped)))
+    return Graph(root, nodes, tuple(sorted(skipped)), members)
 
 
 # ---------- the hoisted layout ----------
@@ -432,12 +596,29 @@ def _lookup(tree: dict[str, str], path: str, key: str) -> tuple[str, str] | None
     return None
 
 
-def hoist(root: dict[str, str], nodes: dict[str, Node]) -> dict[str, str]:
+def hoist(
+    root: dict[str, str],
+    nodes: dict[str, Node],
+    members: dict[str, dict[str, str]] | None = None,
+) -> dict[str, str]:
     """node_modules path -> node id. Breadth first, as npm: each package goes to the highest folder
     from which its parent finds it and no package already placed loses the copy it needs; else
-    under its parent. Checked at the end: every package finds exactly what the lock says."""
-    tree: dict[str, str] = {}
+    under its parent. Checked at the end: every package finds exactly what the lock says.
+
+    Workspace packages (Task 116) are fixed points: their dependencies are placed as if the package
+    were at WS/<folder>, one level below the root. A link has no dependencies of its own here."""
+    fixed = {f"{workspaces.WS}/{p}": f"member:{p}" for p in sorted(members or {})}
+    nodes = {
+        **nodes,
+        **{f"member:{p}": Node(p, "", "", deps) for p, deps in (members or {}).items()},
+        **{i: Node(i, "", "") for deps in (root, *(members or {}).values())
+           for i in deps.values() if i.startswith(LINK)},
+    }  # fmt: skip
+    tree: dict[str, str] = dict(fixed)
     users: dict[str, set[str]] = defaultdict(set)  # key -> placed paths whose package needs it
+    for path, i in fixed.items():
+        for k in nodes[i].deps:
+            users[k].add(path)
 
     def needs(path: str) -> dict[str, str]:
         return root if path == "" else nodes[tree[path]].deps
@@ -457,6 +638,7 @@ def hoist(root: dict[str, str], nodes: dict[str, Node]) -> dict[str, str]:
         return out
 
     queue = deque(("", k, i) for k, i in sorted(root.items()))
+    queue.extend((p, k, c) for p, i in fixed.items() for k, c in sorted(nodes[i].deps.items()))
     budget = 50 * (len(nodes) + len(root)) + 1000
     while queue:
         budget -= 1
@@ -481,7 +663,7 @@ def hoist(root: dict[str, str], nodes: dict[str, Node]) -> dict[str, str]:
             users[k].add(p)
         queue.extend(lost)
         queue.extend((p, k, c) for k, c in sorted(nodes[nid].deps.items()))
-    seen, stack = {""}, [""]
+    seen, stack = {"", *fixed}, ["", *fixed]
     while stack:
         q = stack.pop()
         for key, need in needs(q).items():
@@ -491,7 +673,7 @@ def hoist(root: dict[str, str], nodes: dict[str, Node]) -> dict[str, str]:
             if hit[1] not in seen:
                 seen.add(hit[1])
                 stack.append(hit[1])
-    return {p: i for p, i in tree.items() if p in seen}
+    return {p: i for p, i in tree.items() if p in seen and p not in fixed}
 
 
 # ---------- pnpm's strictness, for the verifier ----------
@@ -531,11 +713,22 @@ def undeclared(repo: Path, sources: dict[str, tuple[str, str]]) -> list[str]:
         pkg = package_json(repo)
     except DepsError:
         return []
-    declared = {str(pkg.get("name") or "")}
-    for section in (*ROOT_SECTIONS, "peerDependencies"):
-        declared |= set(_dict(pkg.get(section)))
+
+    def names(data: dict[str, Any]) -> set[str]:
+        sections = (*ROOT_SECTIONS, "peerDependencies")
+        return {str(data.get("name") or "")} | {k for s in sections for k in _dict(data.get(s))}
+
     out = []
     for label, (before, after) in sorted(sources.items()):
+        declared = names(pkg)
+        for up in PurePosixPath(label).parents:  # Task 116: a workspace package's own list
+            file = repo / up / "package.json"
+            if up != PurePosixPath(".") and ".." not in up.parts and file.is_file():
+                try:
+                    declared = names(package_json(repo / up))
+                except DepsError:
+                    declared = set()
+                break
         for name in sorted(imported(after) - imported(before) - declared):
             out.append(
                 f"{label} imports {name}, which package.json doesn't declare: it loads under "

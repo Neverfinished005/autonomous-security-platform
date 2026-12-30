@@ -129,6 +129,10 @@ def _declared(name: str, code: str) -> bool:
     )
 
 
+def loads_server_code(text: str) -> bool:
+    return bool(_SERVER.search(text))
+
+
 def _is_browser(path: str, text: str, code: str) -> bool:
     if _SERVER.search(text):
         return False
@@ -190,6 +194,13 @@ def _node_script(path: Path) -> bool:
     with path.open("rb") as f:
         first = f.readline(200)
     return first.startswith(b"#!") and b"node" in first
+
+
+def js_files(repo: Path) -> Iterator[tuple[str, Path]]:
+    """The repo's own plain JavaScript files; a link is never followed."""
+    for rel, path in _files(repo):
+        if path.suffix.lower() in JS_SUFFIXES and path.is_file() and not path.is_symlink():
+            yield rel, path
 
 
 def select(repo: Path) -> Selection:

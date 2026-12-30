@@ -8,8 +8,10 @@ const env = process.env;
 const FILE = env.AUTOSP_TRACE_FILE;
 const MARKER = env.AUTOSP_TRACE_MARKER;
 let LINES = null;
+let RANGES = null; // Task 116 (D-124): [line, first column, end column or null] of a built file
 try {
   LINES = new Set(JSON.parse(env.AUTOSP_TRACE_LINES || "null"));
+  RANGES = JSON.parse(env.AUTOSP_TRACE_RANGES || "null");
 } catch {
   LINES = null;
 }
@@ -41,10 +43,11 @@ if (FILE && MARKER && LINES && LINES.size) {
       }
       return best ? best.count : 0;
     };
-    for (const line of LINES) {
-      const start = starts[line - 1];
-      if (start === undefined) continue;
-      const end = starts[line] ?? source.length;
+    for (const [line, from, to] of RANGES || [...LINES].map((n) => [n, 0, null])) {
+      if (starts[line - 1] === undefined) continue;
+      const stop = starts[line] ?? source.length;
+      const start = starts[line - 1] + from;
+      const end = to === null ? stop : Math.min(stop, starts[line - 1] + to);
       for (let o = start; o < end; o += 1) if (!/\s/.test(source[o]) && count(o) > 0) return true;
     }
     return false;

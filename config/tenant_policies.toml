@@ -26,6 +26,10 @@ notifications = "off"
 # service_user, service_password and service_database. test_setup: commands (lists of strings, no
 # shell) run in the sandbox before every test run, e.g. migrations. test_memory_mb: 768 (default) to
 # 4096. All are test-only values for a throwaway database: never put a real password here.
+# Task 116 (D-123), JavaScript only: services may also list "redis" and "mongodb", always at
+# localhost:6379 and :27017 with no password (URLs in redis_url_env, default REDIS_URL, and
+# mongodb_url_env, default MONGODB_URL). With Postgres or MySQL too, set service_address =
+# "localhost". MongoDB is only for running tests: NoSQL injection isn't covered.
 # Set per repo under the tenant: [tenant."<id>".repo."owner/name"]. `run` flags win over this file.
 # dependencies (Task 054, D-048): "off" (default everywhere), "auto" (uv.lock, else requirements.txt)
 # or a list of hash-pinned requirements files. Wheels from PyPI only, checked against the lock's
@@ -118,8 +122,24 @@ npm_skip_install_scripts = ["unrs-resolver@1.11.1"]  # an optional native lint h
 language = "javascript"
 dependencies = "auto"
 test_runner = "mocha"
-test_args = ["--recursive", "--timeout", "80000", "--exit", "test/"]
-services = ["postgres"]
+node = "24"
+# Task 116: every test but news.spec.js, which calls the live Hacker News API
+test_args = ["--recursive", "--timeout", "80000", "--exit", "test/setup.js",
+  "test/controllers/home.spec.js", "test/controllers/users.spec.js", "test/models"]
+test_left_out = ["needs the internet (hacker-news.firebaseio.com): test/controllers/news.spec.js"]
+# the login in its config/database.js (test-only, from the public repo)
+services = ["postgres", "redis"]
+service_address = "localhost"
+service_user = "kails_tester"
+service_password = "kails_tester"
+service_database = "kails_test"
+test_env = { NODE_ENV = "test" }
+test_build = [
+  ["node", "node_modules/@babel/cli/bin/babel.js", "app", "-d", "app", "--source-maps", "inline"],
+  ["node", "node_modules/@babel/cli/bin/babel.js", "config", "-d", "config", "--source-maps", "inline"],
+  ["node", "node_modules/@babel/cli/bin/babel.js", "test", "-d", "test", "--source-maps", "inline"],
+]
+build_in_place = ["app", "config", "test"]
 # Task 106: their postinstall scripts only print messages (bcrypt now comes from autosp's list)
 npm_skip_install_scripts = ["core-js@3.28.0", "es5-ext@0.10.62", "es5-ext@0.10.64"]
 

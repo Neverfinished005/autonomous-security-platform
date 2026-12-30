@@ -233,6 +233,60 @@ test_memory_mb = 2048                # only if it runs out of memory; 768 to 409
   test run. Each is a list of strings, with no shell; `node_modules/.bin` isn't there.
 - A fix that changes a migration or another file the setup names goes to a human.
 
+**Redis and MongoDB (Task 116, JavaScript only).** Add them to `services`, for example
+`services = ["postgres", "redis", "mongodb"]` with `service_address = "localhost"` (needed only beside
+Postgres or MySQL).
+- They are at `localhost:6379` and `localhost:27017`, with no password. Their URLs are in `$REDIS_URL`
+  and `$MONGODB_URL`; change the names with `redis_url_env` and `mongodb_url_env`.
+- Redis is Valkey 8.1. MongoDB is 4.0.3, the last open source release (D-123): a suite that needs a
+  newer server, a replica set or transactions won't pass.
+- MongoDB only runs the tests. Tell the customer that NoSQL injection isn't covered.
+
+**A build step (Task 116, D-124, JavaScript only).** For code Node can't run as written (Babel, JSX):
+
+```toml
+test_build = [
+  ["node", "node_modules/@babel/cli/bin/babel.js", "app", "-d", "app", "--source-maps", "inline"],
+  ["node", "node_modules/@babel/cli/bin/babel.js", "test", "-d", "test", "--source-maps", "inline"],
+]
+build_in_place = ["app", "test"]   # or build_output = ["dist"] for a separate folder
+```
+
+- Build the test folder too if the tests are written in the same syntax.
+- The build must write source maps that hold the source (`--source-maps inline`). Without one the run
+  is an error, because autosp couldn't tell which source it was built from.
+- It runs before every test run, with no internet, for at most 180 seconds.
+- `node_modules/.bin` isn't there: name the tool's own file, as above.
+
+**A monorepo (Task 116, D-125, JavaScript only).** For npm, pnpm and yarn 1 workspaces, pick one
+package per repo entry:
+
+```toml
+workspace_package = "packages/db"
+test_runner = "mocha"              # packages/db's own suite, run in its folder
+[tenant."<uuid>".repo."owner/name".workspace_tests]
+"packages/api" = ["jest", "--runInBand"]   # uses packages/db
+"packages/docs" = ["none"]                 # uses it too, and has no tests
+```
+
+- `check-repo` names the packages that use the picked one and have no entry. A fix to a package they
+  use goes to a human.
+
+**Bugs that cross functions or files (Task 116, D-126, JavaScript only).** `follow_calls = true` in
+the repo's entry makes `--scan` also follow request values through calls, returns, imports and
+exports, and shows the whole path. Read the count of links it could not follow: a high number means
+much of the code was not read. Gate 3 then checks each fix with the same analysis.
+
+**Bugs in browser code (Task 116, D-127, JavaScript and JSX only).** `browser_pages = true` in the
+repo's entry, after `bash scripts/setup-test-images.sh browser` on each machine. `--scan` then also
+reports markup built from a value and unchecked links in React and DOM code, and each one is shown
+by opening a page in a headless browser.
+
+- "the input's markup is still in the page; it did not run" usually means the fix uses a sanitizer
+  such as DOMPurify. That can be a good fix: check that it runs on every value and that its settings
+  add no tag or attribute, then decide.
+- "the page did not render" means autosp has no proof either way. Never merge on that verdict alone.
+
 ### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
 When check-repo refuses a package-lock.json or yarn.lock for "sha1 integrity only", "no integrity"
 or "no resolved URL":

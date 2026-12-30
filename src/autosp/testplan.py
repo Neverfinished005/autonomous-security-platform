@@ -20,10 +20,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from autosp.lang import LanguagePack, get_pack
+from autosp.lang import PAGE_PACK, LanguagePack, get_pack
+from autosp.models import Finding
+from autosp.node.build import Build, as_settings, check_build
 from autosp.sandbox import SandboxPolicyError, SandboxResult, SandboxSpec, readable_by_sandbox
 from autosp.sandbox.docker_runner import (
     DEPS_TARGET,
+    EXTRA_SERVICES,
     NODE_MODULES_TARGET,
     SERVICE_PORTS,
     SERVICES,
@@ -59,6 +62,7 @@ ENV_RESERVED = re.compile(r"PATH|HOME|PYTHON.*|LD_.*|AUTOSP_.*", re.I)  # autosp
 # Task 100, D-101: languages whose tests run on the shared Node base (TypeScript adds itself here).
 NODE_LANGUAGES = frozenset({"javascript"})
 DEFAULT_NODE = "24"
+NO_TESTS = "none"  # Task 116: workspace_tests, the operator says a package has none
 # Task 100 (D-102): an operator's npm_skip_install_scripts entry, exact name@version
 NPM_SPEC = re.compile(
     r"(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
@@ -186,10 +190,61 @@ class TestPlan:
     service_login: ServiceLogin | None = None
     setup: tuple[tuple[str, ...], ...] = ()  # argv lists run in the sandbox before every test run
     memory_mb: int = TEST_MEMORY_MB
+    # Task 116 (D-123): the variables that get the URLs of "redis" and "mongodb" in services
+    redis_url_env: str = "REDIS_URL"
+    mongodb_url_env: str = "MONGODB_URL"
+    build: Build | None = None  # Task 116 (D-124): a build before every test run
+    # Task 116 (D-125): the monorepo package whose suite runs ("." for the root's), and the other
+    # packages' suites, (folder, runner, args), for a fix that changes a package they use
+    workspace: str = ""
+    workspace_tests: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    follow_calls: bool = False  # Task 116 (D-126): --scan and Gate 3 follow request values
+    browser_pages: bool = False  # Task 116 (D-127): browser XSS, shown in a headless browser
+    page: bool = False  # set by for_finding only: this finding's proofs are browser pages
+
+    def for_finding(self, finding: Finding, repo: Path) -> TestPlan:
+        """The plan for one finding: pages for XSS in browser code, if the operator allows it."""
+        if not self.browser_pages or self.page:
+            return self
+        from autosp.node.page import is_page_finding
+
+        return replace(self, page=True) if is_page_finding(finding, repo) else self
+
+    def tested_packages(self, repo: Path) -> tuple[str, ...]:
+        """The workspace packages to install for; () for a repo with no workspace setting."""
+        if not self.workspace:
+            return ()
+        if self.workspace == ".":
+            from autosp.node.workspaces import paths
+
+            return tuple(paths(repo))
+        return (self.workspace, *(p for p, r, _ in self.workspace_tests if r != NO_TESTS))
+
+    def runners_needed(self) -> tuple[tuple[str, str], ...]:
+        others = ((p, r) for p, r, _ in self.workspace_tests if r != NO_TESTS)
+        return ((self.workspace, self.runner), *others)
+
+    def for_package(self, path: str) -> TestPlan | None:
+        """This plan for another workspace package's suite; None if the operator gave none."""
+        for found, runner, args in self.workspace_tests:
+            if found == path:
+                return replace(self, workspace=path, runner=runner, args=args, left_out=())
+        return None
+
+    @property
+    def database(self) -> str | None:
+        """The run's SQL database, if services names one."""
+        return next((s for s in self.services if s in SERVICES), None)
+
+    @property
+    def extra_services(self) -> tuple[tuple[str, str], ...]:
+        """Task 116: (service, URL variable) for Redis and MongoDB, in the operator's order."""
+        env = {"redis": self.redis_url_env, "mongodb": self.mongodb_url_env}
+        return tuple((s, env[s]) for s in self.services if s in EXTRA_SERVICES)
 
     @property
     def pack(self) -> LanguagePack:
-        return get_pack(self.language)
+        return get_pack(PAGE_PACK if self.page else self.language)
 
     @property
     def on_node(self) -> bool:
@@ -211,6 +266,17 @@ class TestPlan:
         service (D-051), its own internal network and a fresh database, set up by the sandbox."""
         check_workspace_size(ws)
         readable_by_sandbox(ws)
+        if (
+            self.page and command[:2] == self._page_run()
+        ):  # no service, setup or build: only the page
+            from autosp.node.page import MEMORY_MB, browser_image_tag
+
+            return SandboxSpec(
+                image=browser_image_tag(), command=command, workspace=ws, workspace_copy=True,
+                env=(("HOME", "/tmp"),), extra_mounts=self.mounts, timeout_s=timeout_s,
+                memory=f"{max(self.memory_mb, MEMORY_MB)}m", tmpfs_size="256m", pids_limit=256,
+                cpus="2",
+            )  # fmt: skip
         return SandboxSpec(
             image=self.image,
             command=command,
@@ -220,18 +286,54 @@ class TestPlan:
             extra_mounts=self.mounts,
             memory=f"{self.memory_mb}m",
             timeout_s=timeout_s,
-            service=self.services[0] if self.services else None,
+            service=self.database,
             service_env=self.mysql_url_env if "mysql" in self.services else self.postgres_url_env,
             service_url="jdbc" if self.language == "java" else "uri",
             service_login=self.service_login,
+            extra_services=self.extra_services,
+            build=self.build,
             setup=self.setup,
-            setup_env=self.env if self.setup else (),
+            setup_env=self.env if self.setup or self.build else (),
         )
 
     @property
     def mounts(self) -> tuple[Mount, ...]:
         target = NODE_MODULES_TARGET if self.on_node else DEPS_TARGET
         return (Mount(Path(self.deps_dir), target),) if self.deps_dir else ()
+
+    @staticmethod
+    def _page_run() -> tuple[str, ...]:
+        from autosp.node.page import RUN
+
+        return RUN
+
+    def _check_workspace(self) -> None:
+        from autosp.node.runners import RUNNERS
+        from autosp.node.workspaces import plain
+
+        if self.language != "javascript":
+            raise TestSetupError("workspace_package is for JavaScript")
+        if not self.workspace or not self.dependencies:
+            raise TestSetupError(
+                'workspace_tests needs workspace_package, and both need dependencies = "auto"'
+            )
+        folders = [p for p, _, _ in self.workspace_tests]
+        if self.workspace != ".":
+            folders.append(self.workspace)
+        elif folders:
+            raise TestSetupError(
+                'workspace_package = ".": the root suite covers every package, so workspace_tests '
+                "must be empty"
+            )
+        for path in folders:
+            if not plain(path):
+                raise TestSetupError(f"workspace folder {path[:80]!r}: a plain path in the repo")
+        for path, runner, args in self.workspace_tests:
+            if runner not in RUNNERS | {NO_TESTS} or (runner == NO_TESTS and args):
+                raise TestSetupError(
+                    f"workspace_tests {path!r}: a runner ({', '.join(sorted(RUNNERS))}) and its "
+                    'arguments, or ["none"] for a package with no tests'
+                )
 
     def __post_init__(self) -> None:
         _ = self.pack  # an unknown language is refused here, never run as Python
@@ -262,13 +364,35 @@ class TestPlan:
                                      "LD_* and AUTOSP_* are autosp's)")  # fmt: skip
             if "\0" in v or len(v) > MAX_ENV_VALUE:
                 raise TestSetupError(f"test_env {k}: at most {MAX_ENV_VALUE} characters, no NUL")
-        if set(self.services) - SERVICES or len(self.services) > 1:
+        extra = [s for s, _ in self.extra_services] if self.on_node else []
+        sql = [s for s in self.services if s not in extra]
+        if set(sql) - SERVICES or len(sql) > 1 or len(set(extra)) != len(extra):
+            more = f", and for JavaScript also {sorted(EXTRA_SERVICES)}" if self.on_node else ""
             raise TestSetupError(
-                f"services: one of {sorted(SERVICES)} per repo (got {self.services!r})"
+                f"services: one of {sorted(SERVICES)} per repo{more} (got {self.services!r})"
             )
+        if sql and extra and self.service_login is None:
+            raise TestSetupError(
+                f"services: {sql[0]} together with {', '.join(extra)} needs service_address = "
+                '"localhost"'
+            )
+        if self.service_login is not None and self.service_login.port in [
+            EXTRA_SERVICES[s] for s in extra
+        ]:
+            raise TestSetupError(f"service_port {self.service_login.port} is another service's")
+        if self.language == PAGE_PACK or (self.browser_pages and self.language != "javascript"):
+            raise TestSetupError("browser_pages is for JavaScript")
+        if self.follow_calls and self.language != "javascript":
+            raise TestSetupError("follow_calls is for JavaScript")
+        if self.build is not None and self.language != "javascript":
+            raise TestSetupError("test_build is for JavaScript")
+        if self.workspace or self.workspace_tests:
+            self._check_workspace()
         try:
+            if self.build is not None:
+                check_build(self.build)
             if self.service_login is not None:
-                check_login(self.services[0] if self.services else None, self.service_login)
+                check_login(self.database, self.service_login)
             check_setup(self.setup)
         except SandboxPolicyError as exc:
             raise TestSetupError(f"tenant_policies.toml: {exc}") from exc
@@ -276,8 +400,11 @@ class TestPlan:
             raise TestSetupError(
                 f"test_memory_mb: {TEST_MEMORY_MB} to {MAX_TEST_MEMORY_MB} (got {self.memory_mb})"
             )
-        for key, url in (("postgres_url_env", self.postgres_url_env),
-                         ("mysql_url_env", self.mysql_url_env)):  # fmt: skip
+        urls = [("postgres_url_env", self.postgres_url_env), ("mysql_url_env", self.mysql_url_env)]
+        used = [(f"{s}_url_env", env) for s, env in self.extra_services]
+        if len({env for _, env in (*urls, *used)}) != len(urls) + len(used) and used:
+            raise TestSetupError("services: each service needs a URL variable of its own")
+        for key, url in (*urls, *used):
             reserved = not ENV_NAME.fullmatch(url) or ENV_RESERVED.fullmatch(url)
             if reserved or url in dict(self.test_env):
                 raise TestSetupError(f"{key}: {url[:40]!r} is reserved or in test_env")
@@ -388,16 +515,26 @@ class TestPlan:
         if self.on_node:
             from autosp.node import runners
 
-            if target is not None or self.runner == "node":
+            if target is not None and self.page:
+                return (*self._page_run(), target)
+            if target is not None:
                 return runners.command(self.runner, self.args, target)
+            if self.runner == "node":
+                return runners.in_folder(
+                    self.workspace, runners.command(self.runner, self.args, None)
+                )
             if self.deps_dir is None:
                 raise TestSetupError(f"test runner {self.runner} needs the repo's dependencies")
             modules = Path(self.deps_dir)
-            return runners.command(
-                self.runner,
-                self.args,
-                bin=runners.runner_bin(modules, self.runner),
-                extra=runners.runner_extra(modules, self.runner),  # Task 105
+            at = runners.modules_with(modules, self.runner, self.workspace)
+            return runners.in_folder(
+                self.workspace,
+                runners.command(
+                    self.runner,
+                    self.args,
+                    bin=runners.runner_bin(modules, self.runner, at),
+                    extra=runners.runner_extra(modules / at, self.runner),  # Task 105
+                ),
             )
         if self.runner == "unittest":
             if target is None and self.args:
@@ -421,6 +558,22 @@ class TestPlan:
 
             return runners.parse(result)
         return parse_unittest(result) if self.runner == "unittest" else parse_pytest(result)
+
+
+def _workspace(
+    s: dict[str, Any],
+) -> tuple[str, tuple[tuple[str, str, tuple[str, ...]], ...]]:
+    """Task 116 (D-125): tenant_policies.toml's workspace_package and workspace_tests, e.g.
+    { "packages/web" = ["jest", "--runInBand"], "packages/docs" = ["none"] }."""
+    package, others = s.get("workspace_package", ""), s.get("workspace_tests", {})
+    if not isinstance(package, str) or not isinstance(others, dict) or not all(
+        isinstance(v, list) and v and all(isinstance(a, str) for a in v) for v in others.values()
+    ):  # fmt: skip
+        raise TestSetupError(
+            "tenant_policies.toml: workspace_package is a folder (packages/api); workspace_tests "
+            'names other packages\' runner and arguments ({ "packages/web" = ["jest"] })'
+        )
+    return package, tuple((str(p), v[0], tuple(v[1:])) for p, v in others.items())
 
 
 def detect_runner(repo: Path) -> str:
@@ -634,7 +787,17 @@ def plan_for(
             'names, test_env a table of strings (test_env = { NAME = "value" }), '
             "postgres_url_env and mysql_url_env strings"
         )
-    login, setup, memory = _own_database(s, svc)
+    login, setup, memory = _own_database(s, [x for x in svc if x not in EXTRA_SERVICES])
+    redis_env, mongo_env = (
+        s.get("redis_url_env", "REDIS_URL"), s.get("mongodb_url_env", "MONGODB_URL")
+    )  # fmt: skip
+    if not isinstance(redis_env, str) or not isinstance(mongo_env, str):
+        raise TestSetupError("tenant_policies.toml: redis_url_env and mongodb_url_env are strings")
+    workspace, workspace_tests = _workspace(s)
+    try:  # Task 116 (D-124): operator settings only, never the repo's own scripts
+        build = as_settings(*(s.get(k) for k in ("test_build", "build_output", "build_in_place")))
+    except SandboxPolicyError as exc:
+        raise TestSetupError(f"tenant_policies.toml: {exc}") from exc
     plan = resolve(
         repo,
         runner=chosen,
@@ -659,7 +822,29 @@ def plan_for(
         service_login=login,
         setup=setup,
         memory_mb=memory,
+        redis_url_env=redis_env,
+        mongodb_url_env=mongo_env,
+        build=build,
+        follow_calls=follow_calls(s, lang),
+        browser_pages=switch(s, lang, "browser_pages"),
+        workspace=workspace,
+        workspace_tests=workspace_tests,
     )
+
+
+def follow_calls(settings: dict[str, Any], language: str | None) -> bool:
+    """tenant_policies.toml's follow_calls (Task 116, D-126)."""
+    return switch(settings, language, "follow_calls")
+
+
+def switch(settings: dict[str, Any], language: str | None, key: str) -> bool:
+    """An on/off setting of Task 116: off unless set, JavaScript only."""
+    value = settings.get(key, False)
+    if not isinstance(value, bool):
+        raise TestSetupError(f"tenant_policies.toml: {key} is true or false")
+    if value and language != "javascript":
+        raise TestSetupError(f"{key} is for JavaScript")
+    return value
 
 
 def _pyproject(repo: Path) -> dict:  # type: ignore[type-arg]
@@ -770,3 +955,10 @@ def require_image(plan: TestPlan) -> None:
                 else plan.python
             )
         )
+    if plan.browser_pages:
+        from autosp.node.page import browser_image_tag
+
+        if not image_present(tag := browser_image_tag()):
+            raise TestSetupError(
+                f"browser image {tag} is not built; run: bash scripts/setup-test-images.sh browser"
+            )

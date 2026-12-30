@@ -16,13 +16,15 @@ from pathlib import Path
 from typing import Any
 
 from autosp.deps import DepsError, prepared
+from autosp.node.build import BUILD_FAILED
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
-from autosp.sandbox.docker_runner import SETUP_FAILED, WORKSPACE_MIB, run_fetch
+from autosp.sandbox.docker_runner import EXTRA_SERVICES, SETUP_FAILED, WORKSPACE_MIB, run_fetch
 from autosp.testing import measure_baseline
 from autosp.testplan import (
     JAVA_LANGUAGES,
     MAX_TEST_MEMORY_MB,
+    NO_TESTS,
     NODE_LANGUAGES,
     TEST_MEMORY_MB,
     TestPlan,
@@ -70,6 +72,12 @@ _LOCAL_DB = re.compile(
     r"connection to server at \"(?:localhost|127\.0\.0\.1|::1)\"|"
     r"Can't connect to (?:local )?MySQL server on '?(?:localhost|127\.0\.0\.1)"
 )
+# Task 116 (D-123): the default ports of the services a JavaScript suite may have
+_NODE_EXTRA = (
+    (re.compile(r"ECONNREFUSED [^\s]*:6379\b"), "redis"),
+    (re.compile(r"ECONNREFUSED [^\s]*:27017\b"), "mongodb"),
+)
+NOSQL_NOTE = "MongoDB is only for running tests: NoSQL injection isn't covered"
 # Out of memory, in Node's, Jest's and Python's words (exit code 137: killed at the limit)
 _MEMORY = re.compile(
     r"JavaScript heap out of memory|ERR_WORKER_OUT_OF_MEMORY|^MemoryError\b|"
@@ -249,8 +257,31 @@ def _looks_like_pytest(repo: Path) -> bool:
     return False
 
 
+def _missing_service(out: str, plan: TestPlan) -> tuple[str, str, bool]:
+    """Task 116 (D-123): Redis or MongoDB, by the default port the suite could not reach."""
+    for pattern, service in _NODE_EXTRA:
+        if pattern.search(out) and service not in plan.services:
+            more = json.dumps([*plan.services, service])
+            also = plan.database and plan.service_login is None
+            return (
+                f"the suite needs {service} at localhost",
+                f"set services = {more} for this repo"
+                + (' and service_address = "localhost"' if also else ""),
+                False,
+            )
+    return "", "", False
+
+
 def _limits(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
     """Task 109: causes the operator's own settings answer, in any language."""
+    if run.ran == 0 and run.output.startswith(BUILD_FAILED):
+        return (
+            run.output.partition("\n")[0].removeprefix("autosp: "),
+            "correct test_build, build_output or build_in_place for this repo: each command is a "
+            "list of strings, run without a shell in the repo's root, with no internet "
+            "(node_modules/.bin isn't there: name the tool's own file)",
+            True,
+        )
     if run.ran == 0 and run.output.startswith(SETUP_FAILED):
         return (
             run.output.partition("\n")[0].removeprefix("autosp: "),
@@ -268,7 +299,9 @@ def _limits(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
             else "it already has the most autosp allows: run fewer workers or narrow test_args",
             False,
         )
-    if plan.services and plan.service_login is None and _LOCAL_DB.search(run.output):
+    if plan.on_node and (missing := _missing_service(run.output, plan))[0]:
+        return missing
+    if plan.database and plan.service_login is None and _LOCAL_DB.search(run.output):
         return (
             "the suite looks for its database at localhost, not at the address autosp gives it",
             'set service_address = "localhost" for this repo, with the service_port, service_user, '
@@ -397,6 +430,32 @@ def _usable(run: UnitTestRun) -> bool:
     return run.ran >= 1 and run.failures == 0 and run.errors == 0 and not run.timed_out
 
 
+def _no_suite_given(report: Report, repo: Path, plan: TestPlan) -> None:
+    """Task 116 (D-125): the packages that use another one and have no workspace_tests entry."""
+    from autosp.node.workspaces import members
+
+    all_ = members(repo)
+    needs, todo = set[str](), [plan.workspace]
+    while todo:  # the picked package and what it uses: where a fix can be
+        at = todo.pop()
+        if at in all_ and at not in needs:
+            needs.add(at)
+            todo += all_[at].uses
+    known = {plan.workspace, *(p for p, _, _ in plan.workspace_tests)}
+    users: set[str] = set()
+    grown = set(needs)
+    while grown:
+        grown = {p for p, m in all_.items() if m.uses & (needs | users)} - users - needs
+        users |= grown
+    missing = sorted((users | needs) - known)
+    if missing:
+        names = ", ".join(missing[:8]) + (f" and {len(missing) - 8} more" * (len(missing) > 8))
+        report.steps.append(
+            Step("workspace users", "WARN", f"no workspace_tests entry for {names}: a fix to a "
+                 "package they use goes to a human")
+        )  # fmt: skip
+
+
 def check(
     repo: Path,
     plan: TestPlan,
@@ -416,22 +475,35 @@ def check(
     deps += f" ({', '.join(picks)})" if picks else ""
     env = ", ".join(k for k, _ in plan.test_env) or "none"  # names only: values stay in config
     detail = f"{plan.label}, args {args}, dependencies {deps}, test_env {env}"
-    if plan.services:
+    if plan.database:
         url_env = plan.mysql_url_env if "mysql" in plan.services else plan.postgres_url_env
-        detail += f", services {', '.join(plan.services)} at ${url_env}"
+        detail += f", services {plan.database} at ${url_env}"
         if plan.service_login is not None:  # never the password
             own = plan.service_login
             detail += f" and localhost:{own.port} (user {own.user}, database {own.database})"
+    for service, url_env in plan.extra_services:  # Task 116 (D-123)
+        detail += f", service {service} at ${url_env} and localhost:{EXTRA_SERVICES[service]}"
+    if plan.build:  # Task 116 (D-124)
+        steps = "; ".join(" ".join(c) for c in plan.build.commands)
+        detail += f", built before every run ({steps}) into {', '.join(plan.build.folders)}"
+    if plan.workspace:  # Task 116 (D-125)
+        detail += f", workspace package {plan.workspace}"
     if plan.setup:
         detail += f", setup {'; '.join(' '.join(c) for c in plan.setup)}"
     if plan.memory_mb != TEST_MEMORY_MB:
         detail += f", memory {plan.memory_mb} MB"
     report.steps.append(Step("test plan", "PASS", detail + (f" ({origin})" if origin else "")))
+    if "mongodb" in plan.services:
+        report.steps.append(Step("coverage", "WARN", NOSQL_NOTE))
     stage = "test image"
     try:
         if runner is sandbox_run:
             require_image(plan)
         report.steps.append(Step("test image", "PASS", plan.image))
+        if plan.browser_pages:  # Task 116 (D-127): require_image checked it
+            from autosp.node.page import browser_image_tag
+
+            report.steps.append(Step("browser image", "PASS", browser_image_tag()))
         stage = "workspace"
         size = check_workspace_size(repo)
         report.workspace_mib = round(size / 2**20, 1)
@@ -443,12 +515,12 @@ def check(
             from autosp.node.runners import runner_hint
 
             try:
-                pkg = package_json(repo)
+                pkg = package_json(repo / (plan.workspace or "."))  # Task 116: the package's
             except DepsError:  # refused at the dependencies step, with its own message
                 pkg = {}
             if hint := runner_hint(pkg, plan.runner):  # Task 105
                 report.steps.append(Step("runner", "WARN", hint))
-            found = repo_warnings(repo)
+            found = [] if plan.build else repo_warnings(repo)  # a build makes them loadable
             detail = "; ".join(found) + "; findings there close INCONCLUSIVE" if found else "ok"
             report.steps.append(Step("red loading", "WARN" if found else "PASS", detail))
         if plan.on_java:  # Task 303: what autosp can't compile itself, said before any run
@@ -468,6 +540,14 @@ def check(
                     runner=runner, plan=ready,
                 ).run
                 for _ in range(2)
+            ]  # fmt: skip
+            others = [  # Task 116 (D-125): once, only if the picked package's own suite passes
+                (p, measure_baseline(
+                    repo, job_id="check-repo", finding_id="-", usage=UsageLog(),
+                    runner=runner, plan=other,
+                ).run)
+                for p, name, _ in (ready.workspace_tests if _usable(runs[0]) else ())
+                if name != NO_TESTS and (other := ready.for_package(p)) is not None
             ]  # fmt: skip
     except TestSetupError as exc:
         report.steps.append(Step(stage, "FAIL", str(exc)))
@@ -499,4 +579,15 @@ def check(
         report.fix = "the suite must give the same result twice in a row"
         return report
     report.steps.append(Step("stable", "PASS", "same result on the second run"))
+    for path, run in others:
+        usable = _usable(run)
+        report.steps.append(Step(f"workspace {path}", "PASS" if usable else "FAIL", _counts(run)))
+        if not usable and report.exit_code == READY:
+            report.exit_code = NOT_READY
+            report.cause = f"{path}: its suite does not pass, so a fix to a package it uses"
+            report.cause += " could never be checked there"
+            report.fix = f"correct {path}'s entry in workspace_tests, or remove it"
+            report.excerpt = _clean(run.output)
+    if plan.workspace not in ("", "."):
+        _no_suite_given(report, repo, plan)
     return report

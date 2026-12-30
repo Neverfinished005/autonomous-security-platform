@@ -5,6 +5,8 @@
 # Task 104 (D-110): pinned pnpm and yarn 1 in /opt/autosp/pm, checked by integrity, for upgrades.
 ARG BASE
 FROM ${BASE}
-COPY managers.json managers.mjs /tmp/pm/
-RUN node /tmp/pm/managers.mjs /tmp/pm/managers.json /opt/autosp/pm && rm -rf /tmp/pm
+# Task 116 (D-126): the pinned JavaScript parser in /opt/autosp/tools, checked the same way.
+COPY managers.json managers.mjs tools.json /tmp/pm/
+RUN node /tmp/pm/managers.mjs /tmp/pm/managers.json /opt/autosp/pm \
+ && node /tmp/pm/managers.mjs /tmp/pm/tools.json /opt/autosp/tools && rm -rf /tmp/pm
 COPY autosp/ /opt/autosp/node/
