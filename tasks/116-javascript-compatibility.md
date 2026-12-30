@@ -132,7 +132,7 @@ Small choices and results are added per part in section 9.
 | Bug | Correct fix | Bad fixes |
 |---|---|---|
 | T1 react-tabs: a hint as raw HTML | VERIFIED_FIXED | strip `<script>`, strip `onerror`: NOT_FIXED |
-| K2 react-big-calendar: a note as raw HTML | K2CORRECT | first `<` only: K2BAD |
+| K2 react-big-calendar: a note as raw HTML | VERIFIED_FIXED | escape only the first `<`: NOT_FIXED |
 | K1 react-big-calendar: an unchecked link | not a bug: React 19 blocks `javascript:` links itself | - |
 
 - K1 is a false alarm of `--scan` on React 19, and RED can't show it, so nothing is claimed. On
