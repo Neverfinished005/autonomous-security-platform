@@ -46,3 +46,24 @@ None. `node/`, the JavaScript rules, `testapps/` and tests only. No migration, n
 ## 7. Rollback
 Revert the pull request: both results are as in Task 116.
 
+## 8. Results (2026-12-30; scripted answers, no model called)
+
+| Case | Before (Task 116) | After |
+|---|---|---|
+| Correct SQL fix beside ``redis.get(`user:${id}`)`` | NOT_FIXED | **VERIFIED_FIXED** |
+| 4 bad fixes that hide SQL behind a key | - (new) | NOT_FIXED |
+| react-big-calendar (React 19), K1's planted link | reported, a false alarm | not reported, counted |
+| The same link in the React 18 test app | reported | reported |
+| 3 bad link fixes that lean on React | - (new) | NOT_FIXED |
+| T1 and K2: correct fixes / 3 bad fixes | VERIFIED_FIXED / NOT_FIXED | the same |
+| 6 planted bugs, 13 fixes | | the same, gate by gate |
+
+19 public React repos, unchanged copies: no link is left out, because none of them had one reported.
+
+One of the 13 runs (A1, correct fix) first ended with no verdict: its database was not ready in time while other scans ran on the same machine. Run alone, it matches.
+
+**Limits, stated rather than hidden:**
+1. A key built with `+` (`"user:" + id`) is still SQL to the audit, and so is a plain word (`user${id}`).
+2. A link given to a component (`<Link href>`) is still reported on React 19, although most of them end in a plain `<a>`.
+3. A React repo without a lock autosp reads (bun, yarn 2 or later, lockfileVersion 1) still gets these reports.
+4. A bundler setting that swaps React for another library is seen only when package.json names that library.

@@ -285,6 +285,8 @@ by opening a page in a headless browser.
 - "the input's markup is still in the page; it did not run" usually means the fix uses a sanitizer
   such as DOMPurify. That can be a good fix: check that it runs on every value and that its settings
   add no tag or attribute, then decide.
+- "link(s) not reported: the lock file shows React 19 or later" (Task 117, D-128) is not a gap: React
+  blocks `javascript:` addresses there. A repo that also ships to React 18 users is checked by hand.
 - "the page did not render" means autosp has no proof either way. Never merge on that verdict alone.
 
 ### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
