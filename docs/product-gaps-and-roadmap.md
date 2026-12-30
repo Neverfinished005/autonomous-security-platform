@@ -167,7 +167,8 @@ think it's worth doing. Section 3 ranks them.
   Gate 3's re-scan (Semgrep CE follows a value within one function).
 - **Update 2026-12-28 (Task 111, D-118):** two correct-fix shapes the JavaScript re-scan rejected are
   accepted: escaping inside `list.map(...).join("")`, and a fix beside another reported line in the
-  same file. Still rejected although correct: an allowlisted sort column, `join()` with no text,
+  same file. Still rejected although correct: an allowlisted sort column
+  (since Task 115 one strict shape goes to a human, never to a pass), `join()` with no text,
   `reduce`, and a list built on one line and joined on another.
 - **Update 2026-12-29 (Task 112, D-119):** `--scan` finds SQL injection and XSS in server-side
   JavaScript. On 6 bugs planted in copies of 3 public repos it found the 5 it covers; the sixth is

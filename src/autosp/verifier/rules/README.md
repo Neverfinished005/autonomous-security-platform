@@ -29,7 +29,9 @@ Known limits, stated rather than hidden:
   argument was, so one flow through two functions gives two hits.
 - Taint is not followed into comprehensions and generator expressions that build text (for
   example `", ".join(f"{k} = ?" for k in payload)`); such SQL is not reported.
-- A value checked against an allow-list is still a source; the check is not recognised.
+- A value checked against an allow-list is still a source; the check is not recognised. For
+  JavaScript, one strict sort-column shape sends the fix to a human instead (Task 115, D-122:
+  `verifier/js_allowlist.py`). It is never a pass.
 - A hand-written escape (`replace("<", "&lt;")`, doubling quotes) is not recognised, so a fix
   written that way is reported as not fixed: a false alarm, never a false pass.
 

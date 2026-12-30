@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
@@ -36,7 +37,7 @@ from autosp.testing import RegressionOutcome, RegressionReport, build_patched_tr
 from autosp.testplan import TestPlan
 from autosp.unittest_output import UnitTestRun
 from autosp.usage import SandboxUsage, UsageLog
-from autosp.verifier import sqli_oracle
+from autosp.verifier import js_allowlist, sqli_oracle
 from autosp.verifier.checks import checks_for
 from autosp.verifier.rescan import Scan, ScannerConfig, load_scanner, rules_for, scan_tree
 from autosp.verifier.rescan import rescan as scanner_rescan
@@ -211,6 +212,15 @@ def setup_files(setup: tuple[tuple[str, ...], ...], changed: Iterable[str]) -> l
         or named & set(p.parents)
         or _SETUP_DIRS & {part.lower() for part in p.parts[:-1]}
     )  # fmt: skip
+
+
+def _gates_hold(gates: list[GateResult]) -> bool:
+    """Gate 1 passed; Gate 2 passed, or all its variants ran and none failed or reached SQL."""
+    g1, g2 = gates[0], gates[1]
+    ran = re.match(r"variants=([1-9]\d*) ran=(\d+) failures=0 errors=0$", (*g2.details, "")[0])
+    return g1.status == "pass" and (
+        g2.status == "pass" or (g2.status == "n/a" and ran is not None and ran[1] == ran[2])
+    )
 
 
 # ---------- verifier ----------
@@ -414,6 +424,22 @@ def verify(
         *scan.details,
     ]
     g3_outcomes = [o for o, _ in problems] + [scan.outcome]
+    if (
+        plan.language == "javascript"
+        and reg is RegressionOutcome.PASS
+        and scan.status != "error"
+        and _gates_hold(gates)
+    ):
+        # Task 115 (D-122): a strictly checked sort column goes to a human, never to a pass
+        why = js_allowlist.for_a_human(
+            finding, patch, problems,
+            scan.record.get("finding_still_reported", []), scan.record.get("new_error_hits", []),
+        )  # fmt: skip
+        if why:
+            if gates[1].status != "pass":
+                why.append(js_allowlist.NOT_REACHED)
+            g3_details[1:1] = why
+            g3_outcomes = [VO.NEEDS_HUMAN_REVIEW]
     if reg is RegressionOutcome.FAIL:
         g3_outcomes.append(VO.REGRESSION)
     elif reg is RegressionOutcome.INCONCLUSIVE:
