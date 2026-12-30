@@ -682,7 +682,8 @@ def _run_at_localhost(spec: SandboxSpec) -> SandboxResult:
     env += [(name, EXTRA_URLS[service]) for service, name in spec.extra_services]
     try:
         for service in (*filter(None, (spec.service,)), *(s for s, _ in spec.extra_services)):
-            name = f"autosp-svc-{tag}-{service}"
+            # not "autosp-svc-": those are looked up by their network address, and these have none
+            name = f"autosp-local-{tag}-{service}"
             network = f"container:{started[0][1]}" if started else NETWORK_NONE
             started.append((service, name))
             if service in EXTRA_SERVICES:
