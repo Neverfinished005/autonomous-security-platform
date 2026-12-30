@@ -2,6 +2,10 @@
 # and the patched files, never a finding. Each rule's message is the name it found ($F).
 #   function: a named function, method, arrow or function expression, with its line range
 #   sql-built: a query call whose first argument is SQL built by `+` or a template literal
+#     Not when it can only be a key (Task 117, D-128), as in redis.get(`user:${id}`): get, all, each,
+#     run or exec, on an object not named like a database and not made in this file, whose whole text
+#     is a template literal that starts like a key or a path and has no space, quote, bracket, `*` or
+#     `;`. The words are cwe89.yml's. Anything else is SQL here. Never add a library's name.
 #   stub: a function whose first statement returns a constant or nothing, or throws, or that is
 #   empty (Python's audit: a constant first statement)
 #   export: a name the module exports (CommonJS or ES module)
@@ -124,7 +128,44 @@ rules:
     languages: [javascript]
     patterns:
       - pattern-either:
-          - pattern: $DB.$M(`...${$X}...`, ...)
+          - patterns:
+              - pattern: $DB.$M(`...${$X}...`, ...)
+              - pattern-not:
+                  patterns:
+                    - pattern: $DB.$M($TEXT, ...)
+                    - metavariable-regex: {metavariable: $M, regex: ^(run|get|all|each|exec)$}
+                    - metavariable-regex:  # a database, or this object's own method: keep it
+                        metavariable: $DB
+                        regex: (?i)^(?!(?:this|super|self|exports|module\.exports)$)(?![\s\S]*(?:db|database|sql|conn|pool|repo|knex|pg|stmt|statement|session|trx|tx|transaction|(?:^|\.)client$))
+                    - metavariable-regex:
+                        metavariable: $TEXT
+                        regex: |
+                          (?isx)^(?![\s\S]*(?:/\*|--))
+                          (?=`(?:
+                            \.{0,2}/[\w:]
+                          |
+                            (?!(?:select|insert|update|delete|replace|with|create|drop|alter|merge|call|exec
+                              |execute|values|pragma|explain|set|truncate|grant|revoke|do|declare|begin|use
+                              |show|upsert|from|if|while|return|print)\b)
+                            (?!(?:table|lock|comment|copy|load|listen|notify|unlisten|start|release|refresh
+                              |check|checkpoint|move|fetch|close|commit|rollback|savepoint|attach|detach
+                              |vacuum|analyze|analyse|reindex|cluster|discard|reset|describe|desc|rename
+                              |handler|optimize|repair|flush|install|import|export|prepare|deallocate
+                              |summarize|pivot|unpivot|end|abort|kill)\b(?!:))
+                            [a-z_]\w*[-:/]
+                          ))
+                          `(?:[\w\-./:?&=%\#@~,+] | \$\{[^{}`"']*\})* (?:\$\{[^{}`"']*\}?)? `?$
+                    - pattern-not-inside: |  # made in this file: its method may build the SQL
+                        $DB = {...};
+                        ...
+                    - pattern-not-inside: |
+                        $DB.$M = $OWN;
+                        ...
+                    - pattern-not-inside: |
+                        class $C { ... }
+                        ...
+                        $DB = new $C(...);
+                        ...
           - pattern: $DB.$M("..." + $X, ...)
           - pattern: $DB.$M($X + "...", ...)
           - patterns:
@@ -139,6 +180,45 @@ rules:
                       $V = $X + "...";
                       ...
               - pattern: $DB.$M($V, ...)
+              - pattern-not:
+                  patterns:
+                    - pattern-inside: |
+                        const $V = $TEXT;
+                        ...
+                    - pattern: $DB.$M($V, ...)
+                    - metavariable-regex: {metavariable: $M, regex: ^(run|get|all|each|exec)$}
+                    - metavariable-regex:  # a database, or this object's own method: keep it
+                        metavariable: $DB
+                        regex: (?i)^(?!(?:this|super|self|exports|module\.exports)$)(?![\s\S]*(?:db|database|sql|conn|pool|repo|knex|pg|stmt|statement|session|trx|tx|transaction|(?:^|\.)client$))
+                    - metavariable-regex:
+                        metavariable: $TEXT
+                        regex: |
+                          (?isx)^(?![\s\S]*(?:/\*|--))
+                          (?=`(?:
+                            \.{0,2}/[\w:]
+                          |
+                            (?!(?:select|insert|update|delete|replace|with|create|drop|alter|merge|call|exec
+                              |execute|values|pragma|explain|set|truncate|grant|revoke|do|declare|begin|use
+                              |show|upsert|from|if|while|return|print)\b)
+                            (?!(?:table|lock|comment|copy|load|listen|notify|unlisten|start|release|refresh
+                              |check|checkpoint|move|fetch|close|commit|rollback|savepoint|attach|detach
+                              |vacuum|analyze|analyse|reindex|cluster|discard|reset|describe|desc|rename
+                              |handler|optimize|repair|flush|install|import|export|prepare|deallocate
+                              |summarize|pivot|unpivot|end|abort|kill)\b(?!:))
+                            [a-z_]\w*[-:/]
+                          ))
+                          `(?:[\w\-./:?&=%\#@~,+] | \$\{[^{}`"']*\})* (?:\$\{[^{}`"']*\}?)? `?$
+                    - pattern-not-inside: |  # made in this file: its method may build the SQL
+                        $DB = {...};
+                        ...
+                    - pattern-not-inside: |
+                        $DB.$M = $OWN;
+                        ...
+                    - pattern-not-inside: |
+                        class $C { ... }
+                        ...
+                        $DB = new $C(...);
+                        ...
       - metavariable-regex:
           metavariable: $M
           regex: ^(query|execute|run|get|all|each|exec|prepare|raw)$
