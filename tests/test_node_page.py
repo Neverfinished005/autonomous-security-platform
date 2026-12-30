@@ -109,7 +109,8 @@ def test_a_page_plan_only_for_browser_xss_and_only_when_on(tmp_path: Path) -> No
         not replace(PLAN, browser_pages=False).for_finding(finding("src/Comment.jsx:9"), APP).page
     )
     # the repo's own suite still runs in the Node image, with its services
-    assert on.sandbox_spec(APP, on.command(), 5).image == PLAN.image
+    ws = shutil.copytree(APP, tmp_path / "ws")
+    assert on.sandbox_spec(ws, on.command(), 5).image == PLAN.image
 
 
 def test_the_setting(tmp_path: Path) -> None:
@@ -129,11 +130,12 @@ def test_the_setting(tmp_path: Path) -> None:
         TestPlan("node", language="javascript-page")
 
 
-def test_the_browser_runs_locked_down() -> None:
+def test_the_browser_runs_locked_down(tmp_path: Path) -> None:
     on = replace(
         PLAN, page=True, services=("postgres",), setup=(("true",),), test_env=(("SECRET", "x"),)
     )
-    spec = on.sandbox_spec(APP, on.command("autosp_red"), 60)
+    ws = shutil.copytree(APP, tmp_path / "ws")
+    spec = on.sandbox_spec(ws, on.command("autosp_red"), 60)
     assert spec.image == browser_image_tag() and spec.image.startswith("autosp-browser:")
     assert spec.service is None and spec.setup == () and spec.build is None
     args = " ".join(build_run_args(spec, "n"))
