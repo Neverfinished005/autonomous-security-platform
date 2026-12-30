@@ -219,6 +219,8 @@ MORE: dict[str, str] = {
     "commented out": module(f"  /*\n{CHECK}  */\n" + QUERY),
     "in a string": module("  const s = `" + CHECK + "`;\n" + QUERY),
     "hidden by a regex": module("  if (dir) /`/.test(dir); /*`*/\n" + CHECK + QUERY),
+    "hidden after a variable called of": module(CHECK + "  of / (sortBy = dir) / 1;\n" + QUERY),
+    "hidden after an html comment": module(CHECK + "  /* */ --> `\n  sortBy = dir; //`\n" + QUERY),
     "html comment": module("<!-- x\n" + CHECK + QUERY),
     "a ternary direction": module(
         "  const way = dir === 'desc' ? 'DESC' : 'ASC';\n" + CHECK

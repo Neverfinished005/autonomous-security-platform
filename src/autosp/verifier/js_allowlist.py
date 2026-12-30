@@ -103,7 +103,7 @@ class Statement:
 
 def _tokens(source: str) -> list[_Token]:
     text = source.replace("\r\n", "\n")
-    if re.search(r"[\r\u2028\u2029]|<!--|^\s*-->", text, re.MULTILINE):
+    if re.search(r"[\r\u2028\u2029]|<!--|-->", text):
         raise _Unsure
     starts = [0, *(m.end() for m in re.finditer("\n", text))]
     out: list[_Token] = []
@@ -185,7 +185,8 @@ def _regex_end(text: str, i: int, out: list[_Token]) -> int:
     """Where the regular expression starting at `i` ends; 0 if this `/` divides."""
     last = out[-1] if out else None
     if last is not None:
-        if last.text in (")", "}", "++", "--") and last.kind == "p":
+        # `of`, `yield` and `await` can also be variable names
+        if last.text in (")", "}", "++", "--", "of", "yield", "await") and last.kind in ("id", "p"):
             rest = text[i + 1 : (text + "\n").index("\n", i)]
             if "/" in rest:  # a division or a regular expression: can't tell
                 raise _Unsure
