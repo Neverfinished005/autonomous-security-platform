@@ -268,6 +268,16 @@ def _moved(path: str) -> str:
 # ---------- after unpacking ----------
 
 
+def shared_folders(lock: npm.Lock) -> list[str]:
+    """The folders place() writes into, parents first. autosp makes them before unpacking: one that
+    the sandbox user makes can't be written by the user autosp runs as (only root could)."""
+    paths = [path for path, _ in lock.links]
+    if any(p.startswith(f"{WS}/") for p in (*paths, *(p.path for p in lock.packages))):
+        paths.append(f"{OWN}/own")
+    parents = {str(parent) for path in paths for parent in PurePosixPath(path).parents}
+    return sorted(parents - {".", "node_modules"}, key=lambda p: (p.count("/"), p))
+
+
 def place(repo: Path, tree: Path, lock: npm.Lock) -> None:
     """The links in an unpacked tree, made here and not by any package manager: node_modules/<name>
     to the repo copy beside it, and the list the test container makes its own links from."""

@@ -6,7 +6,7 @@ import json
 import shutil
 import uuid
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -248,6 +248,17 @@ def test_every_user_of_a_changed_package_is_run_or_named() -> None:
     assert unset[0] == [] and len(unset[1]) == 3
     outside = _dependents(APP, patch_of("shared.js"), PLAN, lambda p, q: ran())
     assert "no workspace package" in outside[1][0]
+
+
+def test_folders_both_users_write_into_are_made_first(repo: Path) -> None:
+    """CI runs autosp as a normal user: a folder the sandbox user made can't take autosp's links."""
+    lock = npm.read_lock(repo, LINUX, (DB, API, WEB))
+    made = workspaces.shared_folders(lock)
+    for path, _ in lock.links:
+        folder = str(PurePosixPath(path).parent)
+        assert folder == "node_modules" or folder in made
+    assert made == sorted(made, key=lambda p: (p.count("/"), p))
+    assert "node_modules" not in made and all(p.startswith("node_modules/") for p in made)
 
 
 # ---------- real Docker ----------

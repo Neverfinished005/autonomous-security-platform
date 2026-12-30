@@ -350,6 +350,9 @@ def unpack(
     (dest / "node_modules").mkdir()
     readable_by_sandbox(dest)
     (dest / "node_modules").chmod(0o777)
+    for folder in workspaces.shared_folders(lock):  # Task 116: both users write into these
+        (dest / folder).mkdir()
+        (dest / folder).chmod(0o777)
     result = runner(
         SandboxSpec(
             image=image_tag(load_images()[DEFAULT_PYTHON]),
