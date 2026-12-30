@@ -1,0 +1,7 @@
+{
+  "name": "node-flow-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Task 116 (D-126): bugs that cross functions and files",
+  "scripts": { "test": "node --test" }
+}

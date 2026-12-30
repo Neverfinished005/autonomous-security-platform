@@ -197,6 +197,7 @@ class TestPlan:
     # packages' suites, (folder, runner, args), for a fix that changes a package they use
     workspace: str = ""
     workspace_tests: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    follow_calls: bool = False  # Task 116 (D-126): --scan and Gate 3 follow request values
 
     def tested_packages(self, repo: Path) -> tuple[str, ...]:
         """The workspace packages to install for; () for a repo with no workspace setting."""
@@ -351,6 +352,8 @@ class TestPlan:
             EXTRA_SERVICES[s] for s in extra
         ]:
             raise TestSetupError(f"service_port {self.service_login.port} is another service's")
+        if self.follow_calls and self.language != "javascript":
+            raise TestSetupError("follow_calls is for JavaScript")
         if self.build is not None and self.language != "javascript":
             raise TestSetupError("test_build is for JavaScript")
         if self.workspace or self.workspace_tests:
@@ -790,9 +793,20 @@ def plan_for(
         redis_url_env=redis_env,
         mongodb_url_env=mongo_env,
         build=build,
+        follow_calls=follow_calls(s, lang),
         workspace=workspace,
         workspace_tests=workspace_tests,
     )
+
+
+def follow_calls(settings: dict[str, Any], language: str | None) -> bool:
+    """tenant_policies.toml's follow_calls (Task 116, D-126); off unless set, JavaScript only."""
+    value = settings.get("follow_calls", False)
+    if not isinstance(value, bool):
+        raise TestSetupError("tenant_policies.toml: follow_calls is true or false")
+    if value and language != "javascript":
+        raise TestSetupError("follow_calls is for JavaScript")
+    return value
 
 
 def _pyproject(repo: Path) -> dict:  # type: ignore[type-arg]

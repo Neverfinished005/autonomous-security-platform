@@ -31,6 +31,7 @@ TEST_KEYS = frozenset(
         "service_database", "test_setup", "test_memory_mb",
         "redis_url_env", "mongodb_url_env",  # Task 116, D-123
         "test_build", "build_output", "build_in_place",  # Task 116, D-124
+        "follow_calls",  # Task 116, D-126
         "workspace_package", "workspace_tests",  # Task 116, D-125
     }
 )  # fmt: skip

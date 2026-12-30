@@ -38,6 +38,8 @@ Source: blueprint Part C.5-C.11.
   before every test run, in its own container, with checked source maps (`node/build.py`, D-124).
   Workspaces: the operator's package from the root lock, and the suites of the packages that use a
   changed one (`node/workspaces.py`, D-125).
+  `follow_calls`: request values followed between functions and files for `--scan` and Gate 3
+  (`node/flow.py`, `docker/node-test/autosp/flow.cjs`, D-126).
 - **Lock refresh** (`node/refresh.py`, `lock_refresh.py`, Task 107, D-113): the operator command
   `autosp refresh-lock` upgrades old hashes in a JavaScript repo's package-lock.json or yarn.lock in
   place (no version change) and, with `--open-pr`, offers the file as a pull request. The fetch

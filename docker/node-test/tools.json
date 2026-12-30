@@ -1,0 +1,4 @@
+{
+  "_comment": "Task 116 (D-126): npm packages autosp's own analysis uses inside the Node image, from registry.npmjs.org, checked by sha512 integrity at build (managers.mjs). Never installed into a repo. @babel/parser (MIT) reads JavaScript and JSX as text; it runs none of it. Its one dependency, @babel/types, is types only.",
+  "babel-parser": {"name": "@babel/parser", "version": "7.29.21", "integrity": "sha512-PBD4t1z/yythmTKxpfqMBzoILri96GfWiGk/oB9N6D9dRdX+8MRgv7SWuS2JKGMgqzPv8OmCRjQndxa0y9km7Q=="}
+}

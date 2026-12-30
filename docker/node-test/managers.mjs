@@ -8,8 +8,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const [list, dest] = process.argv.slice(2);
 for (const [key, m] of Object.entries(JSON.parse(readFileSync(list, 'utf8')))) {
   if (key.startsWith('_')) continue;
-  const name = key.split('-')[0];
-  const res = await fetch(`https://registry.npmjs.org/${name}/-/${name}-${m.version}.tgz`);
+  const name = m.name ?? key.split('-')[0]; // tools.json (Task 116) gives the package's name
+  const file = name.split('/').pop();
+  const res = await fetch(`https://registry.npmjs.org/${name}/-/${file}-${m.version}.tgz`);
   if (!res.ok) throw new Error(`${key}: HTTP ${res.status}`);
   const body = Buffer.from(await res.arrayBuffer());
   const got = 'sha512-' + createHash('sha512').update(body).digest('base64');

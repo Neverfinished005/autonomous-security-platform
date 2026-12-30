@@ -75,7 +75,14 @@ from autosp.pipeline import (
     run_resume,
     run_scan,
 )
-from autosp.testplan import SETTING_RUNNERS, TestPlan, TestSetupError, load_settings, plan_for
+from autosp.testplan import (
+    SETTING_RUNNERS,
+    TestPlan,
+    TestSetupError,
+    follow_calls,
+    load_settings,
+    plan_for,
+)
 from autosp.usage import UsageLog
 
 
@@ -755,7 +762,9 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
         print("rejected: no authorization basis given", file=sys.stderr)
         return 3
     try:
-        language = args.language or load_settings(args.tenant, args.repo_policy).get("language")
+        settings = load_settings(args.tenant, args.repo_policy)
+        language = args.language or settings.get("language")
+        follow = follow_calls(settings, language)
     except TestSetupError as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
@@ -763,14 +772,19 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
         print(f"rejected: {discovery.CODEQL_PYTHON_ONLY}", file=sys.stderr)
         return 3
     found = discovery.discover(
-        args.repo, "scan-only", codeql_repo=args.codeql, language=language or "python"
+        args.repo,
+        "scan-only",
+        codeql_repo=args.codeql,
+        language=language or "python",
+        follow_calls=follow,
     )
     entry = {"scope": "scan-only", "repo": args.repo.name, "authorization": args.authorization}
     with tenant_session(dsn, args.tenant) as conn:
         append_audit(conn, args.tenant, "discovery.completed", {**entry, **found.record()})
     print("\n".join(found.lines()))
     for f in [*found.code_findings, *found.dependency_findings]:
-        print(f"- {f.finding_id} {f.category} {f.location}: {f.title[:120]}")
+        title = f.title if follow and " Path: " in f.title else f.title[:120]  # Task 116: in full
+        print(f"- {f.finding_id} {f.category} {f.location}: {title}")
     recs = _scan_advice(args, dsn, found) if args.advise else []
     for rec in recs:
         print("\n".join(rec.lines()))
@@ -965,7 +979,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.scan:
             found = discovery.discover(
-                args.repo, args.assessment, codeql_repo=args.codeql, language=cfg.tests.language
+                args.repo,
+                args.assessment,
+                codeql_repo=args.codeql,
+                language=cfg.tests.language,
+                follow_calls=cfg.tests.follow_calls,
             )
             print("\n".join(found.lines()))
             results = run_scan(cfg, deps, found)

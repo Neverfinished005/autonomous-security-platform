@@ -40,13 +40,28 @@ _SCAN = (
 )
 
 
-def coverage(database: str) -> str:
-    """The coverage line for JavaScript; `database` is osv-scanner's sentence, the same as ever."""
+FOLLOWED = (
+    "A request's query, body, params, headers and cookies are also followed through calls, "
+    "returns, imports and exports between this repository's own checked files (autosp-flow); a "
+    "link it could not follow is counted above, and a value stored in a database, kept for a "
+    "later handler or passed to an installed package is not followed further. "
+)
+
+
+def coverage(database: str, follow_calls: bool = False) -> str:
+    """The coverage line for JavaScript; `database` is osv-scanner's sentence, the same as ever.
+    follow_calls: the analysis of Task 116 part 4 (flow.py) ran too."""
     return (
         "Built-in coverage is narrow. Semgrep runs 2 autosp rules on this repository's server-side "
         "JavaScript only (.js, .cjs, .mjs, .jsx): SQL built from strings reaching a database query "
-        "call (CWE-89) and HTML built from unescaped input (CWE-79). A value is followed inside "
-        "one function, not from one function or file to another. A get, all, each, run or exec "
+        "call (CWE-89) and HTML built from unescaped input (CWE-79). "
+        + (
+            FOLLOWED
+            if follow_calls
+            else "A value is followed inside "
+            "one function, not from one function or file to another. "
+        )
+        + "A get, all, each, run or exec "
         "call is not reported when its text can only be a key or a web address. Not checked: "
         "command injection "
         "(CWE-78), IDOR and every other class; browser code, bundled or minified files, test "

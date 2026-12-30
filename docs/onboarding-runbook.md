@@ -272,6 +272,11 @@ test_runner = "mocha"              # packages/db's own suite, run in its folder
 - `check-repo` names the packages that use the picked one and have no entry. A fix to a package they
   use goes to a human.
 
+**Bugs that cross functions or files (Task 116, D-126, JavaScript only).** `follow_calls = true` in
+the repo's entry makes `--scan` also follow request values through calls, returns, imports and
+exports, and shows the whole path. Read the count of links it could not follow: a high number means
+much of the code was not read. Gate 3 then checks each fix with the same analysis.
+
 ### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
 When check-repo refuses a package-lock.json or yarn.lock for "sha1 integrity only", "no integrity"
 or "no resolved URL":

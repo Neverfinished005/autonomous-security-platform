@@ -421,6 +421,15 @@ def verify(
             )
         )  # fmt: skip  (Task 116, D-124)
     problems += [(VO.NEEDS_HUMAN_REVIEW, why) for why in regression.review]  # Task 116, D-125
+    followed: list[str] = []
+    if plan.follow_calls:  # Task 116, D-126: only ever a reason against the fix
+        from autosp.node.flow import recheck
+
+        flow = recheck(
+            finding, original, patch, runner=runner, usage=usage, job_id=job.job_id
+        )  # fmt: skip
+        problems += flow.problems
+        followed = flow.notes
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,
@@ -430,6 +439,7 @@ def verify(
         f"regression={reg.value}",
         *regression.reasons,
         *(p for _, p in problems),
+        *followed,
         *scan.details,
     ]
     g3_outcomes = [o for o, _ in problems] + [scan.outcome]
