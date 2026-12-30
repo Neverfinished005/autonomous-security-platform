@@ -29,6 +29,7 @@ from autosp.agents.prompting import UNTRUSTED_NOTICE, untrusted_block
 from autosp.agents.providers import unusable_answer
 from autosp.lang import Env
 from autosp.models import Finding, FindingStatus
+from autosp.node.build import build_note
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.testplan import TestPlan
@@ -55,8 +56,10 @@ SYSTEM_PROMPT = (
 
 
 def system_prompt(plan: TestPlan) -> str:
-    return SYSTEM_PROMPT.replace("{test_kind}", plan.pack.red_test_kind) + plan.pack.red_note(
-        plan.runner
+    return (
+        SYSTEM_PROMPT.replace("{test_kind}", plan.pack.red_test_kind)
+        + plan.pack.red_note(plan.runner)
+        + (build_note(plan.build) if plan.build else "")
     )
 
 

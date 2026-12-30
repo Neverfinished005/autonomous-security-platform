@@ -122,8 +122,24 @@ npm_skip_install_scripts = ["unrs-resolver@1.11.1"]  # an optional native lint h
 language = "javascript"
 dependencies = "auto"
 test_runner = "mocha"
-test_args = ["--recursive", "--timeout", "80000", "--exit", "test/"]
-services = ["postgres"]
+node = "24"
+# Task 116: every test but news.spec.js, which calls the live Hacker News API
+test_args = ["--recursive", "--timeout", "80000", "--exit", "test/setup.js",
+  "test/controllers/home.spec.js", "test/controllers/users.spec.js", "test/models"]
+test_left_out = ["needs the internet (hacker-news.firebaseio.com): test/controllers/news.spec.js"]
+# the login in its config/database.js (test-only, from the public repo)
+services = ["postgres", "redis"]
+service_address = "localhost"
+service_user = "kails_tester"
+service_password = "kails_tester"
+service_database = "kails_test"
+test_env = { NODE_ENV = "test" }
+test_build = [
+  ["node", "node_modules/@babel/cli/bin/babel.js", "app", "-d", "app", "--source-maps", "inline"],
+  ["node", "node_modules/@babel/cli/bin/babel.js", "config", "-d", "config", "--source-maps", "inline"],
+  ["node", "node_modules/@babel/cli/bin/babel.js", "test", "-d", "test", "--source-maps", "inline"],
+]
+build_in_place = ["app", "config", "test"]
 # Task 106: their postinstall scripts only print messages (bcrypt now comes from autosp's list)
 npm_skip_install_scripts = ["core-js@3.28.0", "es5-ext@0.10.62", "es5-ext@0.10.64"]
 

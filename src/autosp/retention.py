@@ -361,6 +361,8 @@ def prepare_group(
         except TestSetupError as exc:
             return None, None, f"test setup refused: {exc}", left_out
         if plan.language == "javascript":  # Task 103 (D-109)
+            if plan.build is not None:  # Task 116 (D-124): the repo's own CI would run it unbuilt
+                return None, None, "no test to offer: it needs the repo's build first", left_out
             files = _javascript_files(ws, sources, plan, left_out)
             command: tuple[str, ...] | None = runners.command("node", (retain.GLOB,))
             if not files:

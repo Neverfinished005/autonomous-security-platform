@@ -35,7 +35,7 @@ RED_FILE = f"{CONTAINER_ROOT}/autosp_verify/red.test.cjs"
 
 
 VO = VerificationOutcome
-JS_FILES = (".js", ".cjs", ".mjs")
+JS_FILES = (".js", ".cjs", ".mjs", ".jsx")  # .jsx: Task 116, once a build can load it
 AUDIT_RULES = RULES_DIR / "javascript" / "audit"
 _NAME = re.compile(r"^[A-Za-z_$][\w$]*$")
 _EXPORT_LIST = re.compile(r"\bexport\s*\{([^}]*)\}")

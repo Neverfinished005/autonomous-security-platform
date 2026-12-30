@@ -146,6 +146,7 @@ class SandboxSpec:
     service_login: ServiceLogin | None = None  # Task 109: set = the service is at localhost
     # Task 116: (service, the variable that gets its URL), beside `service` or without it
     extra_services: tuple[tuple[str, str], ...] = ()
+    build: object = None  # Task 116: autosp.node.build.Build, run before every test run
     setup: tuple[tuple[str, ...], ...] = ()  # Task 109: argv lists run before the tests
     setup_env: tuple[tuple[str, str], ...] = ()  # what setup sees: the plan's env, never a tracer's
 
@@ -350,6 +351,12 @@ def stop_container(name: str) -> None:
 
 
 def run(spec: SandboxSpec) -> SandboxResult:
+    if spec.build is not None:
+        from autosp.node.build import run_with_build  # it runs its two containers through here
+
+        if not spec.workspace_copy:
+            raise SandboxPolicyError("a build step is for test runs only")
+        return run_with_build(spec, run)
     if spec.setup:
         return _run_with_setup(spec)
     if spec.extra_services:
@@ -360,6 +367,23 @@ def run(spec: SandboxSpec) -> SandboxResult:
     args = build_run_args(spec, name)
     _assert_internal(spec.network)
     return _execute(args, spec, name)
+
+
+def shell_steps(commands: tuple[tuple[str, ...], ...], limit_s: int, name: str, marker: str) -> str:
+    """Shell text that runs argv lists one after the other within one time limit. Output goes to a
+    file; on failure the marker, the exit codes and the file's end go to stderr and it exits 125."""
+    inner = "\n".join(
+        f"{shlex.join(cmd)} || {{ echo $? {i} > /tmp/{name}.failed; exit 1; }}"
+        for i, cmd in enumerate(commands, 1)
+    )
+    return (
+        f"timeout -k 5 {limit_s} sh -c {shlex.quote(inner)} > /tmp/{name}.log 2>&1 < /dev/null "
+        "|| {\n"
+        f'  echo "{marker} $? $(cat /tmp/{name}.failed 2> /dev/null)" >&2\n'
+        f"  tail -c 3000 /tmp/{name}.log >&2\n"
+        "  exit 125\n"
+        "}\n"
+    )
 
 
 def _setup_command(spec: SandboxSpec, marker: str) -> tuple[str, ...]:

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from autosp.deps import DepsError, prepared
+from autosp.node.build import BUILD_FAILED
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import EXTRA_SERVICES, SETUP_FAILED, WORKSPACE_MIB, run_fetch
@@ -272,6 +273,14 @@ def _missing_service(out: str, plan: TestPlan) -> tuple[str, str, bool]:
 
 def _limits(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
     """Task 109: causes the operator's own settings answer, in any language."""
+    if run.ran == 0 and run.output.startswith(BUILD_FAILED):
+        return (
+            run.output.partition("\n")[0].removeprefix("autosp: "),
+            "correct test_build, build_output or build_in_place for this repo: each command is a "
+            "list of strings, run without a shell in the repo's root, with no internet "
+            "(node_modules/.bin isn't there: name the tool's own file)",
+            True,
+        )
     if run.ran == 0 and run.output.startswith(SETUP_FAILED):
         return (
             run.output.partition("\n")[0].removeprefix("autosp: "),
@@ -447,6 +456,9 @@ def check(
             detail += f" and localhost:{own.port} (user {own.user}, database {own.database})"
     for service, url_env in plan.extra_services:  # Task 116 (D-123)
         detail += f", service {service} at ${url_env} and localhost:{EXTRA_SERVICES[service]}"
+    if plan.build:  # Task 116 (D-124)
+        steps = "; ".join(" ".join(c) for c in plan.build.commands)
+        detail += f", built before every run ({steps}) into {', '.join(plan.build.folders)}"
     if plan.setup:
         detail += f", setup {'; '.join(' '.join(c) for c in plan.setup)}"
     if plan.memory_mb != TEST_MEMORY_MB:
@@ -475,7 +487,7 @@ def check(
                 pkg = {}
             if hint := runner_hint(pkg, plan.runner):  # Task 105
                 report.steps.append(Step("runner", "WARN", hint))
-            found = repo_warnings(repo)
+            found = [] if plan.build else repo_warnings(repo)  # a build makes them loadable
             detail = "; ".join(found) + "; findings there close INCONCLUSIVE" if found else "ok"
             report.steps.append(Step("red loading", "WARN" if found else "PASS", detail))
         if plan.on_java:  # Task 303: what autosp can't compile itself, said before any run

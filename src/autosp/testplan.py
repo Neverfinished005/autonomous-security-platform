@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from autosp.lang import LanguagePack, get_pack
+from autosp.node.build import Build, as_settings, check_build
 from autosp.sandbox import SandboxPolicyError, SandboxResult, SandboxSpec, readable_by_sandbox
 from autosp.sandbox.docker_runner import (
     DEPS_TARGET,
@@ -190,6 +191,7 @@ class TestPlan:
     # Task 116 (D-123): the variables that get the URLs of "redis" and "mongodb" in services
     redis_url_env: str = "REDIS_URL"
     mongodb_url_env: str = "MONGODB_URL"
+    build: Build | None = None  # Task 116 (D-124): a build before every test run
 
     @property
     def database(self) -> str | None:
@@ -240,8 +242,9 @@ class TestPlan:
             service_url="jdbc" if self.language == "java" else "uri",
             service_login=self.service_login,
             extra_services=self.extra_services,
+            build=self.build,
             setup=self.setup,
-            setup_env=self.env if self.setup else (),
+            setup_env=self.env if self.setup or self.build else (),
         )
 
     @property
@@ -294,7 +297,11 @@ class TestPlan:
             EXTRA_SERVICES[s] for s in extra
         ]:
             raise TestSetupError(f"service_port {self.service_login.port} is another service's")
+        if self.build is not None and self.language != "javascript":
+            raise TestSetupError("test_build is for JavaScript")
         try:
+            if self.build is not None:
+                check_build(self.build)
             if self.service_login is not None:
                 check_login(self.database, self.service_login)
             check_setup(self.setup)
@@ -671,6 +678,10 @@ def plan_for(
     )  # fmt: skip
     if not isinstance(redis_env, str) or not isinstance(mongo_env, str):
         raise TestSetupError("tenant_policies.toml: redis_url_env and mongodb_url_env are strings")
+    try:  # Task 116 (D-124): operator settings only, never the repo's own scripts
+        build = as_settings(*(s.get(k) for k in ("test_build", "build_output", "build_in_place")))
+    except SandboxPolicyError as exc:
+        raise TestSetupError(f"tenant_policies.toml: {exc}") from exc
     plan = resolve(
         repo,
         runner=chosen,
@@ -697,6 +708,7 @@ def plan_for(
         memory_mb=memory,
         redis_url_env=redis_env,
         mongodb_url_env=mongo_env,
+        build=build,
     )
 
 

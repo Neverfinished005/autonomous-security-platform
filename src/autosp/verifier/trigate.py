@@ -30,6 +30,7 @@ from typing import Any
 
 from autosp.agents.blue import BluePatch
 from autosp.models import Finding, VerificationOutcome
+from autosp.node.build import touches_build
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, TransitionError, transition
@@ -412,6 +413,13 @@ def verify(
     if touched := setup_files(plan.setup, patch.patched_files):  # Task 109 (D-116)
         problems.append((VO.NEEDS_HUMAN_REVIEW, f"the fix changes what the test setup uses: "
                          f"{', '.join(touched[:5])}"))  # fmt: skip
+    if plan.build and (hits := touches_build(plan.build, original, patch.patched_files)):
+        problems.append(
+            (
+                VO.NEEDS_HUMAN_REVIEW,
+                f"the fix changes what the build uses or writes: {', '.join(hits[:5])}",
+            )
+        )  # fmt: skip  (Task 116, D-124)
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,

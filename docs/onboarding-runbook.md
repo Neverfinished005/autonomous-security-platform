@@ -242,6 +242,22 @@ Postgres or MySQL).
   newer server, a replica set or transactions won't pass.
 - MongoDB only runs the tests. Tell the customer that NoSQL injection isn't covered.
 
+**A build step (Task 116, D-124, JavaScript only).** For code Node can't run as written (Babel, JSX):
+
+```toml
+test_build = [
+  ["node", "node_modules/@babel/cli/bin/babel.js", "app", "-d", "app", "--source-maps", "inline"],
+  ["node", "node_modules/@babel/cli/bin/babel.js", "test", "-d", "test", "--source-maps", "inline"],
+]
+build_in_place = ["app", "test"]   # or build_output = ["dist"] for a separate folder
+```
+
+- Build the test folder too if the tests are written in the same syntax.
+- The build must write source maps that hold the source (`--source-maps inline`). Without one the run
+  is an error, because autosp couldn't tell which source it was built from.
+- It runs before every test run, with no internet, for at most 180 seconds.
+- `node_modules/.bin` isn't there: name the tool's own file, as above.
+
 ### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
 When check-repo refuses a package-lock.json or yarn.lock for "sha1 integrity only", "no integrity"
 or "no resolved URL":
