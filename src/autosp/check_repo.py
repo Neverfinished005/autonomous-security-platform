@@ -18,7 +18,7 @@ from typing import Any
 from autosp.deps import DepsError, prepared
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
-from autosp.sandbox.docker_runner import SETUP_FAILED, WORKSPACE_MIB, run_fetch
+from autosp.sandbox.docker_runner import EXTRA_SERVICES, SETUP_FAILED, WORKSPACE_MIB, run_fetch
 from autosp.testing import measure_baseline
 from autosp.testplan import (
     JAVA_LANGUAGES,
@@ -70,6 +70,12 @@ _LOCAL_DB = re.compile(
     r"connection to server at \"(?:localhost|127\.0\.0\.1|::1)\"|"
     r"Can't connect to (?:local )?MySQL server on '?(?:localhost|127\.0\.0\.1)"
 )
+# Task 116 (D-123): the default ports of the services a JavaScript suite may have
+_NODE_EXTRA = (
+    (re.compile(r"ECONNREFUSED [^\s]*:6379\b"), "redis"),
+    (re.compile(r"ECONNREFUSED [^\s]*:27017\b"), "mongodb"),
+)
+NOSQL_NOTE = "MongoDB is only for running tests: NoSQL injection isn't covered"
 # Out of memory, in Node's, Jest's and Python's words (exit code 137: killed at the limit)
 _MEMORY = re.compile(
     r"JavaScript heap out of memory|ERR_WORKER_OUT_OF_MEMORY|^MemoryError\b|"
@@ -249,6 +255,21 @@ def _looks_like_pytest(repo: Path) -> bool:
     return False
 
 
+def _missing_service(out: str, plan: TestPlan) -> tuple[str, str, bool]:
+    """Task 116 (D-123): Redis or MongoDB, by the default port the suite could not reach."""
+    for pattern, service in _NODE_EXTRA:
+        if pattern.search(out) and service not in plan.services:
+            more = json.dumps([*plan.services, service])
+            also = plan.database and plan.service_login is None
+            return (
+                f"the suite needs {service} at localhost",
+                f"set services = {more} for this repo"
+                + (' and service_address = "localhost"' if also else ""),
+                False,
+            )
+    return "", "", False
+
+
 def _limits(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
     """Task 109: causes the operator's own settings answer, in any language."""
     if run.ran == 0 and run.output.startswith(SETUP_FAILED):
@@ -268,7 +289,9 @@ def _limits(run: UnitTestRun, plan: TestPlan) -> tuple[str, str, bool]:
             else "it already has the most autosp allows: run fewer workers or narrow test_args",
             False,
         )
-    if plan.services and plan.service_login is None and _LOCAL_DB.search(run.output):
+    if plan.on_node and (missing := _missing_service(run.output, plan))[0]:
+        return missing
+    if plan.database and plan.service_login is None and _LOCAL_DB.search(run.output):
         return (
             "the suite looks for its database at localhost, not at the address autosp gives it",
             'set service_address = "localhost" for this repo, with the service_port, service_user, '
@@ -416,17 +439,21 @@ def check(
     deps += f" ({', '.join(picks)})" if picks else ""
     env = ", ".join(k for k, _ in plan.test_env) or "none"  # names only: values stay in config
     detail = f"{plan.label}, args {args}, dependencies {deps}, test_env {env}"
-    if plan.services:
+    if plan.database:
         url_env = plan.mysql_url_env if "mysql" in plan.services else plan.postgres_url_env
-        detail += f", services {', '.join(plan.services)} at ${url_env}"
+        detail += f", services {plan.database} at ${url_env}"
         if plan.service_login is not None:  # never the password
             own = plan.service_login
             detail += f" and localhost:{own.port} (user {own.user}, database {own.database})"
+    for service, url_env in plan.extra_services:  # Task 116 (D-123)
+        detail += f", service {service} at ${url_env} and localhost:{EXTRA_SERVICES[service]}"
     if plan.setup:
         detail += f", setup {'; '.join(' '.join(c) for c in plan.setup)}"
     if plan.memory_mb != TEST_MEMORY_MB:
         detail += f", memory {plan.memory_mb} MB"
     report.steps.append(Step("test plan", "PASS", detail + (f" ({origin})" if origin else "")))
+    if "mongodb" in plan.services:
+        report.steps.append(Step("coverage", "WARN", NOSQL_NOTE))
     stage = "test image"
     try:
         if runner is sandbox_run:

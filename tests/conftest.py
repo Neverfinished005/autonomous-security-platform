@@ -14,6 +14,8 @@ SANDBOX_IMAGES = (
     "busybox:1.36.1",
     service_image("postgres"),
     service_image("mysql"),
+    service_image("redis"),  # Task 116, D-123
+    service_image("mongodb"),
 )  # --pull never
 POSTGRES_IMAGE = "postgres:16.4"
 

@@ -41,6 +41,9 @@ FETCH_NETWORK = "bridge"  # D-048, D-052: only run_fetch / run_relock use it; ne
 # D-051: services a test run may have, each on its own --internal network. Image pinned by digest.
 SERVICE_IMAGES = Path(__file__).resolve().parents[3] / "config" / "service_images.toml"
 SERVICES = frozenset({"postgres", "mysql"})  # mysql: Task 100, D-105 (amends D-051)
+# Task 116 (D-123): JavaScript suites; always at localhost, without a password (nothing else can
+# reach them). Not in SERVICES: a spec's one `service` stays a SQL database.
+EXTRA_SERVICES = {"redis": 6379, "mongodb": 27017}
 SERVICE_READY_S = 30.0
 MYSQL_READY_S = 120.0  # MySQL initialises its data directory first: about 30 s on a busy host
 POSTGRES_UID = "999:999"  # the official image's postgres user: no root, so no capability needed
@@ -141,6 +144,8 @@ class SandboxSpec:
     service_env: str = ""  # the variable that gets the service's URL
     service_url: str = "uri"  # its form: "uri" (Python, Node) or "jdbc" (Java, Task 305)
     service_login: ServiceLogin | None = None  # Task 109: set = the service is at localhost
+    # Task 116: (service, the variable that gets its URL), beside `service` or without it
+    extra_services: tuple[tuple[str, str], ...] = ()
     setup: tuple[tuple[str, ...], ...] = ()  # Task 109: argv lists run before the tests
     setup_env: tuple[tuple[str, str], ...] = ()  # what setup sees: the plan's env, never a tracer's
 
@@ -202,6 +207,25 @@ def check_setup(setup: tuple[tuple[str, ...], ...]) -> None:
             )
 
 
+def _check_service_env(name: str) -> None:
+    if not _ENV_NAME.fullmatch(name) or _ENV_RESERVED.fullmatch(name):
+        raise SandboxPolicyError(f"service variable {name[:40]!r} is not allowed")
+
+
+def _check_extra(spec: SandboxSpec) -> None:
+    names = [s for s, _ in spec.extra_services]
+    if set(names) - set(EXTRA_SERVICES) or len(set(names)) != len(names) or not spec.workspace_copy:
+        raise SandboxPolicyError(
+            f"extra services {names!r}: {sorted(EXTRA_SERVICES)}, once each, for test runs"
+        )
+    for _, env in spec.extra_services:
+        _check_service_env(env)
+    if spec.service is not None and spec.service_login is None:
+        raise SandboxPolicyError("more than one service: the database must be at localhost too")
+    if spec.service_login is not None and spec.service_login.port in EXTRA_SERVICES.values():
+        raise SandboxPolicyError(f"service port {spec.service_login.port} is another service's")
+
+
 def validate(spec: SandboxSpec) -> None:
     if not spec.command:
         raise SandboxPolicyError("command is empty")
@@ -224,12 +248,13 @@ def validate(spec: SandboxSpec) -> None:
     if spec.service is not None:  # its network is set by _run_with_service only, never by a spec
         if spec.service not in SERVICES or not spec.workspace_copy:
             raise SandboxPolicyError(f"service {spec.service!r}: {sorted(SERVICES)} for test runs")
-        if not _ENV_NAME.fullmatch(spec.service_env) or _ENV_RESERVED.fullmatch(spec.service_env):
-            raise SandboxPolicyError(f"service variable {spec.service_env[:40]!r} is not allowed")
+        _check_service_env(spec.service_env)
         if spec.service_url not in ("uri", "jdbc"):
             raise SandboxPolicyError(f"service URL form {spec.service_url[:20]!r}: uri or jdbc")
     if spec.service_login is not None:
         check_login(spec.service, spec.service_login)
+    if spec.extra_services:
+        _check_extra(spec)
     check_setup(spec.setup)
     if spec.setup and not spec.workspace_copy:
         raise SandboxPolicyError("setup commands are for test runs only")
@@ -327,6 +352,8 @@ def stop_container(name: str) -> None:
 def run(spec: SandboxSpec) -> SandboxResult:
     if spec.setup:
         return _run_with_setup(spec)
+    if spec.extra_services:
+        return _run_at_localhost(spec)
     if spec.service is not None:
         return _run_with_service(spec)
     name = f"autosp-job-{uuid.uuid4().hex[:12]}"
@@ -550,6 +577,109 @@ def _with_database(
     finally:
         stop_container(name)
         stop_container(db)
+
+
+def _redis_args(name: str, network: str) -> list[str]:
+    """Task 116 (D-123): Valkey, in memory only, listening on the shared loopback alone."""
+    return [
+        "docker", "run", "--detach", "--rm", "--name", name,
+        "--user", "999:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--read-only", "--tmpfs", "/data:rw,noexec,nosuid,nodev,uid=999,gid=1000,size=16m",
+        "--memory", "256m", "--memory-swap", "256m", "--cpus", "1", "--pids-limit", "64",
+        "--network", network, "--pull", "never", "--entrypoint", "valkey-server",
+        service_image("redis"), "--port", str(EXTRA_SERVICES["redis"]), "--bind", "127.0.0.1",
+        "--save", "", "--appendonly", "no", "--maxmemory", "128mb",
+    ]  # fmt: skip
+
+
+def _mongodb_args(name: str, network: str) -> list[str]:
+    """Task 116 (D-123): MongoDB on a tmpfs, listening on the shared loopback alone."""
+    own = "rw,noexec,nosuid,nodev,uid=999,gid=999"
+    return [
+        "docker", "run", "--detach", "--rm", "--name", name,
+        "--user", "999:999", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--read-only", "--tmpfs", f"/data/db:{own},size=512m",
+        "--tmpfs", f"/data/configdb:{own},size=1m", "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m",
+        "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "256",
+        "--network", network, "--pull", "never", "--entrypoint", "mongod",
+        service_image("mongodb"), "--dbpath", "/data/db", "--bind_ip", "127.0.0.1",
+        "--port", str(EXTRA_SERVICES["mongodb"]), "--nojournal", "--nounixsocket",
+        "--wiredTigerCacheSizeGB", "0.25",
+    ]  # fmt: skip
+
+
+_EXTRA_ARGS = {"redis": _redis_args, "mongodb": _mongodb_args}
+_EXTRA_PROBE = {  # argv in the service's container, and what its output must be
+    "redis": (("valkey-cli", "-h", "127.0.0.1", "ping"), "PONG"),
+    "mongodb": (
+        ("mongo", "--quiet", "--host", "127.0.0.1", "--eval", "db.runCommand({ping: 1}).ok"),
+        "1",
+    ),
+}
+EXTRA_URLS = {"redis": "redis://localhost:6379", "mongodb": "mongodb://localhost:27017/test"}
+
+
+def _extra_ready(name: str, service: str) -> bool:
+    probe, want = _EXTRA_PROBE[service]
+    deadline = time.monotonic() + SERVICE_READY_S
+    while time.monotonic() < deadline:
+        out = subprocess.run(
+            ["docker", "exec", name, *probe], capture_output=True, text=True, check=False
+        )
+        if out.returncode == 0 and out.stdout.strip() == want:
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def _run_at_localhost(spec: SandboxSpec) -> SandboxResult:
+    """Task 116 (D-123): Redis and/or MongoDB, with or without this run's database. As in D-116
+    there is no network at all: the first service has network none, the others and the test
+    container share its loopback. Fresh for each run and removed afterwards, also on failure or
+    timeout. One that isn't ready in time is an error result, never a pass."""
+    validate(spec)
+    tag = uuid.uuid4().hex[:12]
+    job = f"autosp-job-{tag}"
+    started: list[tuple[str, str]] = []  # (service, its container); the first holds the loopback
+    env = list(spec.env)
+    if spec.service is not None and spec.service_login is not None:
+        url = service_url(spec.service, spec.service_url, spec.service_login, "localhost")
+        env.append((spec.service_env, url))
+    env += [(name, EXTRA_URLS[service]) for service, name in spec.extra_services]
+    try:
+        for service in (*filter(None, (spec.service,)), *(s for s, _ in spec.extra_services)):
+            name = f"autosp-svc-{tag}-{service}"
+            network = f"container:{started[0][1]}" if started else NETWORK_NONE
+            started.append((service, name))
+            if service in EXTRA_SERVICES:
+                args = _EXTRA_ARGS[service](name, network)
+            else:
+                assert spec.service_login is not None  # checked in _check_extra
+                make = _mysql_args if service == "mysql" else _postgres_args
+                args = make(name, network, spec.service_login)
+            out = subprocess.run(args, capture_output=True, text=True, check=False)
+            if out.returncode != 0:
+                return _no_service(service, out.stderr.strip()[-500:], job)
+        for service, name in started:
+            if service in EXTRA_SERVICES:
+                ready = _extra_ready(name, service)
+            else:
+                assert spec.service_login is not None
+                ready = _service_ready(name, service, spec.service_login)
+            if not ready:
+                return _no_service(service, "", job)
+        test = replace(spec, env=tuple(env))
+        args = build_run_args(test, job)
+        args[args.index("--network") + 1] = f"container:{started[0][1]}"
+        return _execute(args, test, job)
+    finally:
+        for name in (job, *(n for _, n in reversed(started))):
+            stop_container(name)
+
+
+def _no_service(service: str, why: str, job: str) -> SandboxResult:
+    text = f"autosp: the {service} service failed: {why or 'not ready in time'}"
+    return SandboxResult(125, "", text, False, 0.0, job)
 
 
 def _execute(args: list[str], spec: SandboxSpec, name: str) -> SandboxResult:

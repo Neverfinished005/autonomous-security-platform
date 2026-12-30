@@ -233,6 +233,15 @@ test_memory_mb = 2048                # only if it runs out of memory; 768 to 409
   test run. Each is a list of strings, with no shell; `node_modules/.bin` isn't there.
 - A fix that changes a migration or another file the setup names goes to a human.
 
+**Redis and MongoDB (Task 116, JavaScript only).** Add them to `services`, for example
+`services = ["postgres", "redis", "mongodb"]` with `service_address = "localhost"` (needed only beside
+Postgres or MySQL).
+- They are at `localhost:6379` and `localhost:27017`, with no password. Their URLs are in `$REDIS_URL`
+  and `$MONGODB_URL`; change the names with `redis_url_env` and `mongodb_url_env`.
+- Redis is Valkey 8.1. MongoDB is 4.0.3, the last open source release (D-123): a suite that needs a
+  newer server, a replica set or transactions won't pass.
+- MongoDB only runs the tests. Tell the customer that NoSQL injection isn't covered.
+
 ### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
 When check-repo refuses a package-lock.json or yarn.lock for "sha1 integrity only", "no integrity"
 or "no resolved URL":

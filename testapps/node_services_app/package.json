@@ -1,0 +1,8 @@
+{
+  "name": "node-services-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Task 116 (D-123): a suite that needs Redis, MongoDB and Postgres at localhost",
+  "scripts": { "test": "node --test" },
+  "dependencies": { "mongodb": "6.12.0", "pg": "8.13.1", "redis": "4.7.0" }
+}

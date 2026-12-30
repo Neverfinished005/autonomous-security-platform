@@ -109,8 +109,9 @@ def _test_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--service",
         action="append",
-        choices=["postgres", "mysql"],
-        help="give every test run its own throwaway database (D-051, D-105)",
+        choices=["postgres", "mysql", "redis", "mongodb"],
+        help="give every test run its own throwaway database (D-051, D-105); redis and mongodb "
+        "for JavaScript only, always at localhost (D-123)",
     )
     p.add_argument("--postgres-url-env", help="the database URL variable (DATABASE_URL)")
     p.add_argument(

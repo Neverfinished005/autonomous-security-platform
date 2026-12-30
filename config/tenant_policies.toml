@@ -26,6 +26,10 @@ notifications = "off"
 # service_user, service_password and service_database. test_setup: commands (lists of strings, no
 # shell) run in the sandbox before every test run, e.g. migrations. test_memory_mb: 768 (default) to
 # 4096. All are test-only values for a throwaway database: never put a real password here.
+# Task 116 (D-123), JavaScript only: services may also list "redis" and "mongodb", always at
+# localhost:6379 and :27017 with no password (URLs in redis_url_env, default REDIS_URL, and
+# mongodb_url_env, default MONGODB_URL). With Postgres or MySQL too, set service_address =
+# "localhost". MongoDB is only for running tests: NoSQL injection isn't covered.
 # Set per repo under the tenant: [tenant."<id>".repo."owner/name"]. `run` flags win over this file.
 # dependencies (Task 054, D-048): "off" (default everywhere), "auto" (uv.lock, else requirements.txt)
 # or a list of hash-pinned requirements files. Wheels from PyPI only, checked against the lock's

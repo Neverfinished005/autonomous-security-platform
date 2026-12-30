@@ -24,6 +24,7 @@ from autosp.lang import LanguagePack, get_pack
 from autosp.sandbox import SandboxPolicyError, SandboxResult, SandboxSpec, readable_by_sandbox
 from autosp.sandbox.docker_runner import (
     DEPS_TARGET,
+    EXTRA_SERVICES,
     NODE_MODULES_TARGET,
     SERVICE_PORTS,
     SERVICES,
@@ -186,6 +187,20 @@ class TestPlan:
     service_login: ServiceLogin | None = None
     setup: tuple[tuple[str, ...], ...] = ()  # argv lists run in the sandbox before every test run
     memory_mb: int = TEST_MEMORY_MB
+    # Task 116 (D-123): the variables that get the URLs of "redis" and "mongodb" in services
+    redis_url_env: str = "REDIS_URL"
+    mongodb_url_env: str = "MONGODB_URL"
+
+    @property
+    def database(self) -> str | None:
+        """The run's SQL database, if services names one."""
+        return next((s for s in self.services if s in SERVICES), None)
+
+    @property
+    def extra_services(self) -> tuple[tuple[str, str], ...]:
+        """Task 116: (service, URL variable) for Redis and MongoDB, in the operator's order."""
+        env = {"redis": self.redis_url_env, "mongodb": self.mongodb_url_env}
+        return tuple((s, env[s]) for s in self.services if s in EXTRA_SERVICES)
 
     @property
     def pack(self) -> LanguagePack:
@@ -220,10 +235,11 @@ class TestPlan:
             extra_mounts=self.mounts,
             memory=f"{self.memory_mb}m",
             timeout_s=timeout_s,
-            service=self.services[0] if self.services else None,
+            service=self.database,
             service_env=self.mysql_url_env if "mysql" in self.services else self.postgres_url_env,
             service_url="jdbc" if self.language == "java" else "uri",
             service_login=self.service_login,
+            extra_services=self.extra_services,
             setup=self.setup,
             setup_env=self.env if self.setup else (),
         )
@@ -262,13 +278,25 @@ class TestPlan:
                                      "LD_* and AUTOSP_* are autosp's)")  # fmt: skip
             if "\0" in v or len(v) > MAX_ENV_VALUE:
                 raise TestSetupError(f"test_env {k}: at most {MAX_ENV_VALUE} characters, no NUL")
-        if set(self.services) - SERVICES or len(self.services) > 1:
+        extra = [s for s, _ in self.extra_services] if self.on_node else []
+        sql = [s for s in self.services if s not in extra]
+        if set(sql) - SERVICES or len(sql) > 1 or len(set(extra)) != len(extra):
+            more = f", and for JavaScript also {sorted(EXTRA_SERVICES)}" if self.on_node else ""
             raise TestSetupError(
-                f"services: one of {sorted(SERVICES)} per repo (got {self.services!r})"
+                f"services: one of {sorted(SERVICES)} per repo{more} (got {self.services!r})"
             )
+        if sql and extra and self.service_login is None:
+            raise TestSetupError(
+                f"services: {sql[0]} together with {', '.join(extra)} needs service_address = "
+                '"localhost"'
+            )
+        if self.service_login is not None and self.service_login.port in [
+            EXTRA_SERVICES[s] for s in extra
+        ]:
+            raise TestSetupError(f"service_port {self.service_login.port} is another service's")
         try:
             if self.service_login is not None:
-                check_login(self.services[0] if self.services else None, self.service_login)
+                check_login(self.database, self.service_login)
             check_setup(self.setup)
         except SandboxPolicyError as exc:
             raise TestSetupError(f"tenant_policies.toml: {exc}") from exc
@@ -276,8 +304,11 @@ class TestPlan:
             raise TestSetupError(
                 f"test_memory_mb: {TEST_MEMORY_MB} to {MAX_TEST_MEMORY_MB} (got {self.memory_mb})"
             )
-        for key, url in (("postgres_url_env", self.postgres_url_env),
-                         ("mysql_url_env", self.mysql_url_env)):  # fmt: skip
+        urls = [("postgres_url_env", self.postgres_url_env), ("mysql_url_env", self.mysql_url_env)]
+        used = [(f"{s}_url_env", env) for s, env in self.extra_services]
+        if len({env for _, env in (*urls, *used)}) != len(urls) + len(used) and used:
+            raise TestSetupError("services: each service needs a URL variable of its own")
+        for key, url in (*urls, *used):
             reserved = not ENV_NAME.fullmatch(url) or ENV_RESERVED.fullmatch(url)
             if reserved or url in dict(self.test_env):
                 raise TestSetupError(f"{key}: {url[:40]!r} is reserved or in test_env")
@@ -634,7 +665,12 @@ def plan_for(
             'names, test_env a table of strings (test_env = { NAME = "value" }), '
             "postgres_url_env and mysql_url_env strings"
         )
-    login, setup, memory = _own_database(s, svc)
+    login, setup, memory = _own_database(s, [x for x in svc if x not in EXTRA_SERVICES])
+    redis_env, mongo_env = (
+        s.get("redis_url_env", "REDIS_URL"), s.get("mongodb_url_env", "MONGODB_URL")
+    )  # fmt: skip
+    if not isinstance(redis_env, str) or not isinstance(mongo_env, str):
+        raise TestSetupError("tenant_policies.toml: redis_url_env and mongodb_url_env are strings")
     plan = resolve(
         repo,
         runner=chosen,
@@ -659,6 +695,8 @@ def plan_for(
         service_login=login,
         setup=setup,
         memory_mb=memory,
+        redis_url_env=redis_env,
+        mongodb_url_env=mongo_env,
     )
 
 
