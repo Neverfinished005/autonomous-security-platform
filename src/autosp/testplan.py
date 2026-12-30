@@ -61,6 +61,7 @@ ENV_RESERVED = re.compile(r"PATH|HOME|PYTHON.*|LD_.*|AUTOSP_.*", re.I)  # autosp
 # Task 100, D-101: languages whose tests run on the shared Node base (TypeScript adds itself here).
 NODE_LANGUAGES = frozenset({"javascript"})
 DEFAULT_NODE = "24"
+NO_TESTS = "none"  # Task 116: workspace_tests, the operator says a package has none
 # Task 100 (D-102): an operator's npm_skip_install_scripts entry, exact name@version
 NPM_SPEC = re.compile(
     r"(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
@@ -192,6 +193,31 @@ class TestPlan:
     redis_url_env: str = "REDIS_URL"
     mongodb_url_env: str = "MONGODB_URL"
     build: Build | None = None  # Task 116 (D-124): a build before every test run
+    # Task 116 (D-125): the monorepo package whose suite runs ("." for the root's), and the other
+    # packages' suites, (folder, runner, args), for a fix that changes a package they use
+    workspace: str = ""
+    workspace_tests: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+
+    def tested_packages(self, repo: Path) -> tuple[str, ...]:
+        """The workspace packages to install for; () for a repo with no workspace setting."""
+        if not self.workspace:
+            return ()
+        if self.workspace == ".":
+            from autosp.node.workspaces import paths
+
+            return tuple(paths(repo))
+        return (self.workspace, *(p for p, r, _ in self.workspace_tests if r != NO_TESTS))
+
+    def runners_needed(self) -> tuple[tuple[str, str], ...]:
+        others = ((p, r) for p, r, _ in self.workspace_tests if r != NO_TESTS)
+        return ((self.workspace, self.runner), *others)
+
+    def for_package(self, path: str) -> TestPlan | None:
+        """This plan for another workspace package's suite; None if the operator gave none."""
+        for found, runner, args in self.workspace_tests:
+            if found == path:
+                return replace(self, workspace=path, runner=runner, args=args, left_out=())
+        return None
 
     @property
     def database(self) -> str | None:
@@ -252,6 +278,34 @@ class TestPlan:
         target = NODE_MODULES_TARGET if self.on_node else DEPS_TARGET
         return (Mount(Path(self.deps_dir), target),) if self.deps_dir else ()
 
+    def _check_workspace(self) -> None:
+        from autosp.node.runners import RUNNERS
+        from autosp.node.workspaces import plain
+
+        if self.language != "javascript":
+            raise TestSetupError("workspace_package is for JavaScript")
+        if not self.workspace or not self.dependencies:
+            raise TestSetupError(
+                'workspace_tests needs workspace_package, and both need dependencies = "auto"'
+            )
+        folders = [p for p, _, _ in self.workspace_tests]
+        if self.workspace != ".":
+            folders.append(self.workspace)
+        elif folders:
+            raise TestSetupError(
+                'workspace_package = ".": the root suite covers every package, so workspace_tests '
+                "must be empty"
+            )
+        for path in folders:
+            if not plain(path):
+                raise TestSetupError(f"workspace folder {path[:80]!r}: a plain path in the repo")
+        for path, runner, args in self.workspace_tests:
+            if runner not in RUNNERS | {NO_TESTS} or (runner == NO_TESTS and args):
+                raise TestSetupError(
+                    f"workspace_tests {path!r}: a runner ({', '.join(sorted(RUNNERS))}) and its "
+                    'arguments, or ["none"] for a package with no tests'
+                )
+
     def __post_init__(self) -> None:
         _ = self.pack  # an unknown language is refused here, never run as Python
         deps = self.dependencies
@@ -299,6 +353,8 @@ class TestPlan:
             raise TestSetupError(f"service_port {self.service_login.port} is another service's")
         if self.build is not None and self.language != "javascript":
             raise TestSetupError("test_build is for JavaScript")
+        if self.workspace or self.workspace_tests:
+            self._check_workspace()
         try:
             if self.build is not None:
                 check_build(self.build)
@@ -426,16 +482,24 @@ class TestPlan:
         if self.on_node:
             from autosp.node import runners
 
-            if target is not None or self.runner == "node":
+            if target is not None:
                 return runners.command(self.runner, self.args, target)
+            if self.runner == "node":
+                return runners.in_folder(
+                    self.workspace, runners.command(self.runner, self.args, None)
+                )
             if self.deps_dir is None:
                 raise TestSetupError(f"test runner {self.runner} needs the repo's dependencies")
             modules = Path(self.deps_dir)
-            return runners.command(
-                self.runner,
-                self.args,
-                bin=runners.runner_bin(modules, self.runner),
-                extra=runners.runner_extra(modules, self.runner),  # Task 105
+            at = runners.modules_with(modules, self.runner, self.workspace)
+            return runners.in_folder(
+                self.workspace,
+                runners.command(
+                    self.runner,
+                    self.args,
+                    bin=runners.runner_bin(modules, self.runner, at),
+                    extra=runners.runner_extra(modules / at, self.runner),  # Task 105
+                ),
             )
         if self.runner == "unittest":
             if target is None and self.args:
@@ -459,6 +523,22 @@ class TestPlan:
 
             return runners.parse(result)
         return parse_unittest(result) if self.runner == "unittest" else parse_pytest(result)
+
+
+def _workspace(
+    s: dict[str, Any],
+) -> tuple[str, tuple[tuple[str, str, tuple[str, ...]], ...]]:
+    """Task 116 (D-125): tenant_policies.toml's workspace_package and workspace_tests, e.g.
+    { "packages/web" = ["jest", "--runInBand"], "packages/docs" = ["none"] }."""
+    package, others = s.get("workspace_package", ""), s.get("workspace_tests", {})
+    if not isinstance(package, str) or not isinstance(others, dict) or not all(
+        isinstance(v, list) and v and all(isinstance(a, str) for a in v) for v in others.values()
+    ):  # fmt: skip
+        raise TestSetupError(
+            "tenant_policies.toml: workspace_package is a folder (packages/api); workspace_tests "
+            'names other packages\' runner and arguments ({ "packages/web" = ["jest"] })'
+        )
+    return package, tuple((str(p), v[0], tuple(v[1:])) for p, v in others.items())
 
 
 def detect_runner(repo: Path) -> str:
@@ -678,6 +758,7 @@ def plan_for(
     )  # fmt: skip
     if not isinstance(redis_env, str) or not isinstance(mongo_env, str):
         raise TestSetupError("tenant_policies.toml: redis_url_env and mongodb_url_env are strings")
+    workspace, workspace_tests = _workspace(s)
     try:  # Task 116 (D-124): operator settings only, never the repo's own scripts
         build = as_settings(*(s.get(k) for k in ("test_build", "build_output", "build_in_place")))
     except SandboxPolicyError as exc:
@@ -709,6 +790,8 @@ def plan_for(
         redis_url_env=redis_env,
         mongodb_url_env=mongo_env,
         build=build,
+        workspace=workspace,
+        workspace_tests=workspace_tests,
     )
 
 

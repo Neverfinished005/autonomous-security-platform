@@ -83,6 +83,13 @@ COPY_WRAPPER_SH = (
     f'  case "$f" in {"|".join(PROTECTED_DIRS)}|node_modules) continue ;; esac\n'
     '  cp -R -P --preserve=mode,timestamps "$f" /workspace/ || exit 125\n'
     "done\n"
+    # Task 116 (D-125): workspace packages' own node_modules, inside the one read-only tree
+    "own=/workspace/node_modules/.autosp\n"
+    'if [ -f "$own/own" ]; then while IFS= read -r d; do\n'
+    '  [ -d "/workspace/$d" ] || continue\n'
+    '  rm -rf "/workspace/$d/node_modules"\n'
+    '  ln -s "$own/ws/$d/node_modules" "/workspace/$d/node_modules" || exit 125\n'
+    'done < "$own/own"; fi\n'
     'cd /workspace && exec "$@"',
     "autosp-copy",
 )  # fmt: skip

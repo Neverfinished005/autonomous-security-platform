@@ -36,6 +36,8 @@ Source: blueprint Part C.5-C.11.
   runner (`node/retain.py`); a test needing Postgres or MySQL only when that service is set.
   Task 116: Redis (Valkey) and MongoDB as further services at localhost (D-123); an operator's build
   before every test run, in its own container, with checked source maps (`node/build.py`, D-124).
+  Workspaces: the operator's package from the root lock, and the suites of the packages that use a
+  changed one (`node/workspaces.py`, D-125).
 - **Lock refresh** (`node/refresh.py`, `lock_refresh.py`, Task 107, D-113): the operator command
   `autosp refresh-lock` upgrades old hashes in a JavaScript repo's package-lock.json or yarn.lock in
   place (no version change) and, with `--open-pr`, offers the file as a pull request. The fetch

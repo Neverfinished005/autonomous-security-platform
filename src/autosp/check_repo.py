@@ -24,6 +24,7 @@ from autosp.testing import measure_baseline
 from autosp.testplan import (
     JAVA_LANGUAGES,
     MAX_TEST_MEMORY_MB,
+    NO_TESTS,
     NODE_LANGUAGES,
     TEST_MEMORY_MB,
     TestPlan,
@@ -429,6 +430,32 @@ def _usable(run: UnitTestRun) -> bool:
     return run.ran >= 1 and run.failures == 0 and run.errors == 0 and not run.timed_out
 
 
+def _no_suite_given(report: Report, repo: Path, plan: TestPlan) -> None:
+    """Task 116 (D-125): the packages that use another one and have no workspace_tests entry."""
+    from autosp.node.workspaces import members
+
+    all_ = members(repo)
+    needs, todo = set[str](), [plan.workspace]
+    while todo:  # the picked package and what it uses: where a fix can be
+        at = todo.pop()
+        if at in all_ and at not in needs:
+            needs.add(at)
+            todo += all_[at].uses
+    known = {plan.workspace, *(p for p, _, _ in plan.workspace_tests)}
+    users: set[str] = set()
+    grown = set(needs)
+    while grown:
+        grown = {p for p, m in all_.items() if m.uses & (needs | users)} - users - needs
+        users |= grown
+    missing = sorted((users | needs) - known)
+    if missing:
+        names = ", ".join(missing[:8]) + (f" and {len(missing) - 8} more" * (len(missing) > 8))
+        report.steps.append(
+            Step("workspace users", "WARN", f"no workspace_tests entry for {names}: a fix to a "
+                 "package they use goes to a human")
+        )  # fmt: skip
+
+
 def check(
     repo: Path,
     plan: TestPlan,
@@ -459,6 +486,8 @@ def check(
     if plan.build:  # Task 116 (D-124)
         steps = "; ".join(" ".join(c) for c in plan.build.commands)
         detail += f", built before every run ({steps}) into {', '.join(plan.build.folders)}"
+    if plan.workspace:  # Task 116 (D-125)
+        detail += f", workspace package {plan.workspace}"
     if plan.setup:
         detail += f", setup {'; '.join(' '.join(c) for c in plan.setup)}"
     if plan.memory_mb != TEST_MEMORY_MB:
@@ -482,7 +511,7 @@ def check(
             from autosp.node.runners import runner_hint
 
             try:
-                pkg = package_json(repo)
+                pkg = package_json(repo / (plan.workspace or "."))  # Task 116: the package's
             except DepsError:  # refused at the dependencies step, with its own message
                 pkg = {}
             if hint := runner_hint(pkg, plan.runner):  # Task 105
@@ -507,6 +536,14 @@ def check(
                     runner=runner, plan=ready,
                 ).run
                 for _ in range(2)
+            ]  # fmt: skip
+            others = [  # Task 116 (D-125): once, only if the picked package's own suite passes
+                (p, measure_baseline(
+                    repo, job_id="check-repo", finding_id="-", usage=UsageLog(),
+                    runner=runner, plan=other,
+                ).run)
+                for p, name, _ in (ready.workspace_tests if _usable(runs[0]) else ())
+                if name != NO_TESTS and (other := ready.for_package(p)) is not None
             ]  # fmt: skip
     except TestSetupError as exc:
         report.steps.append(Step(stage, "FAIL", str(exc)))
@@ -538,4 +575,15 @@ def check(
         report.fix = "the suite must give the same result twice in a row"
         return report
     report.steps.append(Step("stable", "PASS", "same result on the second run"))
+    for path, run in others:
+        usable = _usable(run)
+        report.steps.append(Step(f"workspace {path}", "PASS" if usable else "FAIL", _counts(run)))
+        if not usable and report.exit_code == READY:
+            report.exit_code = NOT_READY
+            report.cause = f"{path}: its suite does not pass, so a fix to a package it uses"
+            report.cause += " could never be checked there"
+            report.fix = f"correct {path}'s entry in workspace_tests, or remove it"
+            report.excerpt = _clean(run.output)
+    if plan.workspace not in ("", "."):
+        _no_suite_given(report, repo, plan)
     return report

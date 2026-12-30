@@ -259,7 +259,7 @@ def _run(
 
 def _same_pnpm_settings(old_raw: bytes, new_raw: bytes, name: str) -> None:
     """Every top-level setting unchanged, and the project's entry except the package's own."""
-    old, new = locks._yaml(old_raw, locks.PNPM), locks._yaml(new_raw, locks.PNPM)
+    old, new = locks.load_yaml(old_raw, locks.PNPM), locks.load_yaml(new_raw, locks.PNPM)
     graphs = ("importers", "packages", "snapshots")
     if {k: v for k, v in old.items() if k not in graphs} != {
         k: v for k, v in new.items() if k not in graphs

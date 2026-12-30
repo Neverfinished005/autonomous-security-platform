@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from autosp.deps import DepsError, WheelCache
-from autosp.node import binaries, extract
+from autosp.node import binaries, extract, workspaces
 from autosp.node.binaries import Binary
 from autosp.node.images import AUTOSP_DIR
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
@@ -129,14 +129,18 @@ class Lock:
     sha256: str
     packages: tuple[NpmPackage, ...]
     skipped: tuple[str, ...]  # optional packages for another platform
+    # Task 116: (path in node_modules, the workspace package's folder it links to)
+    links: tuple[tuple[str, str], ...] = ()
 
 
-def read_lock(repo: Path, platform: Platform) -> Lock:
+def read_lock(repo: Path, platform: Platform, tested: tuple[str, ...] = ()) -> Lock:
     """Every entry checked before anything is fetched; every problem named, not just the first.
     pnpm and yarn locks (Task 104, D-110) give the same Lock, with a layout autosp builds."""
     from autosp.node import locks  # here: it imports this module
 
     chosen = locks.choose(repo)
+    if tested:  # Task 116 (D-125): the workspace packages whose suites run
+        return locks.read_workspace(repo, chosen, platform, tested)
     if chosen.manager != "npm":
         return locks.read(repo, chosen, platform)
     return check_lock(chosen.lock, (repo / chosen.lock).read_bytes(), platform)
@@ -412,14 +416,16 @@ def prepared(
         yield plan, None
         return
     platform = platform or probe_platform(plan, runner)
-    lock = read_lock(repo, platform)
-    if plan.runner != "node" and not any(
-        p.path == f"node_modules/{plan.runner}" for p in lock.packages
-    ):
-        raise DepsError(
-            f"test runner {plan.runner}, but {plan.runner} is not in {lock.path}",
-            f'add {plan.runner} to the repo\'s devDependencies, or set test_runner = "node"',
-        )
+    lock = read_lock(repo, platform, plan.tested_packages(repo))
+    placed = {p.path for p in lock.packages}
+    for package, name in plan.runners_needed():
+        if name != "node" and not any(
+            f"node_modules/{at}{name}" in placed for at in workspaces.modules_of(package)
+        ):
+            raise DepsError(
+                f"test runner {name}, but {name} is not in {lock.path}",
+                f'add {name} to the repo\'s devDependencies, or set test_runner = "node"',
+            )
     native = binaries.select(  # Task 106 (D-112): autosp's binary replaces the install script
         ((p.name, p.spec) for p in lock.packages),
         platform.key,
@@ -457,4 +463,7 @@ def prepared(
         }
         if native:  # Task 106: install script not run, autosp's listed binary used instead
             record["native_binaries"] = [b.as_record() for _, b in sorted(native.items())]
+        if lock.links:
+            record["workspace_links"] = [f"{p} -> {t}" for p, t in lock.links]
+        workspaces.place(repo, dest, lock)
         yield replace(plan, deps_dir=str(dest / "node_modules")), record

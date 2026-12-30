@@ -258,6 +258,20 @@ build_in_place = ["app", "test"]   # or build_output = ["dist"] for a separate f
 - It runs before every test run, with no internet, for at most 180 seconds.
 - `node_modules/.bin` isn't there: name the tool's own file, as above.
 
+**A monorepo (Task 116, D-125, JavaScript only).** For npm, pnpm and yarn 1 workspaces, pick one
+package per repo entry:
+
+```toml
+workspace_package = "packages/db"
+test_runner = "mocha"              # packages/db's own suite, run in its folder
+[tenant."<uuid>".repo."owner/name".workspace_tests]
+"packages/api" = ["jest", "--runInBand"]   # uses packages/db
+"packages/docs" = ["none"]                 # uses it too, and has no tests
+```
+
+- `check-repo` names the packages that use the picked one and have no entry. A fix to a package they
+  use goes to a human.
+
 ### B1b. Offer a JavaScript repo its refreshed lock file (Task 107)
 When check-repo refuses a package-lock.json or yarn.lock for "sha1 integrity only", "no integrity"
 or "no resolved URL":

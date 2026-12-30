@@ -420,6 +420,7 @@ def verify(
                 f"the fix changes what the build uses or writes: {', '.join(hits[:5])}",
             )
         )  # fmt: skip  (Task 116, D-124)
+    problems += [(VO.NEEDS_HUMAN_REVIEW, why) for why in regression.review]  # Task 116, D-125
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,

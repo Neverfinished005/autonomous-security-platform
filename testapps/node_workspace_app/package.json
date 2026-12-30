@@ -1,0 +1,8 @@
+{
+  "name": "node-workspace-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Task 116 (D-125): a monorepo whose shared package has the bug",
+  "workspaces": ["packages/*"],
+  "devDependencies": { "ms": "2.1.3" }
+}
