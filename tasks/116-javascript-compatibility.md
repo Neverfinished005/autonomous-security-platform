@@ -152,3 +152,8 @@ Small choices and results are added per part in section 9.
   browser image is built by its own command, so the Node image keeps its tag.
 - Limits: a bug that needs a click, a login or a server's answer needs RED to arrange it in the page.
   A sanitizer fix always goes to a human. CSS isn't loaded. Only Chromium is used.
+
+### The six planted bugs, all settings off
+
+All 13 verdicts are the same as Task 115's: A1, B1, B2, C1 and C2's correct fixes VERIFIED_FIXED, A2's
+written list NEEDS_HUMAN_REVIEW, and every bad fix (and A2's Task 110 fix) NOT_FIXED.
