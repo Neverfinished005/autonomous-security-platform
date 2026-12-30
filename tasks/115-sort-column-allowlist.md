@@ -49,3 +49,21 @@ Check ignored or only logged; check after the query or on another variable; valu
 
 ## 8. Rollback
 Revert the pull request: the fix is NOT_FIXED again.
+
+## 9. Results (2026-12-30; scripted answers, no model called)
+
+| Planted bug | Fix | Before (Task 114) | After |
+|---|---|---|---|
+| A2 | correct, names written in the code | rejected by the same Gate 3 checks | **NEEDS_HUMAN_REVIEW**, no pull request |
+| A2 | Task 110's: names read from the model at run time | NOT_FIXED | NOT_FIXED |
+| A2 | bad | NOT_FIXED | NOT_FIXED |
+| A1, B1, B2, C1, C2 | correct | VERIFIED_FIXED, 1 pull request each | the same |
+| A1, B1, B2, C1, C2 | bad | NOT_FIXED | the same |
+
+The 12 earlier fixes have the same outcome and pull request count as in Task 114, and the same status for every gate. `tests/test_node_allowlist.py`: 18 bad shapes NOT_FIXED through the real gates, and 60 more not recognised.
+
+**Limits, stated rather than hidden:**
+1. **Correct fixes in other forms stay NOT_FIXED:** `Set`, `indexOf`, a `return` or a default instead of a throw, a ternary for ASC/DESC, a list imported from another file, SQL put in a variable first, `+`, `GROUP BY` and table names.
+2. **A file the tokenizer can't read for certain** (for example two `/` on a line after a `)`) is not recognised. In the 6 planted copies that was 4 of 194 file copies, none of them server code.
+3. **autosp can't tell whether the listed names are right.** The human checks that.
+4. **In a group (Task 114)** the own-line note can also say that the test does not prove this line, because this fix leaves the line as it was. The finding goes to a human either way.
