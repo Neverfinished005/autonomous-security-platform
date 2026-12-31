@@ -44,6 +44,28 @@ function code(string $source): array
     return array_values(array_filter($all, fn($t) => !$t->isIgnorable()));
 }
 
+/**
+ * `<?php return [...];` with texts, numbers and arrays only, such as Laravel's bootstrap/cache lists.
+ * It runs nothing, so a runner's name in it is only a name. Never used for a file a fix changes.
+ */
+function data_only(string $source): bool
+{
+    $t = code($source);
+    if (count($t) < 3 || !$t[0]->is(T_RETURN) || !$t[count($t) - 1]->is(';')) {
+        return false;
+    }
+    foreach (array_slice($t, 1, -1) as $i => $token) {
+        $literal = $token->is([T_CONSTANT_ENCAPSED_STRING, T_LNUMBER, T_DNUMBER, T_DOUBLE_ARROW, T_ARRAY, '[', ']', ',', '-'])
+            || ($token->is(T_STRING) && preg_match('/^(?:true|false|null)$/i', $token->text));
+        // "(" only as `array (`: anything else could be a call
+        $paren = $token->is(')') || ($token->is('(') && $t[$i]->is(T_ARRAY));
+        if (!$literal && !$paren) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /** @return list<array{0: string, 1: string, 2: int}> [why, what, line] */
 function hits(string $path, string $source): array
 {

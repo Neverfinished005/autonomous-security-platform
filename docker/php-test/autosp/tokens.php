@@ -8,7 +8,7 @@ require __DIR__ . '/code.php';
 $out = [];
 foreach (json_decode((string) file_get_contents('/workspace/list.json'), true, 8, JSON_THROW_ON_ERROR) as $f) {
     $source = (string) file_get_contents("/workspace/files/{$f['file']}");
-    $one = ['hits' => \Autosp\hits($f['path'], $source), 'error' => null];
+    $one = ['hits' => \Autosp\hits($f['path'], $source), 'error' => null, 'data' => \Autosp\data_only($source)];
     if ($f['tokens'] && !preg_match('/\.(?:blade\.php|twig)$/', $f['path'])) {
         try {
             \PhpToken::tokenize($source, TOKEN_PARSE);

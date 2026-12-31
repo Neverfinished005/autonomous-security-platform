@@ -141,7 +141,11 @@ final class Seen
             if (preg_match('~^(?:vendor|autosp_run|autosp_red|autosp_verify)/|(?:^|/)(?:tests?|tst)/~i', $path)) {
                 continue;
             }
-            foreach (hits($path, (string) @file_get_contents("/workspace/$path")) as [$why, $what, $line]) {
+            $source = (string) @file_get_contents("/workspace/$path");
+            if (data_only($source)) {
+                continue;
+            }
+            foreach (hits($path, $source) as [$why, $what, $line]) {
                 if (in_array($why, ['runner', 'reflection'], true)) {
                     $out[] = ['path' => $path, 'line' => $line, 'what' => $what];
                     break;

@@ -58,6 +58,7 @@ class File:
     hits: list[tuple[str, str, int]] = field(default_factory=list)
     tokens: list[Token] = field(default_factory=list)
     error: str | None = None
+    data: bool = False  # only `return [...]` with texts and numbers: runs nothing
 
 
 @dataclass
@@ -113,6 +114,7 @@ def _file(one: dict[str, Any]) -> File:
         [(str(a), str(b), int(c)) for a, b, c in one["hits"]],
         [Token(str(a), str(b), int(c)) for a, b, c in one.get("tokens", [])],
         one["error"],
+        one["data"] is True,
     )
 
 
@@ -264,7 +266,9 @@ def existing(
             files[rel] = (rel, path.read_text("utf-8", "replace"))
     found = read(files, image, runner, record, tokens=False)
     return sorted(
-        p for p, f in found.items() if any(h[0] in ("runner", "reflection") for h in f.hits)
+        p
+        for p, f in found.items()
+        if not f.data and any(h[0] in ("runner", "reflection") for h in f.hits)
     )
 
 

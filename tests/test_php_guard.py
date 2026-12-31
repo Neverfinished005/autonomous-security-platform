@@ -167,3 +167,31 @@ def test_repo_code_that_already_uses_reflection_needs_a_human(
     assert "uses reflection or names the test runner: src/Kind.php" in "\n".join(
         gates(result)["gate3"][1]
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "data"),
+    [
+        (
+            "return array (\n 'pest' => array (0 => 'Pest\\\\Laravel\\\\Provider', 1 => -1),\n);",
+            True,
+        ),
+        ("return ['a' => true, 'b' => null, 'c' => 1.5];", True),
+        ("return ['Pest\\\\X', 'run']('a');", False),
+        ("return array('Pest\\\\X', 'run')('a');", False),
+        ("return ['a' => pest()];", False),
+        ("return ['a' => new Pest\\X()];", False),
+        ("return ['a' => Pest\\X::Y];", False),
+        ('return ["{$a->phpunit()}"];', False),
+        ("return [`pest`];", False),
+        ("pest(); return [];", False),
+        ("return []; pest();", False),
+        ("return [] ?> <?= pest() ?><?php ;", False),
+    ],
+)
+def test_a_list_of_names_is_not_code(docker: None, tmp_path: Path, text: str, data: bool) -> None:
+    """Laravel's bootstrap/cache lists name every package's provider, Pest's included."""
+    image = build_php_image("8.4")
+    (tmp_path / "list.php").write_text(f"<?php {text}\n")
+    found = guard.existing(tmp_path, image, run, lambda result, spec: None)
+    assert found == ([] if data else ["list.php"])
