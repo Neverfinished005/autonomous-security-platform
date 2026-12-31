@@ -25,6 +25,7 @@ from autosp.models import Finding
 from autosp.node.build import Build, as_settings, check_build
 from autosp.sandbox import SandboxPolicyError, SandboxResult, SandboxSpec, readable_by_sandbox
 from autosp.sandbox.docker_runner import (
+    BUILT_TARGET,
     DEPS_TARGET,
     EXTRA_SERVICES,
     NODE_MODULES_TARGET,
@@ -193,6 +194,13 @@ class TestPlan:
     java: str = DEFAULT_JAVA  # Task 302: JDK major for JAVA_LANGUAGES (config/java_images.toml)
     php: str = DEFAULT_PHP  # Task 118: PHP version for PHP_LANGUAGES (config/php_images.toml)
     test_folder: str = ""  # Task 118: the folder a PHP suite is started from; "" = the repo's top
+    # Task 119 (D-131), PHP: tests the operator leaves out, by name; a folder of built front-end
+    # files and its pinned hash; and, once staged, where they are and which paths they fill
+    exclude: tuple[str, ...] = ()
+    built_files: str = ""
+    built_sha256: str = ""
+    built_dir: str | None = None
+    built_paths: tuple[str, ...] = ()
     left_out: tuple[str, ...] = ()  # Task 105: what the operator's test_args leave out
     # Task 109 (D-116), operator settings only: None = the service is at `db` with a random login
     service_login: ServiceLogin | None = None
@@ -315,7 +323,10 @@ class TestPlan:
         target = NODE_MODULES_TARGET if self.on_node else DEPS_TARGET
         if self.on_php:
             target = VENDOR_TARGET
-        return (Mount(Path(self.deps_dir), target),) if self.deps_dir else ()
+        mounts = (Mount(Path(self.deps_dir), target),) if self.deps_dir else ()
+        if self.built_dir:
+            mounts = (*mounts, Mount(Path(self.built_dir), BUILT_TARGET))
+        return mounts
 
     @staticmethod
     def _page_run() -> tuple[str, ...]:
@@ -408,6 +419,11 @@ class TestPlan:
             raise TestSetupError("follow_calls is for JavaScript")
         if self.build is not None and self.language != "javascript":
             raise TestSetupError("test_build is for JavaScript")
+        if (self.exclude or self.built_files or self.built_sha256) and not self.on_php:
+            raise TestSetupError("test_exclude and built_files are for PHP only")
+        if unsaid := tuple(n for n in self.exclude if n not in self.left_out):
+            # Task 119 (D-131): no run may leave a test out without saying so
+            object.__setattr__(self, "left_out", (*self.left_out, *unsaid))
         if self.test_folder and not self.on_php:
             raise TestSetupError("test_folder is for PHP")
         if self.workspace or self.workspace_tests:
@@ -507,7 +523,7 @@ class TestPlan:
         """Task 118, D-129: the runner, PHP version and settings PHP allows."""
         from autosp.node.workspaces import plain
         from autosp.php.images import load_php_images
-        from autosp.php.runners import REFUSED_ARGS
+        from autosp.php.runners import REFUSED_ARGS, TEST_NAME
         from autosp.php.runners import RUNNERS as PHP_RUNNERS
 
         if self.runner not in PHP_RUNNERS:
@@ -529,6 +545,15 @@ class TestPlan:
             )
         if self.test_folder and not plain(self.test_folder):
             raise TestSetupError(f"test_folder {self.test_folder[:80]!r}: a plain path in the repo")
+        if bad_names := [n for n in self.exclude if not TEST_NAME.fullmatch(n)]:
+            raise TestSetupError(
+                f"test_exclude {bad_names[0][:80]!r}: a test's full name, Class::method, as "
+                "autosp prints it"
+            )
+        if self.exclude and any(a.startswith(("--filter", "--exclude-filter")) for a in self.args):
+            raise TestSetupError("test_exclude can't be used with a --filter in test_args")
+        if bool(self.built_files) != bool(re.fullmatch(r"[0-9a-f]{64}", self.built_sha256)):
+            raise TestSetupError("built_files and built_files_sha256 (64 hex digits) go together")
         if self.extras or self.groups:
             raise TestSetupError("dependency_extras / dependency_groups are for Python's uv.lock")
         if self.npm_skip_scripts:
@@ -581,8 +606,8 @@ class TestPlan:
             from autosp.php import runners as php_runners
 
             if target is not None:
-                raise TestSetupError("autosp writes no tests of its own for PHP yet")
-            return php_runners.command(self.runner, self.args, self.test_folder)
+                return php_runners.own_command(self.args, self.test_folder, target)
+            return php_runners.command(self.runner, self.args, self.test_folder, self.exclude)
         if self.on_java:
             from autosp.java import runners as java_runners
 
@@ -900,6 +925,7 @@ def plan_for(
         build = as_settings(*(s.get(k) for k in ("test_build", "build_output", "build_in_place")))
     except SandboxPolicyError as exc:
         raise TestSetupError(f"tenant_policies.toml: {exc}") from exc
+    exclude, built, built_sha = _php_only(s, lang)
     plan = resolve(
         repo,
         runner=chosen,
@@ -923,6 +949,9 @@ def plan_for(
         mysql_url_env=mysql_env,
         npm_skip_scripts=tuple(skip),
         left_out=tuple(out),
+        exclude=exclude,
+        built_files=built,
+        built_sha256=built_sha,
         service_login=login,
         setup=setup,
         memory_mb=memory,
@@ -934,6 +963,25 @@ def plan_for(
         workspace=workspace,
         workspace_tests=workspace_tests,
     )
+
+
+def _php_only(s: dict[str, Any], lang: str) -> tuple[tuple[str, ...], str, str]:
+    """test_exclude, built_files and built_files_sha256 (Task 119, D-131)."""
+    names, built = s.get("test_exclude", []), s.get("built_files", "")
+    sha = s.get("built_files_sha256", "")
+    if (
+        not isinstance(names, list)
+        or not all(isinstance(n, str) for n in names)
+        or not isinstance(built, str)
+        or not isinstance(sha, str)
+    ):
+        raise TestSetupError(
+            "tenant_policies.toml: test_exclude is a list of test names; built_files and "
+            "built_files_sha256 are strings"
+        )
+    if (names or built or sha) and lang not in PHP_LANGUAGES:
+        raise TestSetupError("test_exclude and built_files are for PHP")
+    return tuple(dict.fromkeys(names)), built, sha
 
 
 def follow_calls(settings: dict[str, Any], language: str | None) -> bool:

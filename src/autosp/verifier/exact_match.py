@@ -107,6 +107,33 @@ def _doubts(old: list[str], new: list[str], finding: set[int]) -> list[str]:
     return []
 
 
+# PHP (Task 119): a function's variables are its own, so what a fix does to them can't reach another
+# function. These can: a property, a static or global, a reference, a superglobal.
+_SHARED = re.compile(
+    r"(?:->|::)\s*[\w$]+(?:\s*\[[^\[\]]*\])*\s*(?:[-+*/%.|&^?<>]{0,3}=(?![=>])|\+\+|--)"
+    r"|::\s*\$|\bglobal\b|\bstatic\s+\$|&\s*\$|\$GLOBALS|\$_[A-Z]+|\bextract\b|\bdefine\b"
+)
+
+
+def _elsewhere(old: list[str], new: list[str], hit: int, functions: list[tuple[int, int]]) -> bool:
+    """Every change is inside one function, the hit is in another, and nothing they share is set."""
+    ops = [
+        o for o in SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if o[0] != "equal"
+    ]
+    if not ops:
+        return False
+    first = min(a1 for _, a1, _, _, _ in ops) + 1
+    last = max(max(a2, a1 + 1) for _, a1, a2, _, _ in ops)
+    around = [f for f in functions if f[0] < first and last <= f[1]]
+    if not around:
+        return False
+    inner = max(around)
+    if inner[0] <= hit <= inner[1] or not any(a <= hit <= b for a, b in functions):
+        return False
+    text = "\n".join(line for _, a1, a2, b1, b2 in ops for line in (*old[a1:a2], *new[b1:b2]))
+    return _SHARED.search(text) is None
+
+
 def match(
     path: str,
     line: int,
@@ -116,8 +143,11 @@ def match(
     old_source: str,
     new_source: str,
     other_files: list[str],
+    functions: list[tuple[int, int]] | None = None,
 ) -> Match:
-    """`anchors`: the original hits near the finding. `other_files`: what else the fix changes."""
+    """`anchors`: the original hits near the finding. `other_files`: what else the fix changes.
+    `functions`: the original file's function lines, for a language where a function's variables
+    are its own (PHP)."""
     out = Match()
     on_line = [h for h in anchors if line in _lines(h)]
     finding = on_line or anchors
@@ -163,9 +193,10 @@ def match(
                 why.append("it has the same text as the finding's line")
             if other_files:
                 why.append(f"the fix also changes {other_files[0]}")
-            if doubts is None:
-                doubts = _doubts(old, new, own)
-            why += doubts
+            if functions is None or not _elsewhere(old, new, origin, functions):
+                if doubts is None:
+                    doubts = _doubts(old, new, own)
+                why += doubts
             if why:
                 out.unclear.append(f"{where}: {'; '.join(why)}")
             else:

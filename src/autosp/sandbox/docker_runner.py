@@ -38,7 +38,8 @@ DEPS_PREFIX = "autosp-deps-"  # Task 054: per-run directories of unpacked wheels
 DEPS_TARGET = "/deps"
 NODE_MODULES_TARGET = "/workspace/node_modules"  # Task 100 (D-102): the unpacked npm tree
 VENDOR_TARGET = "/workspace/vendor"  # Task 118 (D-129): the installed Composer packages
-DEPS_TARGETS = (DEPS_TARGET, NODE_MODULES_TARGET, VENDOR_TARGET)
+BUILT_TARGET = "/autosp-built"  # Task 119 (D-131): front-end files the operator built, for PHP
+DEPS_TARGETS = (DEPS_TARGET, NODE_MODULES_TARGET, VENDOR_TARGET, BUILT_TARGET)
 FETCH_NETWORK = "bridge"  # D-048, D-052: only run_fetch / run_relock use it; never a SandboxSpec
 # D-051: services a test run may have, each on its own --internal network. Image pinned by digest.
 SERVICE_IMAGES = Path(__file__).resolve().parents[3] / "config" / "service_images.toml"
@@ -100,7 +101,12 @@ COPY_WRAPPER_SH = (
 # commit its own; the mounted one replaces it). Only for PHP: elsewhere vendor is the repo's code.
 PHP_IMAGE_PREFIX = "autosp-php:"
 COPY_WRAPPER_PHP = tuple(
-    p.replace("|node_modules)", "|node_modules|vendor)") for p in COPY_WRAPPER_SH
+    p.replace("|node_modules)", "|node_modules|vendor)").replace(
+        "cd /workspace &&",  # Task 119 (D-131): beside the source, never over it
+        f"if [ -d {BUILT_TARGET} ]; then cp -R -n {BUILT_TARGET}/. /workspace/ || exit 125; fi\n"
+        "cd /workspace &&",
+    )
+    for p in COPY_WRAPPER_SH
 )
 
 # Sources that must never be mounted into a job, matched on path components.

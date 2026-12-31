@@ -1,22 +1,28 @@
 # autosp's PHP test image (Task 118, D-129): the pinned official PHP, the extensions common suites
 # need, the pinned Composer and autosp's own runner files. Built by scripts/setup-test-images.sh.
+# Task 119 (D-130): the mysql and psql programs, which suites use to load a schema dump, and Xdebug,
+# built but not switched on: only autosp's own tests load it (autosp/own.php).
 ARG BASE
 ARG COMPOSER
 FROM ${COMPOSER} AS composer
 FROM ${BASE}
 ADD --checksum=sha256:d57629a0f312a0b5e6ff7c8b68c57774c743904682ee0e7ac13a2f050cd1a97a https://pecl.php.net/get/redis-6.4.0.tgz /tmp/redis.tgz
+ADD --checksum=sha256:f073de91bea046106abf4d6071c963ea71e58571df6ce58948ceca89d121cb2d https://pecl.php.net/get/xdebug-3.5.3.tgz /tmp/xdebug.tgz
 RUN set -eux; \
     sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources; \
     apt-get update; \
-    apt-get install -y --no-install-recommends libbz2-dev libfreetype-dev libgmp-dev libicu-dev \
+    apt-get install -y --no-install-recommends default-mysql-client postgresql-client libbz2-dev libfreetype-dev libgmp-dev libicu-dev \
       libjpeg62-turbo-dev libldap-dev libpng-dev libpq-dev libwebp-dev libxslt1-dev \
       libzip-dev; \
+    mysql --version; psql --version; \
     rm -rf /var/lib/apt/lists/*; \
     docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp; \
     mkdir -p /usr/src/php/ext/redis; \
     tar -xzf /tmp/redis.tgz -C /usr/src/php/ext/redis --strip-components=1; \
     docker-php-ext-install -j"$(nproc)" bcmath bz2 exif gd gmp intl ldap mysqli pcntl pdo_mysql \
       pdo_pgsql pgsql redis xsl zip; \
+    mkdir /tmp/xdebug; tar -xzf /tmp/xdebug.tgz -C /tmp/xdebug --strip-components=1; \
+    cd /tmp/xdebug; phpize; ./configure --enable-xdebug; make -j"$(nproc)"; make install; cd /; \
     docker-php-source delete; rm -rf /tmp/*
 COPY --from=composer /usr/bin/composer /opt/autosp/php/composer.phar
 COPY autosp/ /opt/autosp/php/
