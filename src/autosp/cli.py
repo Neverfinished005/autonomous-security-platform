@@ -99,10 +99,6 @@ def _codeql_flag(p: argparse.ArgumentParser) -> None:
     )
 
 
-# Task 118: --scan would use Python's rules and report nothing, which reads as "nothing found".
-NO_PHP_SCAN = "--scan has no PHP rules yet; give findings with --sarif"
-
-
 def _test_flags(p: argparse.ArgumentParser) -> None:
     """Task 053: one-off test settings; they win over config/tenant_policies.toml."""
     p.add_argument(
@@ -421,7 +417,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--model-factory", default="env", help="used only with --advise")
     sc.add_argument(
         "--language",
-        choices=["python", "javascript"],
+        choices=["python", "javascript", "php"],
         help="which rules to scan with (default: the tenant policy's language, else python)",
     )
     sc.add_argument("--repo-policy", help="use this repo entry of tenant_policies.toml")
@@ -783,10 +779,7 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
     except TestSetupError as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
-    if language in PHP_LANGUAGES:
-        print(f"rejected: {NO_PHP_SCAN}", file=sys.stderr)
-        return 3
-    if args.codeql and language == "javascript":
+    if args.codeql and language in ("javascript", *PHP_LANGUAGES):
         print(f"rejected: {discovery.CODEQL_PYTHON_ONLY}", file=sys.stderr)
         return 3
     found = discovery.discover(
@@ -985,10 +978,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ScopeError, TestSetupError) as exc:  # e.g. an assessment id unfit for branch names
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
-    if args.scan and cfg.tests.on_php:
-        print(f"rejected: {NO_PHP_SCAN}", file=sys.stderr)
-        return 3
-    if args.codeql and cfg.tests.language == "javascript":
+    if args.codeql and cfg.tests.language in ("javascript", *PHP_LANGUAGES):
         print(f"rejected: {discovery.CODEQL_PYTHON_ONLY}", file=sys.stderr)
         return 3
     try:
