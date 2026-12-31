@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from autosp.agents.model_client import FakeModelClient, ModelClient, ToolCall
-from autosp.discovery import discover
+from autosp.discovery import discover, with_worth_checking
 from autosp.github.client import GitHubClient
 from autosp.ingest import parse_sarif
 from autosp.models import VerificationOutcome
@@ -52,6 +52,9 @@ def factory(files: dict[str, str | None]) -> Callable[[str], ModelClient]:
 def sarif(docker: None) -> bytes:
     build_php_image("8.4")
     found = discover(APP, "php-pipeline", language="php")
+    # nothing in this app calls search() with a request value: only worth checking (Task 120)
+    assert found.sarif is None or parse_sarif(found.sarif, "x").findings == []
+    found = with_worth_checking(found)
     assert found.sarif is not None, found.scanners
     (one,) = parse_sarif(found.sarif, "x").findings
     assert (one.category, one.location) == ("CWE-89", SQLI_LINE)

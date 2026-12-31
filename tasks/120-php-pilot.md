@@ -78,3 +78,31 @@ today's behaviour. No migration. No new Python dependency; one approved PHP one,
 
 ## 10. Rollback
 Revert the pull request; each part is its own commit. No migration.
+
+## 11. Results
+
+### Part 1: the scan's two groups (clean trial repos, 5,191 files)
+| Repo | Files | Before: SQL / XSS | Likely bugs | False | Worth checking: SQL / XSS |
+|---|---|---|---|---|---|
+| PrivateBin | 114 | 0 / 27 | 0 | 0 | 0 / 27 |
+| Symfony demo | 72 | 1 / 9 | 0 | 0 | 1 / 16 |
+| laravel.io | 382 | 0 / 9 | 0 | 0 | 0 / 50 |
+| kanboard | 1,643 | 9 / 90 | 0 | 0 | 10 / 172 |
+| koel | 1,340 | 19 / 1 | 0 | 0 | 19 / 1 |
+| solidtime | 572 | 11 / 4 | 0 | 0 | 11 / 4 |
+| phpMyAdmin | 1,068 | 67 / 359, with an error | 42 | 5 | 266 / 381 |
+
+- **False alarms among likely bugs: 5 in 5,191 files, 0.1 per 100.** phpMyAdmin alone: 0.47 per 100. The target was 1.
+- Every likely bug was read. 37 are real in the code: a request value reaches SQL or a page unquoted. Many are by
+  design, because phpMyAdmin lets a logged-in user run any SQL. None is claimed to be exploitable.
+- The 5 false ones: 4 privilege pages, where the branch that reads the request can't run for that page, and 1 file
+  download printed with another content type.
+- "Worth checking" is longer than before in some repos: page values are no longer skipped by name, and escaping that
+  is wrong for its place is now listed.
+- phpMyAdmin no longer times out: Semgrep 2.6 minutes, following 5 minutes. One file is still an error, a Twig file its
+  own tests break on purpose, so its scan ends as an error, as it should.
+- Of Task 119's planted bugs, none has a request value the reading can follow (see D-134). They are "worth checking".
+
+### Part 2: values followed
+- testapps/php_flow: 28 of 28 planted lines are likely, 8 of 8 tested or quoted ones only worth checking.
+- phpMyAdmin: 714 links could not be followed, 487 of them past a size limit. kanboard 338, solidtime 157, koel 77.

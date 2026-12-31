@@ -120,6 +120,10 @@ def render_markdown(data: dict[str, Any]) -> str:
     if discovery:  # Task 038: autosp ran the scanners; the coverage statement always goes with it
         lines += ["## Discovery (autosp ran the scanners)"]
         lines += [f"- {scanner_summary(sc)}" for sc in discovery.get("scanners", [])]
+        if (worth := discovery.get("worth_checking")) is not None:  # Task 120 (D-134)
+            lines += [
+                f"- Worth checking, not sent to fixing by default: {len(worth)} (see the scan)"
+            ]
         lines += [f"- {discovery.get('coverage', '')}", ""]
     lines += [
         "## Gates",
