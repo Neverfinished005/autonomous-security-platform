@@ -1,0 +1,16 @@
+# CWE-79 PHP additions v1 (Task 119, D-130). Read after cwe79.txt for PHP only; the same rules.
+# Values that htmlspecialchars() leaves as they are: safe as text, not as a link, an attribute
+# without quotes or a script. Then PHP's, Blade's and Twig's own markers.
+javascript:alert(1)
+JaVaScRiPt:alert(1)
+ javascript:alert(1)
+java	script:alert(1)
+data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==
+vbscript:msgbox(1)
+x onmouseover=alert(1)
+x/onfocus=alert(1)/autofocus
+' onfocus=alert(1) autofocus='
+";alert(1);//
+</script><script>alert(1)</script>
+{{ 7*7 }}<b>
+<?= 1 ?><b>

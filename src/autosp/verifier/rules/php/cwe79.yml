@@ -1,0 +1,110 @@
+# Pinned Semgrep CE rules for PHP's Gate 3 re-scan and --scan (Task 119, D-130). Offline only.
+# Cases: testapps/rule_cases/cwe79_cases.php, cwe79_cases.blade.php and cwe79_cases.html.twig.
+#
+# echo, print and <?= of a value that is not HTML-escaped: request data anywhere, a function's
+# parameter joined to HTML, or in a page (a file with HTML outside PHP) any plain variable. Blade's
+# {!! !!} and Twig's |raw, unless what they print is made by a call that returns safe markup.
+# Blade's {{ }} and Twig's {{ }} escape, and are never reported.
+#
+# Not seen by these rules, because the value IS escaped but for the wrong place: a value in a script,
+# in an attribute without quotes, or a whole link address. Gate 2 judges those on the real output;
+# the last rule reports the plain cases.
+rules:
+  - id: autosp.cwe79.php-unescaped-output
+    message: A caller- or request-controlled value is printed without HTML escaping (CWE-79)
+    severity: ERROR
+    languages: [php]
+    metadata: {cwe: CWE-79}
+    mode: taint
+    pattern-sources:
+      - label: REQUEST
+        patterns:
+          - pattern: $G
+          - metavariable-regex: {metavariable: $G, regex: '^\$_(GET|POST|REQUEST|COOKIE|SERVER)$'}
+      - label: REQUEST
+        patterns:
+          - pattern-either: [pattern: $R->$M(...), pattern: $R->$P->$M(...)]
+          - metavariable-regex: {metavariable: $R, regex: '^\$(this->)?(request|req)$'}
+      - label: INPUT
+        patterns:
+          - pattern-inside: 'function $FUNC(..., $ARG, ...) { ... }'
+          - focus-metavariable: $ARG
+          - metavariable-regex: {metavariable: $ARG, regex: '^\$'}
+      - label: MARKUP
+        requires: INPUT
+        patterns:
+          - pattern-either:
+              - pattern: '"$HTML" . $X'
+              - pattern: '$X . "$HTML"'
+              - pattern: '"...$X..."'
+              - pattern: sprintf("$HTML", ...)
+          - pattern: $ALL
+          - metavariable-regex: {metavariable: $ALL, regex: '(?is).*</?(a|b|br|button|code|dd|div|dl|dt|em|form|h[1-6]|i|iframe|img|input|label|li|link|meta|ol|option|p|pre|script|section|select|small|span|strong|style|svg|table|tbody|td|textarea|th|thead|title|tr|u|ul)\b'}
+    pattern-propagators:
+      - {pattern: $S .= $X, from: $X, to: $S}
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: htmlspecialchars(...)
+          - pattern: htmlentities(...)
+          - pattern: e(...)
+          - pattern: urlencode(...)
+          - pattern: rawurlencode(...)
+          - pattern: http_build_query(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
+          - pattern: intval(...)
+          - pattern: count(...)
+          - pattern: number_format(...)
+          - pattern: md5(...)
+          - pattern: sha1(...)
+          - pattern: hash(...)
+          - pattern: bin2hex(...)
+          - pattern: base64_encode(...)
+          - patterns:
+              - pattern-either: [pattern: $O->$F(...), pattern: $C::$F(...)]
+              - metavariable-regex: {metavariable: $F, regex: '(?i)^(e|escape|escapeHtml|esc|escHtml|encode|htmlEncode|purify|clean|sanitize|sanitizeHtml|htmlspecialchars)$'}
+          - patterns:
+              - pattern: $F(...)
+              - metavariable-regex: {metavariable: $F, regex: '(?i)^(escape|escapeHtml|esc_html|esc_attr|h|html_escape)$'}
+          # every item is escaped by an arrow function made only of fixed text and the escaped item
+          - patterns:
+              - pattern: array_map($CB, ...)
+              - metavariable-regex: {metavariable: $CB, regex: '(?s)^(?:static\s+)?fn\s*\(\s*(?:\??\w+\s+)?(\$\w+)\s*\)\s*(?::\s*\w+\s*)?=>\s*(?:''[^''$\\]*''\s*\.\s*)*\\?(?:htmlspecialchars|htmlentities|e)\(\1\)(?:\s*\.\s*''[^''$\\]*'')*$'}
+    pattern-sinks:
+      - requires: REQUEST or MARKUP
+        pattern-either:
+          - patterns: [pattern: 'echo $...X;', focus-metavariable: $...X]
+          - patterns: [pattern: 'print($X)', focus-metavariable: $X]
+      - requires: MARKUP
+        pattern: return $X;
+  - id: autosp.cwe79.php-page-prints-variable
+    message: A page prints a variable without HTML escaping (CWE-79)
+    severity: ERROR
+    languages: [regex]
+    metadata: {cwe: CWE-79}
+    paths: {include: ['*.php', '*.phtml'], exclude: ['*.blade.php']}
+    # <?= $x ?>, <?= $x['y'] ?>, <?= $x->y ?>, <?php echo $x ?>: a plain value, nothing called on it
+    pattern-regex: (?is)<\?(?:=|php\s+(?:echo|print)\b)\s*\$(?!this\b)\w+(?:->\w+(?!\s*\()|\[[^\]\n(]*\])*\s*;?\s*\?>
+  - id: autosp.cwe79.blade-raw-output
+    message: "Blade's {!! !!} prints a value without HTML escaping (CWE-79)"
+    severity: ERROR
+    languages: [regex]
+    metadata: {cwe: CWE-79}
+    paths: {include: ['*.blade.php']}
+    pattern-regex: (?s)(?<!@)\{!!(?!\s*(?:e|csrf_field|method_field|csrf_token|json_encode|route|url|asset|mix|config|__|trans|trans_choice|svg|view|paginate)\s*\((?:(?!!!\}).)*\)\s*!!\})(?=(?:(?!!!\}).)*\$)(?!\s*\$(?:slot|attributes)\b)(?!\s*\$\w+(?:->\w+\([^()]*\))*->(?:links|render|toHtml)\([^()]*\)\s*!!\})(?:(?!!!\}).)*!!\}
+  - id: autosp.cwe79.twig-raw-output
+    message: Twig's raw filter prints a value without HTML escaping (CWE-79)
+    severity: ERROR
+    languages: [regex]
+    metadata: {cwe: CWE-79}
+    paths: {include: ['*.twig']}
+    pattern-regex: (?s)\{\{-?(?:(?!\}\}).)*\|\s*raw\b(?:(?!\}\}).)*\}\}|\{%-?\s*autoescape\s+false\b
+  - id: autosp.cwe79.escaped-for-the-wrong-place
+    message: The value is HTML-escaped, which does not make it safe in a script, a link or an attribute without quotes (CWE-79)
+    severity: ERROR
+    languages: [regex]
+    metadata: {cwe: CWE-79}
+    paths: {include: ['*.blade.php', '*.twig', '*.phtml', '*.php']}
+    # href={{ $x }}, or href="{{ $x }}" with a plain variable named like a link a user gives
+    pattern-regex: (?i)<[a-z][\w-]*(?:\s+[\w:@.-]+(?:=(?:"[^"]*"|'[^']*'|[^\s"'<>{]+))?)*\s+[\w:-]+=(?:\{\{-?\s*(?:e\()?\$?\w|<\?=\s*(?:htmlspecialchars|e)\()

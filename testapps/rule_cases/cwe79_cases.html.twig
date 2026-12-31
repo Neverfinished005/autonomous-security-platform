@@ -1,0 +1,10 @@
+{# // ruleid: autosp.cwe79.twig-raw-output #}
+<p>{{ comment.body|raw }}</p>
+{# // ok: autosp.cwe79.twig-raw-output #}
+<p>{{ comment.body }}</p>
+{# // ruleid: autosp.cwe79.twig-raw-output #}
+{% autoescape false %}<p>{{ comment.body }}</p>{% endautoescape %}
+{# // ruleid: autosp.cwe79.escaped-for-the-wrong-place #}
+<a class={{ name }}>x</a>
+{# // ok: autosp.cwe79.escaped-for-the-wrong-place #}
+<a class="{{ name }}">x</a>
