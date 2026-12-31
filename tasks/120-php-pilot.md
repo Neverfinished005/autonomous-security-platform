@@ -1,0 +1,80 @@
+# Task 120: PHP ready for a pilot
+
+Owner: founder (PHP). Status: requested by the founder 2026-12-31, brief and build in one session, one branch,
+one pull request. Decisions D-134 (two groups in a scan), D-135 (followed values), D-136 (Composer upgrades),
+D-137 (regression tests and grouping). No model call, no paid service. **PHP stays off until the operator turns
+it on.** Founder's decisions on Task 119: the strict reflection rule stays (such fixes go to a person).
+
+## 1. Goal
+A PHP scan a customer can be shown, bugs that cross functions, files and templates, Composer upgrades, and what
+follows a fix (regression tests, one pull request per bug), proven on bugs and repos not used before.
+
+## 2. Part 1: a scan I can show a customer (D-134)
+| Group | Meaning | Default |
+|---|---|---|
+| **Likely bugs** | the value is shown to come from user input, with its path | go on to fixing |
+| **Worth checking** | printed or used unescaped, source unknown | listed in full, never fixed on their own |
+
+- The second group is printed, stored in the audited discovery record and written to `--out`. It is never dropped.
+- A page value is left out only when the page's own code shows it is a number; a name proves nothing.
+- Escaping that is wrong for its place is also found in joined strings (`'<a href=' . htmlspecialchars($x) . '>'`).
+- Semgrep reads the files in parts, so one slow file can't stop the rest. A file still not read is an error.
+- Every likely bug on the 7 clean repos is read and called real or false. Target: at most 1 false per 100 files.
+
+## 3. Part 2: values followed between functions, files and templates (D-135)
+`docker/php-test/autosp/flow.php` reads the repo's files with nikic/php-parser (BSD-3-Clause, pinned by version and
+sha256) in the locked-down sandbox and interprets them on abstract values. Nothing of the repo is run or loaded.
+- **Sources:** `$_GET`, `$_POST`, `$_REQUEST`, `$_COOKIE`, request data in `$_SERVER`, `php://input`, the request
+  objects of Laravel, Symfony and PSR-7, and a request class of the repo's own that reads one of these.
+- **Followed:** arguments, returns, properties set in a constructor, class and docblock types, closures, arrays,
+  and a controller's values into Blade, Twig and PHP pages, with includes and loops.
+- **Sinks:** those of the Task 119 rules. The whole path is shown.
+- A link that can't be followed is counted by reason. A limit reached, or a file not parsed, is an error.
+- Gate 3 runs it on the original and the fixed files. It only ever adds a reason against a fix.
+
+## 4. Part 3: vulnerable Composer packages (D-136)
+osv-scanner reads `composer.lock`. The smallest version that clears every advisory, chosen by the existing rules,
+is resolved by the pinned Composer from `composer.json` and `composer.lock` alone, with no scripts, no plugins and
+nothing installed. The new lock is untrusted: same package homes, same settings, only the package and what it now
+needs may change, every package by commit. Then the repo's suite runs on it. Same verdict rules as npm (D-012a,
+D-108): a test must use the package, else a person. What can't be done safely is refused by name.
+
+## 5. Part 4: after the fix (D-137)
+- A regression-test pull request with RED's verified test, as a PHPUnit class or a Pest file, whichever the repo
+  uses, in the folder its own suite runs. It is re-run on the merged code first, as for the other languages.
+- PHP findings group like JavaScript's (Task 114): same class, same file, same function. Each must still prove its
+  own line. Off by default, the tenant's existing setting.
+- Permanent end-to-end tests on a small Laravel app and a small Symfony app with Doctrine.
+
+## 6. Part 5: final proof, free
+- 6 new bugs in repos or files not used before: 2 or more followed ones, SQL injection, XSS and command injection.
+  Code and hashes fixed before the first run. For each a correct fix and 2 bad fixes. **The first run is reported
+  as it is**, also if something is fixed afterwards.
+- The 6 bugs of Task 119 again: no verdict may get worse, no bad fix may be verified.
+- At least 2 real Composer upgrades. check-repo on 3 new public repos, with the exact reasons.
+- The PHP section of the onboarding runbook, and what PHP does and doesn't support.
+
+## 7. Shared code (kept small; Rudra's and Yug's files are not touched)
+`discovery.py`, `pipeline.py`, `cli.py`, `report.py`, `grouping.py`, `remediate_deps.py`, `retention.py`,
+`verifier/{trigate,dependency}.py`, `ingest/sca.py`. Each change is behind "this plan is PHP" or a default that is
+today's behaviour. No migration. No new Python dependency; one approved PHP one, inside the image.
+
+## 8. Small choices (the safest option taken)
+1. Following values has no switch of its own for PHP: PHP itself is the switch, and the first group needs it.
+2. "Likely" needs a followed path from a named source. A function parameter alone is "worth checking".
+3. A value checked by the code before use (`in_array`, `ctype_digit`, an anchored `preg_match`), or passed through a
+   quoting function, isn't "likely"; it is counted, and the plain rules still list it as "worth checking".
+4. The operator can send the second group to fixing too (`--fix-worth-checking`).
+5. If the follower fails, the scan is an error and everything found is "worth checking".
+6. In Gate 3 a failure of the follower sends a finding it reported itself to a person. For a finding of the plain
+   rules, which Gate 3 re-checks as before, the failure is only noted.
+7. A major version jump follows the tenant's existing setting.
+
+## 9. Acceptance criteria
+1. Section 6's results in full, failures included. No bad fix is VERIFIED_FIXED.
+2. The false-alarm number per 100 files is reported, met or not.
+3. A value the follower can't follow, a file it can't read or a limit is counted or an error, tested.
+4. Python's and JavaScript's tests pass unedited. A PHP run without the operator's setting starts nothing.
+
+## 10. Rollback
+Revert the pull request; each part is its own commit. No migration.
