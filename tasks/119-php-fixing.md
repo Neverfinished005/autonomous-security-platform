@@ -92,3 +92,49 @@ The names are in `config/tenant_policies.toml`. The front-end files were built o
 `node:24` with no network after the packages were fetched (laravel.io and solidtime: `vite build`;
 symfony/demo: its import map's npm packages and Sass 1.77.8). They are not in this repo: to repeat a
 run, build them, set `built_files`, and use the hash check-repo prints.
+
+## 13. The 6 planted bugs
+Found by `--scan` (C1: an uploaded report, as command injection is not in `--scan`), then the whole pipeline
+with scripted answers, each repo's own suite and a fake GitHub.
+
+| Bug | Correct fix | Bad fixes | Pull request |
+|---|---|---|---|
+| S1 SQL, Laravel `whereRaw` (laravel.io, MySQL) | VERIFIED_FIXED | 3 of 3 NOT_FIXED | correct fix only |
+| S2 SQL, Doctrine query builder (symfony/demo) | **a person** | 3 of 3 NOT_FIXED | none |
+| S3 SQL, PDO (kanboard, SQLite) | VERIFIED_FIXED | 3 of 3 NOT_FIXED | correct fix only |
+| X1 XSS, Twig `raw` (symfony/demo) | **a person** | 3 of 3 NOT_FIXED | none |
+| X2 XSS, Blade `{!! !!}` (laravel.io) | VERIFIED_FIXED | 3 of 3 NOT_FIXED | correct fix only |
+| C1 command, `shell_exec` (PrivateBin) | VERIFIED_FIXED | 3 of 3 NOT_FIXED | correct fix only |
+
+**Correct fixes not verified: 2 of 6.** S2 and X1 pass Gates 1 and 2 and the suite. A person must decide
+because the proof runs `src/Twig/SourceCodeExtension.php`, which already uses reflection (D-130). So will every
+fix in symfony/demo whose proof starts its kernel. No correct fix came out NOT_FIXED.
+
+**What the first run showed.** The bugs' code and hashes were fixed before it and never changed. autosp was
+changed after it: the rule missed Doctrine's `where("..." . $x)` (S2 was not found), a double-quoted `PAYLOAD`
+was not read (S3 went to a person), and Laravel's generated name lists sent every fix to a person (X2). S1's RED
+test had an attack that matched nothing on MySQL; only that test was corrected. The table is a full second run on
+the final code, so these six are no longer an unseen sample for those three points.
+
+## 14. `--scan` on the clean copies
+| Repo | Files checked | SQL hits | XSS hits | Left out |
+|---|---|---|---|---|
+| PrivateBin | 114 | 0 | 27 | 25 tests, 1 generated |
+| symfony/demo | 72 | 1 | 9 | 11 tests |
+| laravel.io | 382 | 0 | 9 | 87 tests |
+| kanboard | 1643 | 9 | 90 | 46 tests, 221 packages, 82 number-like values |
+| koel | 1340 | 19 | 1 | 505 tests |
+| solidtime | 572 | 11 | 4 | 180 tests |
+| phpMyAdmin | 1068 | 67 | 359 | 463 tests; **scanner error**: 2 files timed out |
+
+180 hits in the first six repos. Read by their line, not each traced to its input, none is a clear bug: they are
+values from fixed code (column names, migrations), text that is already escaped or is HTML on purpose (`$paginator`,
+translations, `md_to_html()`), and a database layer's own SQL. **Count them as false alarms, about 1 per 23 files.**
+phpMyAdmin builds SQL and HTML from strings by design, so it is not a fair measure; its 426 hits were only sampled.
+
+## 15. Not covered
+- Values followed between functions, files or templates; HTML from a helper printed by a call.
+- Stored attacks, IDOR and every other class; Latte, Smarty, Mustache and Volt templates; JavaScript in a PHP repo.
+- Doctrine and Laravel are proven on the two real apps above and in the rule cases, not in a permanent end-to-end test.
+- Composer package upgrades; grouping; a front-end build; a real model.
+- The image's `mysql` program is MariaDB's client, the one Debian ships.
