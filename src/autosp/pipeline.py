@@ -60,6 +60,7 @@ from autosp.ingest.sca import ScaFinding, parse_osv
 from autosp.models import Finding, FindingStatus, ModelProvenance, VerificationOutcome
 from autosp.node import functions, own_line
 from autosp.notify import Event, Notification, dispatch
+from autosp.php import functions as php_functions
 from autosp.policy import is_dependency_file
 from autosp.recommend import (
     ADVISED_RULE,
@@ -880,16 +881,21 @@ class _Breaker:
 def _plan_groups(
     findings: list[Finding], cfg: PipelineConfig, deps: PipelineDeps
 ) -> list[PlanItem]:
-    if cfg.tests.on_php:  # Task 119 (D-132): each PHP finding runs alone
-        return [PlanItem((f,)) for f in findings]
-    if cfg.tests.language != "javascript":
+    if cfg.tests.language not in ("javascript", "php"):
         return grouping.plan(findings, cfg.repo)
     usage = UsageLog()
-    # Task 116 (D-127): a browser finding runs alone; its proof is a page of its own
-    server = [f for f in findings if not cfg.tests.for_finding(f, cfg.repo).page]
-    where, unclear = functions.locate(
-        server, cfg.repo, runner=deps.runner, usage=usage, job_id=cfg.assessment_id
-    )
+    job_id = cfg.assessment_id
+    if cfg.tests.on_php:  # Task 120 (D-137)
+        where, unclear = php_functions.locate(
+            findings, cfg.repo, image=cfg.tests.image, runner=deps.runner, usage=usage,
+            job_id=job_id,
+        )  # fmt: skip
+    else:
+        # Task 116 (D-127): a browser finding runs alone; its proof is a page of its own
+        server = [f for f in findings if not cfg.tests.for_finding(f, cfg.repo).page]
+        where, unclear = functions.locate(
+            server, cfg.repo, runner=deps.runner, usage=usage, job_id=job_id
+        )
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:
         record_usage(conn, cfg.tenant_id, usage.events)
         if unclear:  # these run alone
@@ -1175,7 +1181,7 @@ def _verify_member(
         runner=deps.runner,
         plan=cfg.tests,
     )
-    if cfg.tests.language == "javascript":  # Task 114, D-121: this can only refuse
+    if cfg.tests.language in ("javascript", "php"):  # D-121, D-137: this can only refuse
         refused = own_line.refuse(
             run.finding,
             [r.finding for r in alive if r is not run],

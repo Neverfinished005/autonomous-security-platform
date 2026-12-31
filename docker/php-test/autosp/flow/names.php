@@ -10,7 +10,7 @@ final class Names
     public const SERVER = '/^(?:HTTP_\w+|REQUEST_URI|QUERY_STRING|PHP_SELF|PATH_INFO|ORIG_PATH_INFO|PHP_AUTH_\w+)$/';
     public const REQUEST_NAME = '/^(?:request|req|httprequest|serverrequest)$/i';
     public const REQUEST_CLASS = '/(?:^|\\\\)(?:Request|FormRequest|ServerRequest|ServerRequestInterface|RequestInterface|IncomingRequest)$/';
-    public const REQUEST_TEXT = '/^(?:input|query|post|get|all|only|except|collect|string|str|cookie|header|json|getcontent|getparam|getparams|getparsedbody|getparsedbodyparam|getqueryparams|getqueryparam|getcookieparams|getcookieparam|getheaderline|getheader|getpost|getvar|getvalue|getvalues|getrawvalue|getstringparam|getquerystring|validated|validate|safe|toarray|getpayload|segment|segments|getalpha0|date|old|keys)$/i';
+    public const REQUEST_TEXT = '/^(?:input|query|post|get|all|only|except|collect|string|str|cookie|header|json|getcontent|getparam|getparams|getparsedbody|getparsedbodyparam|getqueryparams|getqueryparam|getcookieparams|getcookieparam|getheaderline|getheader|getpost|getvar|getvalue|getvalues|getrawvalue|getstringparam|getquerystring|validated|validate|safe|toarray|getpayload|segment|segments|getstring|date|old|keys)$/i';
     public const REQUEST_NUMBER = '/^(?:integer|int|float|boolean|bool|getint|getboolean|getdigits|getalnum|getalpha|count|getintegerparam|getenum|enum)$|^(?:is|has|filled|missing|exists|expects|accepts|wants|any)/i';
     public const REQUEST_BAG = ['query', 'request', 'cookies', 'headers', 'attributes', 'server'];
 

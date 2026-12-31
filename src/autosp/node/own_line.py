@@ -1,4 +1,5 @@
-"""Does this finding's test prove this finding's line? (Task 114, D-121; JavaScript groups only.)
+"""Does this finding's test prove this finding's line? (Task 114, D-121; JavaScript groups, and
+PHP's, Task 120.)
 
 In a group, one patch fixes several lines of one function. RED's test for a safe line can fail
 because of another line in that function, and then pass once that other line is fixed. So a member
@@ -9,7 +10,7 @@ that would be verified must also show that its own line matters:
   the fix left the line alone  its line must be one the scanner reported before and no longer does
 
 Anything else goes to a human. This only refuses: it can never turn a result into a pass. It reads
-text, not JavaScript, and every doubt is a refusal.
+text, not the language, and every doubt is a refusal.
 """
 
 from __future__ import annotations

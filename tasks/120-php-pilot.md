@@ -106,3 +106,22 @@ Revert the pull request; each part is its own commit. No migration.
 ### Part 2: values followed
 - testapps/php_flow: 28 of 28 planted lines are likely, 8 of 8 tested or quoted ones only worth checking.
 - phpMyAdmin: 714 links could not be followed, 487 of them past a size limit. kanboard 338, solidtime 157, koel 77.
+
+### Part 3: Composer upgrades
+- Planned on symfony/demo v2.7.0 (26 vulnerable packages in its lock): 21 get a checked plan, 4 go to a person
+  (http-kernel, monolog-bridge, security-http, validator) and 1 is refused by name (ux-live-component: the upgrade
+  changes a package it does not need to).
+- Packagist's own advisory list can be newer than the OSV copy autosp scans with. A version it calls vulnerable is
+  passed over for the next lowest one, and the report says so.
+
+### Part 4: after the fix
+- Grouping: two lines of one PHP bug, one pull request; off by default, two. A fix for one line leaves the other open,
+  and a safe line whose test fails because of another line goes to a person.
+- Regression tests: a class in a PHPUnit repo; Pest's form in a Pest repo, shown to fail on the code before the merge.
+  Files land in a folder the repo's own test command already runs.
+- testapps/php_laravel_app and testapps/php_symfony_app: `--scan` follows the request into SQL and the page in both.
+  4 correct fixes VERIFIED_FIXED with a pull request each, 4 bad fixes never.
+- Found on the way and fixed: `getString()` on a Symfony request was not read as input, and with newer Twig releases
+  autosp could not tell that a template's line had run, so no Twig finding there could be proven.
+- A second bug in the same request can make a correct fix fail Gate 2 (its inputs trip the other bug). Safe, but that
+  fix waits until the other bug is fixed.
