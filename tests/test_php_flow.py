@@ -88,6 +88,36 @@ def test_a_path_goes_from_the_request_through_controller_and_templates(whole: Fl
     assert f["source"]["text"] == "$_POST['w']" and f["hops"] == 1
 
 
+BUILDER = """<?php
+namespace App;
+use Illuminate\\Http\\Request;
+use Illuminate\\Support\\Facades\\DB;
+class Q { public function index(Request $request, $other) {
+    %s;
+} }
+"""
+
+
+@pytest.mark.usefixtures("docker")
+@pytest.mark.parametrize(
+    ("call", "counted"),
+    [
+        ("DB::table('x')->where('name', $request->input('s'))", False),
+        ("DB::table('x')->where('name', 'ilike', '%' . $request->input('s') . '%')", False),
+        ("DB::table('x')->where($request->input('s'), 'a')", True),
+        ("DB::table('x')->where('name', $request->input('s'), 'a')", True),
+        ("DB::table('x')->where($request->all())", True),
+        ("$other->where('name', $request->input('s'))", True),
+    ],
+)
+def test_a_bound_value_is_no_unfollowed_link_but_a_name_or_operator_is(
+    tmp_path: Path, call: str, counted: bool
+) -> None:
+    got = read({"app/Q.php": BUILDER % call}, tmp_path, strict=True)
+    assert got.ok, got.error
+    assert [g["line"] for g in got.gaps if g["reason"] == "library"] == ([6] if counted else [])
+
+
 def test_strict_reading_clears_nothing_for_a_quoting_functions_name(
     tmp_path: Path, docker: None
 ) -> None:

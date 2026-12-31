@@ -354,6 +354,10 @@ PHP is off until the repo's entry in `config/tenant_policies.toml` turns it on.
    - the fix is an allowlist for a sort column;
    - the fix sits next to another place autosp still reports.
 
+   A correct fix can also end as NOT_FIXED: when it still joins a harmless text into the SQL (a
+   parameter's name made from an array key), or when the number of conditions depends on the input (one
+   for each word searched). Nothing is merged in that case; a person writes or approves that fix.
+
    Then read the fix yourself: does every value reach the query as a parameter, or the page through
    the right escaping for its place? Never merge on that verdict alone.
 6. **Vulnerable Composer packages:** add `SCA` to `--cwes`, or use `--scan`. autosp moves

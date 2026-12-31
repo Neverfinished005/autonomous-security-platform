@@ -31,6 +31,8 @@ final class Names
     public const SQL_FUNCTION = ['mysqli_query' => 1, 'mysqli_prepare' => 1, 'mysqli_multi_query' => 1, 'mysqli_real_query' => 1, 'mysql_query' => 0, 'pg_query' => -1, 'pg_prepare' => -1, 'pg_query_params' => 1, 'pg_send_query' => 1];
     // First argument: a part of a statement, as it is
     public const SQL_RAW = '/^(?:whereraw|orwhereraw|orderbyraw|groupbyraw|havingraw|orhavingraw|selectraw|fromraw)$/i';
+    // Laravel's query builder: column, operator, and a value that is bound
+    public const SQL_BOUND = '/^(?:where|orwhere|wherenot|orwherenot)$/i';
     // Doctrine's query builder: text is DQL. Laravel's methods of these names quote a name
     public const SQL_PART = '/^(?:where|andwhere|orwhere|having|andhaving|orhaving|orderby|addorderby|groupby|addgroupby|select|addselect|set|join|innerjoin|leftjoin)$/i';
     public const SQL_WORDS = '/\b(?:select|insert|update|delete|replace|where|from|values|order\s+by|group\s+by|join|having|limit|union|set|like|call|alter|create|drop|truncate|show|and|or|in)\b/i';

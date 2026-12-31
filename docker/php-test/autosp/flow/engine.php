@@ -2250,6 +2250,11 @@ final class Engine
             return clone $on;
         }
         $quiet = (bool) preg_match('/^(?:log|debug|info|warning|error|notice|critical|addflash|flash|persist|remove|redirect\w*|json|setparameter|setparameters|bindvalue|bindparam|bind_param|dispatch|assert\w*|with|withinput|witherrors|has|is\w*|can|authorize|header|setheader|setcookie|cookie|execute|fresh|save|fill)$/', $low);
+        // Laravel's where('column', 'like', $value): the value is sent beside the SQL. Only on its query builder, and
+        // only if the column and the operator are the code's own words
+        $quiet = $quiet || ($on->ext === 'query' && preg_match(Names::SQL_BOUND, $name) && count($args) >= 2 && count($args) <= 3
+            && isset($args[0], $args[1]) && $args[0]->str !== null && !$args[0]->deep()
+            && (count($args) === 2 || ($args[1]->str !== null && !$args[1]->deep())));
         return $this->unread($name, $args, $on, $at, $quiet);
     }
 

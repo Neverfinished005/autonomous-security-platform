@@ -125,3 +125,59 @@ Revert the pull request; each part is its own commit. No migration.
   autosp could not tell that a template's line had run, so no Twig finding there could be proven.
 - A second bug in the same request can make a correct fix fail Gate 2 (its inputs trip the other bug). Safe, but that
   fix waits until the other bug is fixed.
+
+### Part 5: final proof
+**Six new planted bugs**, in repos or files Task 119 did not use. The planted copies were hashed before the first run
+(SHA-256 of the list: `fcc21c69...`). All fixes were written by hand; no model ran.
+
+| Bug | Where | First run: correct fix | First run: 2 bad fixes | Now: correct fix |
+|---|---|---|---|---|
+| N1 SQL, `whereRaw` | koel, TagRepository | a person (the repo uses reflection) | cut off by the 20-minute limit | a person |
+| N2 SQL, `whereRaw` from a request | solidtime, ProjectController | a person (see 1) | cut off by the 20-minute limit | VERIFIED_FIXED |
+| N3 SQL, Doctrine DQL | symfony/demo, PostRepository | no proof (see 2) | no proof (see 2) | NOT_FIXED, wrongly (see 3) |
+| N4 XSS, plain PHP page | kanboard, tag/index | VERIFIED_FIXED | NOT_FIXED, NOT_FIXED | the same |
+| N5 XSS, plain PHP page | PrivateBin, shortenerproxy | VERIFIED_FIXED | NOT_FIXED, NOT_FIXED | the same |
+| N6 command injection | PrivateBin, AbstractPersistence | VERIFIED_FIXED | NOT_FIXED, NOT_FIXED | the same |
+
+First run: 3 of 6 correct fixes VERIFIED_FIXED, 2 to a person, 1 without proof. **No bad fix was verified, then or
+later.** Repeated with more time (N1, N2)
+and with a valid attack (N3), all 12 bad fixes are NOT_FIXED. In the two large repos one bad fix takes up to 28 minutes to
+judge, because every one of 32 attacks starts the whole app.
+
+1. The fix used Laravel's `where('name', 'ilike', $value)`, and autosp counted it as a link it couldn't follow. **Fixed
+   in this task:** on Laravel's query builder a bound value no longer counts, if the column and the operator are the
+   code's own words. Input used as the column, the operator or a whole list still counts (tested).
+2. The attack written for this bug was not valid DQL, so Doctrine refused it and nothing was proven. That was a mistake
+   in the test, not in autosp. The attack was corrected; the planted copy and the fixes were not changed.
+3. **A correct fix that is rejected.** It is the repo's own original code: it builds the parameter's name from an array
+   key (`'... LIKE :t_'.$key`), which the scanner still reports, and it makes one condition for each word searched, so
+   an attack with spaces changes the query's shape in Gate 2. Safe, but wrong for the customer. Not fixed here.
+
+**Task 119's 6 bugs again:** all 24 verdicts are the same as in Task 119. S1, S3, X2 and C1 VERIFIED_FIXED, S2 and X1 to
+a person, 18 of 18 bad fixes NOT_FIXED.
+
+**Real Composer upgrades,** from osv-scanner's finding to a pull request on a fake GitHub:
+
+| Repo | Package | Result |
+|---|---|---|
+| koel v7.4.0 | guzzlehttp/guzzle 7.8.1 to 7.19.1, with promises and psr7 | VERIFIED_FIXED |
+| symfony/demo v2.7.0 | symfony/http-foundation 7.2.3 to 7.4.27 | VERIFIED_FIXED |
+| symfony/demo v2.7.0 | league/commonmark, symfony/routing, symfony/html-sanitizer | a person: no test uses the package |
+
+- Both repos ran narrowed: 3 of koel's 419 tests and 15 of the demo's 51 need the front-end build and were left out by
+  name. The pull request lists them.
+- Planned on koel's lock (23 vulnerable packages): 15 get a checked plan, 3 go to a person (php-jwt, carbon,
+  mail-mime-parser), 5 are refused by name (aws-sdk-php, http-foundation and http-kernel, because Composer also
+  changed a package the upgrade doesn't need; laravel/framework and saloon, because the safe version is a new major).
+- PrivateBin 1.7.6 and 2.0.0 also have an old lock, but their suites don't start: they use classes of a Google package
+  that isn't in the lock.
+
+**check-repo on 3 new public repos:** none is READY.
+
+| Repo | Result | Exact reason |
+|---|---|---|
+| BookStack v25.02 (Laravel, MySQL) | NOT READY | two packages come from codeberg.org, not github.com: ssddanbrown/htmldiff and ssddanbrown/asserthtml |
+| LinkAce v2.1.0 (Laravel, SQLite) | NOT READY | its packages need PHP's `ftp` extension, which autosp's image doesn't have |
+| Firefly III v6.2.0 (Laravel, SQLite) | NOT READY | its own suite fails: 1 failure in 351 tests, then it stops. In plain Docker the result is the same |
+
+With the 7 trial repos, 7 of 10 are READY or READY (narrowed).
