@@ -1,0 +1,18 @@
+# Not a finding (Task 117, D-128): which values are an address on a plain HTML element in JSX, so
+# React itself writes them. `--scan` leaves out a javascript: link only at exactly these places, and
+# only when the lock file shows React 19 or later (node/react.py). A component (<Link href>) or a
+# custom element (<my-link href>, where React blocks nothing) is not matched, so it is reported.
+rules:
+  - id: autosp.react.element-address
+    message: address
+    severity: INFO
+    languages: [javascript]
+    patterns:
+      - pattern-either:
+          - pattern: '<$T ... href={$V} ... />'
+          - pattern: '<$T ... formAction={$V} ... />'
+          - patterns:
+              - pattern: '<$T ... src={$V} ... />'
+              - metavariable-regex: {metavariable: $T, regex: ^iframe$}
+      - metavariable-regex: {metavariable: $T, regex: '^[a-z][a-z0-9]*$'}
+      - focus-metavariable: $V

@@ -17,6 +17,7 @@ from typing import Any
 
 from autosp.discovery import RESCAN_ONLY_RULES, STAGE, Runner, ScannerRun, _relative_sarif
 from autosp.ingest import parse_sarif
+from autosp.node import react
 from autosp.node.page import is_page_file
 from autosp.node.scan_files import EXAMPLES, Selection, js_files, select
 from autosp.sandbox import SandboxSpec, job_workspace, readable_by_sandbox
@@ -53,8 +54,10 @@ BROWSER_COVERED = (
     " Browser code was checked too, by 2 more rules (.js, .mjs, .cjs and .jsx only): a value put "
     "into dangerouslySetInnerHTML, innerHTML, outerHTML, insertAdjacentHTML, srcDoc or "
     "document.write without a sanitizer, and an address a visitor can set used as a link without a "
-    "check of its scheme. Any other link built from a value is not reported, and neither is a "
-    "value that jQuery, a template or a library writes into the page."
+    "check of its scheme. Such a link on a plain HTML element is left out, and counted above, when "
+    "the lock file shows React 19 or later, which blocks javascript: addresses itself. Any other "
+    "link built from a value is not reported, and neither is a value that jQuery, a template "
+    "or a library writes into the page."
 )
 
 
@@ -121,6 +124,8 @@ def run_semgrep(
         rules = ws / "rules"
         own = rules_for("javascript/browser" if pages else "javascript")
         copy_rules(own, rules, *RESCAN_ONLY_RULES)
+        if pages:  # marks the links React writes itself (Task 117); never a finding
+            shutil.copyfile(rules_for("javascript/react") / "links.yml", rules / "links.yml")
         name = "semgrep-browser" if pages else "semgrep"
         run = ScannerRun(name, scanner.version, scanner.image, rules_hash(rules), "ok")
         run.note = note
@@ -169,6 +174,9 @@ def run_semgrep(
         sarif = _relative_sarif(raw)
         invocations = [i for r in json.loads(sarif)["runs"] for i in r.get("invocations") or []]
         unread = _unread(json.loads(report), files)
+        blocked: list[str] = []
+        if pages:
+            sarif, blocked = react.leave_out_blocked(sarif, repo)
     except (ValueError, KeyError, TypeError, AttributeError):
         run.status = "error: scanner output was not SARIF and a list of the files it read"
         return run, None, files.record()
@@ -176,6 +184,12 @@ def run_semgrep(
         run.status = "error: scanner reported an unsuccessful run"
         return run, None, files.record()
     record = files.record()
+    if blocked:  # counted, never dropped silently
+        note = run.note = (
+            f"{note}; {len(blocked)} link(s) not reported: the lock file shows React "
+            f"{react.FIRST_BLOCKING} or later, which blocks javascript: addresses"
+        )
+        record["links_react_blocks"] = {"count": len(blocked), "examples": blocked[:EXAMPLES]}
     if unread:  # never "no findings": something was not looked at
         found = len(parse_sarif(sarif, "count").findings)
         names = ", ".join(f"{p} ({why})" for p, why in sorted(unread.items())[:5])
