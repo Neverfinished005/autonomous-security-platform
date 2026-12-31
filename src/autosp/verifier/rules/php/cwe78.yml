@@ -1,0 +1,51 @@
+# Pinned Semgrep CE rule for PHP's Gate 3 re-scan (Task 119, D-130; opt-in class, D-055). Not used
+# by --scan. Offline only. Cases: testapps/rule_cases/cwe78_cases.php.
+#
+# A caller- or request-controlled value reaches a shell command: exec, shell_exec, system, passthru,
+# popen, proc_open with text, backticks, or Process::fromShellCommandline. Only escapeshellarg() or a
+# number clears it; escapeshellcmd() does not, because it leaves spaces. proc_open and Process with a
+# list start no shell.
+rules:
+  - id: autosp.cwe78.php-shell-command-from-input
+    message: Shell command built from a caller- or request-controlled value without escapeshellarg() (CWE-78)
+    severity: ERROR
+    languages: [php]
+    metadata: {cwe: CWE-78}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: 'function $FUNC(..., $ARG, ...) { ... }'
+              - pattern-inside: 'function (..., $ARG, ...) { ... }'  # arrow functions too
+          - focus-metavariable: $ARG
+          - metavariable-regex: {metavariable: $ARG, regex: '^\$'}
+      - patterns:
+          - pattern: $G
+          - metavariable-regex: {metavariable: $G, regex: '^\$_(GET|POST|REQUEST|COOKIE|SERVER|FILES)$'}
+      - patterns:
+          - pattern-either: [pattern: $R->$M(...), pattern: $R->$P->$M(...), pattern: $R->$M]
+          - metavariable-regex: {metavariable: $R, regex: '^\$(this->)?(request|req)$'}
+      - pattern: request(...)
+    pattern-propagators:
+      - {pattern: $S .= $X, from: $X, to: $S}
+      - {pattern: '$L[] = $X', from: $X, to: $L}
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: escapeshellarg(...)
+          - pattern: (int) $X
+          - pattern: intval(...)
+          - pattern: array_map("escapeshellarg", ...)
+          - pattern: array_map(escapeshellarg(...), ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($Q, ...)
+              - pattern: shell_exec($Q)
+              - pattern: system($Q, ...)
+              - pattern: passthru($Q, ...)
+              - pattern: popen($Q, ...)
+              - pattern: proc_open($Q, ...)
+              - pattern: Process::fromShellCommandline($Q, ...)
+          - pattern-not: 'proc_open([...], ...)'
+          - focus-metavariable: $Q
+      - pattern: '`...`'
