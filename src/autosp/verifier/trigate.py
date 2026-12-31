@@ -470,6 +470,12 @@ def verify(
         )  # fmt: skip
         problems += flow.problems
         followed = flow.notes
+    if plan.on_php:  # Task 120 (D-135): the same, always: it can only add reasons against the fix
+        from autosp.php.flow import recheck as php_recheck
+
+        flow = php_recheck(finding, original, patch, runner=runner, usage=usage, job_id=job.job_id)
+        problems += flow.problems
+        followed = flow.notes
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,
