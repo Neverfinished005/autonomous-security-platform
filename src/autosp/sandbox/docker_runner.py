@@ -37,6 +37,8 @@ LOCAL_IMAGE_PREFIX = "autosp-"  # Task 053: test images built by scripts/setup-t
 DEPS_PREFIX = "autosp-deps-"  # Task 054: per-run directories of unpacked wheels
 DEPS_TARGET = "/deps"
 NODE_MODULES_TARGET = "/workspace/node_modules"  # Task 100 (D-102): the unpacked npm tree
+VENDOR_TARGET = "/workspace/vendor"  # Task 118 (D-129): the installed Composer packages
+DEPS_TARGETS = (DEPS_TARGET, NODE_MODULES_TARGET, VENDOR_TARGET)
 FETCH_NETWORK = "bridge"  # D-048, D-052: only run_fetch / run_relock use it; never a SandboxSpec
 # D-051: services a test run may have, each on its own --internal network. Image pinned by digest.
 SERVICE_IMAGES = Path(__file__).resolve().parents[3] / "config" / "service_images.toml"
@@ -94,6 +96,12 @@ COPY_WRAPPER_SH = (
     'cd /workspace && exec "$@"',
     "autosp-copy",
 )  # fmt: skip
+# Task 118 (D-129): the same for PHP, whose packages are mounted at vendor instead (a repo may
+# commit its own; the mounted one replaces it). Only for PHP: elsewhere vendor is the repo's code.
+PHP_IMAGE_PREFIX = "autosp-php:"
+COPY_WRAPPER_PHP = tuple(
+    p.replace("|node_modules)", "|node_modules|vendor)") for p in COPY_WRAPPER_SH
+)
 
 # Sources that must never be mounted into a job, matched on path components.
 _FORBIDDEN_NAMES = (
@@ -242,9 +250,9 @@ def validate(spec: SandboxSpec) -> None:
     for m in spec.extra_mounts:
         if _in_deps_dir(m.source):  # Task 054: the unpacked wheels, never anything else, read-only
             _check_mount_source(m.source, m.source)
-            if not m.read_only or m.target not in (DEPS_TARGET, NODE_MODULES_TARGET):
+            if not m.read_only or m.target not in DEPS_TARGETS:
                 raise SandboxPolicyError(
-                    f"dependencies must mount read-only at {DEPS_TARGET} or {NODE_MODULES_TARGET}"
+                    f"dependencies must mount read-only at {' or '.join(DEPS_TARGETS)}"
                 )
             continue
         _check_mount_source(m.source, spec.workspace)
@@ -293,7 +301,10 @@ def build_run_args(spec: SandboxSpec, name: str, *, detach: bool = False) -> lis
         no_python = spec.image.startswith(
             (NODE_IMAGE_PREFIX, JAVA_IMAGE_PREFIX, BROWSER_IMAGE_PREFIX)
         )
-        command = (*(COPY_WRAPPER_SH if no_python else COPY_WRAPPER), *command)
+        copy: tuple[str, ...] = COPY_WRAPPER_SH if no_python else COPY_WRAPPER
+        if spec.image.startswith(PHP_IMAGE_PREFIX):
+            copy = COPY_WRAPPER_PHP
+        command = (*copy, *command)
     else:
         ws_mode = "" if spec.workspace_writable else ",readonly"
         ws_args = ["--mount", f"type=bind,src={ws},dst=/workspace{ws_mode}"]

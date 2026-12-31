@@ -425,6 +425,10 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
     if not cfg.repo.is_dir():
         raise ScopeError(f"repository {cfg.repo} is not available")
 
+    if cfg.tests.on_php:
+        _check_model_repo(cfg, deps)
+        ingest = _ingest(sarif, cfg)
+        return _advice_only(cfg, deps, sarif, ingest.findings, ingest.warnings)
     _check_provider_scope(cfg, deps)
     with _dependencies(cfg, deps) as cfg:
         ingest = _ingest(sarif, cfg)
@@ -435,6 +439,24 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
         if cfg.advise:
             _recommend_unsupported(cfg, deps, result)
     return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
+
+
+def _advice_only(
+    cfg: PipelineConfig,
+    deps: PipelineDeps,
+    raw: bytes,
+    findings: list[Finding],
+    warnings: list[str],
+) -> PipelineResult:
+    """Task 118 (D-129): autosp fixes no PHP. Every PHP finding is recorded for a person, with a
+    recommendation if the operator asked for advice; no test runs, no patch is written, no job
+    starts, so none can become VERIFIED_FIXED."""
+    raw_sha = hashlib.sha256(raw).hexdigest()
+    none = replace(cfg, enabled_cwes=())
+    result = _record_assessment(none, deps, raw_sha, len(raw), findings, warnings)
+    if cfg.advise:
+        _recommend_unsupported(cfg, deps, result)
+    return PipelineResult(raw_sha, len(findings), len(result.suppressed), [])
 
 
 def _ingest(sarif: bytes, cfg: PipelineConfig) -> IngestResult:
@@ -458,11 +480,15 @@ def _dependencies(cfg: PipelineConfig, deps: PipelineDeps) -> Iterator[PipelineC
 
 
 def _check_provider_scope(cfg: PipelineConfig, deps: PipelineDeps) -> None:
+    _check_model_repo(cfg, deps)
+    _check_test_image(cfg, deps)
+
+
+def _check_model_repo(cfg: PipelineConfig, deps: PipelineDeps) -> None:
     """Free-tier providers may only touch testapps/ or allowlisted repos (Task 022)."""
     check = getattr(deps.model_factory, "check_repo", None)
     if callable(check):
         check(cfg.repo)
-    _check_test_image(cfg, deps)
 
 
 def _check_test_image(cfg: PipelineConfig, deps: PipelineDeps) -> None:
@@ -697,6 +723,10 @@ def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pip
         raise ScopeError("no authorization basis recorded for this assessment")
     if not cfg.repo.is_dir():
         raise ScopeError(f"repository {cfg.repo} is not available")
+    if cfg.tests.on_php:
+        _check_model_repo(cfg, deps)
+        found = [f for f, _ in parse_osv(osv, cfg.assessment_id, cfg.repo, "Packagist")]
+        return _advice_only(cfg, deps, osv, found, [])
     _check_test_image(cfg, deps)
 
     # D-108: a JavaScript repo's npm findings (TypeScript later), PyPI otherwise
@@ -732,7 +762,11 @@ def _record_assessment(
 ) -> TriageResult:
     result = triage(
         findings,
-        TriagePolicy(allow_globs=cfg.authorized_paths, enabled_cwes=frozenset(cfg.enabled_cwes)),
+        TriagePolicy(
+            allow_globs=cfg.authorized_paths,
+            enabled_cwes=frozenset(cfg.enabled_cwes),
+            unsupported="autosp can't fix PHP yet: for a person" if cfg.tests.on_php else "",
+        ),
     )
     tid = str(cfg.tenant_id)
     with tenant_session(deps.dsn, cfg.tenant_id) as conn:

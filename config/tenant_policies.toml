@@ -151,3 +151,52 @@ npm_skip_install_scripts = ["core-js@3.28.0", "es5-ext@0.10.62", "es5-ext@0.10.6
 # test_args = ["tests/unit"]
 # python = "3.12"
 # dependencies = "auto"
+
+# Task 118 (D-129): PHP trial repos, dev tenant. PHP is off until an entry says language = "php"
+# and names its runner, "phpunit" or "pest".
+# php: "8.3", "8.4" or "8.5" (default: composer.json's, then 8.4). test_folder: where the suite is
+# started from. dependencies is always "auto" (composer.lock). services: "mysql" or "postgres", and
+# "redis" as for JavaScript. All logins are the public repos' own test values.
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/PrivateBin"]
+language = "php"
+test_runner = "phpunit"
+test_folder = "tst"
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/kanboard"]
+language = "php"
+test_runner = "phpunit"
+test_args = ["-c", "tests/units.sqlite.xml"]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/demo"]
+language = "php"
+test_runner = "phpunit"
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/laravel.io"]
+language = "php"
+test_runner = "pest"
+services = ["mysql"]
+service_address = "localhost"
+service_user = "root"
+service_password = "secret"
+service_database = "testing"
+test_env = { DB_PASSWORD = "secret" }
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/solidtime"]
+language = "php"
+test_runner = "phpunit"
+services = ["postgres"]
+service_address = "localhost"
+service_user = "root"
+service_password = "root"
+service_database = "laravel"
+test_setup = [["cp", ".env.ci", ".env"], ["php", "artisan", "key:generate"],
+  ["php", "artisan", "passport:keys"]]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/koel"]
+language = "php"
+test_runner = "phpunit"
+test_setup = [["cp", ".env.example", ".env"], ["php", "artisan", "key:generate"]]
+
+[tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/phpmyadmin"]
+language = "php"
+test_runner = "phpunit"

@@ -75,6 +75,17 @@ PROTECTED_GLOBS = (
     ".java-version",
     ".sdkmanrc",
     "lombok.config",
+    # Task 118 (PHP, D-129): test folders, PHPUnit and Pest settings and
+    # composer.json. No "*test.php", which would also match latest.php.
+    "tst/*",
+    "*/tst/*",
+    "phpunit.xml*",
+    "phpunit.dist.xml",
+    "phpunit.*.xml",
+    "pest.php",
+    "composer.json",
+    "phpstan*.neon*",
+    "psalm*.xml",
 )
 # Task 302: NOSONAR and SpotBugs' SuppressFBWarnings; not @SuppressWarnings (ordinary Java uses it).
 SUPPRESSION_MARKERS = re.compile(
@@ -93,6 +104,7 @@ def is_protected(rel: str) -> bool:
 DEPENDENCY_NAMES = frozenset(
     {"uv.lock", "poetry.lock", "pipfile", "pipfile.lock"}
     | {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"}  # Task 100
+    | {"composer.lock"}  # Task 118
     | {"autosp-java.lock", "gradle.lockfile", "libs.versions.toml", "verification-metadata.xml"}
 )
 

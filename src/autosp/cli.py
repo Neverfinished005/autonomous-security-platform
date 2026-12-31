@@ -65,6 +65,7 @@ from autosp.github.service import (
 )
 from autosp.java.runners import RUNNERS as JAVA_RUNNERS
 from autosp.node.runners import RUNNERS as NODE_RUNNERS
+from autosp.php.runners import RUNNERS as PHP_RUNNERS
 from autosp.pipeline import (
     PipelineConfig,
     PipelineDeps,
@@ -76,6 +77,7 @@ from autosp.pipeline import (
     run_scan,
 )
 from autosp.testplan import (
+    PHP_LANGUAGES,
     SETTING_RUNNERS,
     TestPlan,
     TestSetupError,
@@ -97,18 +99,27 @@ def _codeql_flag(p: argparse.ArgumentParser) -> None:
     )
 
 
+# Task 118: --scan would use Python's rules and report nothing, which reads as "nothing found".
+NO_PHP_SCAN = "--scan has no PHP rules yet; give findings with --sarif"
+
+
 def _test_flags(p: argparse.ArgumentParser) -> None:
     """Task 053: one-off test settings; they win over config/tenant_policies.toml."""
-    p.add_argument("--test-runner", choices=sorted(SETTING_RUNNERS | NODE_RUNNERS | JAVA_RUNNERS))
+    p.add_argument(
+        "--test-runner", choices=sorted(SETTING_RUNNERS | NODE_RUNNERS | JAVA_RUNNERS | PHP_RUNNERS)
+    )
     p.add_argument(
         "--test-arg",
         action="append",
         help="argument for the suite's test command (repeatable; --test-arg=-k for dashes)",
     )
     p.add_argument("--python", help="Python minor version for the tests, e.g. 3.12")
-    p.add_argument("--language", help="the repo's language: python (default), javascript or java")
+    p.add_argument(
+        "--language", help="the repo's language: python (default), javascript, java or php"
+    )
     p.add_argument("--node", help="Node major version for JavaScript tests, e.g. 24")
     p.add_argument("--java", help="JDK major version for Java tests, e.g. 21")
+    p.add_argument("--php", help="PHP version for PHP tests, e.g. 8.4")
     p.add_argument(
         "--dependencies",
         action="append",
@@ -155,6 +166,7 @@ def _test_plan(args: argparse.Namespace) -> TestPlan:
         language=args.language,
         node=args.node,
         java=args.java,
+        php=args.php,
         left_out=tuple(args.test_left_out) if getattr(args, "test_left_out", None) else None,
     )
 
@@ -272,6 +284,7 @@ def _check_repo(args: argparse.Namespace) -> int:
             "language": args.language,
             "node": args.node,
             "java": args.java,
+            "php": args.php,
         }
         origin = check_repo.sources(
             args.repo, load_settings(args.tenant, _policy_name(args)), flags
@@ -770,6 +783,9 @@ def _scan(args: argparse.Namespace, dsn: str) -> int:
     except TestSetupError as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 3
+    if language in PHP_LANGUAGES:
+        print(f"rejected: {NO_PHP_SCAN}", file=sys.stderr)
+        return 3
     if args.codeql and language == "javascript":
         print(f"rejected: {discovery.CODEQL_PYTHON_ONLY}", file=sys.stderr)
         return 3
@@ -968,6 +984,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except (ScopeError, TestSetupError) as exc:  # e.g. an assessment id unfit for branch names
         print(f"rejected: {exc}", file=sys.stderr)
+        return 3
+    if args.scan and cfg.tests.on_php:
+        print(f"rejected: {NO_PHP_SCAN}", file=sys.stderr)
         return 3
     if args.codeql and cfg.tests.language == "javascript":
         print(f"rejected: {discovery.CODEQL_PYTHON_ONLY}", file=sys.stderr)

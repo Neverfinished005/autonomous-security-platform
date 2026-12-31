@@ -26,6 +26,7 @@ TEST_KEYS = frozenset(
         "language", "node",  # Task 100, D-101
         "npm_skip_install_scripts",  # Task 100, D-102
         "java",  # Task 302, D-300
+        "php", "test_folder",  # Task 118, D-129
         "test_left_out",  # Task 105: what a narrowed run leaves out
         "service_address", "service_port", "service_user", "service_password",  # Task 109, D-116
         "service_database", "test_setup", "test_memory_mb",

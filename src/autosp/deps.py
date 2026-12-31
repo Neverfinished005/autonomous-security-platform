@@ -539,6 +539,12 @@ def prepared(
         with maven.prepared(repo, plan, runner=runner, fetcher=fetcher, cache=cache) as ready:
             yield ready
         return
+    if plan.on_php:  # Task 118 (D-129): composer.lock, by commit; its cache is its own kind
+        from autosp.php import composer
+
+        with composer.prepared(repo, plan, runner=runner, fetcher=fetcher) as ready:
+            yield ready
+        return
     cache = cache or WheelCache()
     reqs, sources = read_requirements(repo, plan, runner)
     target = probe_target(plan, runner)
