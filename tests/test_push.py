@@ -60,6 +60,7 @@ def repo(tmp_path: Path) -> Path:
     git(work, "add", "-A")
     git(work, "commit", "-q", "-m", "start")
     git(work, "push", "-q", "--no-verify", "origin", "main")
+    git(work, "checkout", "-q", "-b", "work")  # main changes only through a pull request
     return work
 
 
@@ -141,7 +142,7 @@ def test_unreadable_diff_is_not_docs_only(repo: Path) -> None:
 def test_plain_git_push_is_refused_by_the_hook(repo: Path) -> None:
     change(repo, "docs/a.md")
     proc = subprocess.run(
-        ["git", "push", "origin", "main"],
+        ["git", "push", "origin", "work"],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -157,7 +158,7 @@ def test_docs_push_skips_verify_passes_the_hook_and_still_watches_ci(repo: Path)
     assert proc.returncode == 0, proc.stderr
     assert "local verify SKIPPED" in proc.stderr
     assert ran == ["ci-watch.sh"]
-    assert git(repo, "rev-parse", "origin/main") == git(repo, "rev-parse", "HEAD")
+    assert git(repo, "rev-parse", "origin/work") == git(repo, "rev-parse", "HEAD")
 
 
 def test_mixed_push_runs_verify_once(repo: Path) -> None:
@@ -170,7 +171,7 @@ def test_mixed_push_runs_verify_once(repo: Path) -> None:
 
 def test_custom_push_arguments_run_verify(repo: Path) -> None:
     change(repo, "docs/a.md")
-    proc, ran = push(repo, "origin", "main")
+    proc, ran = push(repo, "origin", "work")
     assert proc.returncode == 0, proc.stderr
     assert ran == ["verify.sh", "ci-watch.sh"]
 
@@ -178,11 +179,30 @@ def test_custom_push_arguments_run_verify(repo: Path) -> None:
 def test_failed_verify_stops_the_push(repo: Path) -> None:
     (repo / "scripts/verify.sh").write_text("#!/usr/bin/env bash\nexit 1\n", newline="\n")
     change(repo, "src.py")
-    before = git(repo, "rev-parse", "origin/main")
     proc, ran = push(repo)
     assert proc.returncode != 0
     assert ran == []
-    assert git(repo, "rev-parse", "origin/main") == before
+    assert git(repo, "ls-remote", "origin", "work") == ""
+
+
+def test_the_default_push_from_main_is_refused_before_verify(repo: Path) -> None:
+    git(repo, "checkout", "-q", "main")
+    change(repo, "src.py")
+    before = git(repo, "rev-parse", "origin/main")
+    proc, ran = push(repo)
+    assert proc.returncode == 1 and "pull request" in proc.stderr
+    assert ran == []
+    git(repo, "checkout", "-q", "--detach")
+    proc, ran = push(repo)
+    assert proc.returncode == 1 and "detached HEAD" in proc.stderr
+    assert ran == []
+    assert git(repo, "ls-remote", "origin", "main").split()[0] == before
+
+
+def test_the_real_hook_is_executable_in_git() -> None:
+    # Linux and macOS git ignore a hook without the bit, so the push guard would silently be off
+    mode = git(ROOT, "ls-files", "--stage", ".githooks/pre-push").split()[0]
+    assert mode == "100755"
 
 
 def record_pass(repo: Path) -> None:
@@ -198,7 +218,7 @@ def test_a_commit_verify_passed_is_not_verified_again(repo: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     assert "already passed" in proc.stderr
     assert ran == ["ci-watch.sh"]
-    assert git(repo, "rev-parse", "origin/main") == git(repo, "rev-parse", "HEAD")
+    assert git(repo, "rev-parse", "origin/work") == git(repo, "rev-parse", "HEAD")
 
 
 def test_docs_committed_after_a_pass_reuse_it(repo: Path) -> None:
@@ -245,7 +265,9 @@ def test_own_branch_push_reuses_a_pass_on_the_exact_commit(repo: Path) -> None:
     ],
 )
 def test_custom_push_arguments_never_reuse_a_pass(repo: Path, args: list[str]) -> None:
-    if args[-1] != "main":
+    if args[-1] == "main":
+        git(repo, "checkout", "-q", "main")
+    else:
         on_branch(repo)
     change(repo, "src.py")
     record_pass(repo)

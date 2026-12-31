@@ -15,7 +15,10 @@
 - Tests only:        `uv run pytest -q`
 - Lint / format:     `uv run ruff check .` / `uv run ruff format .`
 - Typecheck:         `uv run mypy`
-- Push (only way):  `bash scripts/push.sh` (verify, push, wait for CI; red CI = fix first). A push
+- Push (only way):  `bash scripts/push.sh` (verify, push, wait for CI; red CI = fix first). It
+                     pushes the current branch. main is protected on GitHub: no direct or force
+                     push, changes only through a pull request whose `verify` check passed. Work
+                     on a branch, push it, then `gh pr create`; a person merges. A push
                      changing only PROGRESS.md or .md files in docs/ or tasks/ skips local verify; so
                      does a push whose code verify.sh already passed on a clean tree (it records the
                      commit; such .md commits may follow). Never verify the same commit twice. CI
@@ -113,6 +116,6 @@ Three people work on this repo at once, each with Claude. Before starting on a l
 5. Update PROGRESS.md, commit everything, then `git fetch` and rebase if origin/main moved. A pass on
    uncommitted files, or from before a rebase, doesn't count and costs a second full run.
 6. Pushing now: run only `bash scripts/push.sh`; it runs verify.sh itself, once. Not pushing yet: run
-   `bash scripts/verify.sh`; push.sh reuses that pass later (on a branch, only
-   `bash scripts/push.sh -u origin <current branch>` on the same commit, D-306). Read the real output.
+   `bash scripts/verify.sh`; push.sh with no arguments reuses that pass later
+   (so does `-u origin <current branch>` on the same commit, D-306). Read the real output.
 7. On failure find the root cause; after 3 failed attempts stop and report.
