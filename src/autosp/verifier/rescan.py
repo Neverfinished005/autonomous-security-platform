@@ -275,14 +275,21 @@ class Sources:
     before: str
     after: str
     other_files: list[str]
+    functions: list[tuple[int, int]] | None = None  # PHP (Task 119): the original's, by line
 
 
-def _sources(finding: Finding, original: Path, patch: BluePatch) -> Sources:
+def _sources(
+    finding: Finding,
+    original: Path,
+    patch: BluePatch,
+    functions: list[tuple[int, int]] | None = None,
+) -> Sources:
     path, _ = _location(finding)
     file = original / path
     before = file.read_text("utf-8") if file.is_file() else ""
     after = patch.patched_files.get(path, before)
-    return Sources(before, after or "", sorted(p for p in patch.patched_files if p != path))
+    return Sources(before, after or "", sorted(p for p in patch.patched_files if p != path),
+                   functions)  # fmt: skip
 
 
 def _location(finding: Finding) -> tuple[str, int]:
@@ -336,6 +343,7 @@ def compare(
             path, line, anchors, original.hits,
             [h for h in patched.hits if h.severity == "ERROR"],
             sources.before, sources.after, sources.other_files,
+            sources.functions,
         )  # fmt: skip
         still, unclear, left = found.still, found.unclear, found.left
         record.update(match_unclear=unclear, other_findings_left=left)
@@ -392,6 +400,7 @@ def rescan(
     rules: Path = RULES_DIR,
     verify: bool = False,
     exact: bool = False,
+    functions: list[tuple[int, int]] | None = None,
 ) -> Rescan:
     """verify: the scanned files are checked inside the container (scan_tree). exact: compare the
     exact finding, not its rule and file (Task 111)."""
@@ -414,5 +423,5 @@ def rescan(
     }
     before = scan_tree(copy_original, **common)
     after = scan_tree(build_patched, **common) if before.ok else Scan(False, error=before.error)
-    sources = _sources(finding, original, patch) if exact else None
+    sources = _sources(finding, original, patch, functions) if exact else None
     return compare(finding, before, after, cfg, rules, sources)

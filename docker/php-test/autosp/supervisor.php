@@ -8,11 +8,15 @@
 //    passed on with a prefix, never read as a result.
 // 3. When the child ends, every other process in the container is killed. Only then come the results
 //    and the secret (AUTOSP-END <secret> <sha256 of secret and results>), which autosp checks.
+//
+// `own <folder> <target> [args]` runs autosp's own tests instead of the suite (Task 119): own.php.
+// For Gate 2 the judging happens here too, on what Xdebug saw, never in the child.
 declare(strict_types=1);
 
 const MAX_LINE = 500;
 const MAX_MESSAGE = 600;
 const MAX_EVENT = 1 << 20;
+const TRACE_DIR = '/tmp/autosp-trace';
 
 /** One result per planned test, or a reason why the run can't be read. */
 final class Results
@@ -27,6 +31,7 @@ final class Results
     public bool $planned = false;
     public ?int $end = null;
     public string $broken = '';
+    public string $reached = 'unknown';
     public int $signal = 0; // what killed the runner's process, if anything did
     private const RANK = ['passed' => 0, 'skipped' => 1, 'failed' => 2, 'errors' => 3];
 
@@ -57,6 +62,9 @@ final class Results
                     $this->broken = 'the end was reported twice, or before the start';
                 }
                 $this->end = $e['code'];
+                break;
+            case 'lines': // Task 119: did the finding's line run?
+                $this->reached = $e['ran'] ? 'yes' : ($this->reached === 'yes' ? 'yes' : 'no');
                 break;
             case 'foreign':
                 $this->broken = 'a result was reported by code outside the test runner: '
@@ -138,96 +146,147 @@ function whole(string &$buffer, int $max): array
     return $parts;
 }
 
-// Nothing a setup command left running may write next to the results: only pid 1 and this stay.
-posix_kill(-1, SIGKILL);
-
-$secret = bin2hex(random_bytes(32));
-$key = bin2hex(random_bytes(32));
-fwrite(STDOUT, 'AUTOSP-RUN ' . hash('sha256', $secret) . "\n");
-fflush(STDOUT);
-
-$child = proc_open(
-    ['/usr/local/bin/php', '-d', 'memory_limit=-1', __DIR__ . '/child.php', ...array_slice($argv, 1)],
-    [['file', '/dev/null', 'r'], ['pipe', 'w'], ['pipe', 'w'], ['pipe', 'w'], ['pipe', 'r']],
-    $pipes,
-);
-if ($child === false) {
-    fwrite(STDERR, "autosp: the test runner did not start\n");
-    exit(2);
-}
-fwrite($pipes[4], $key);
-fclose($pipes[4]);
-
-$results = new Results();
-$next = 0;
-$open = [1 => $pipes[1], 2 => $pipes[2], 3 => $pipes[3]];
-$buffers = [1 => '', 2 => '', 3 => ''];
-foreach ($open as $p) {
-    stream_set_blocking($p, false);
-}
-$event = function (string $line) use ($results, $key, &$next): void {
-    [$mac, $body] = explode(' ', $line, 2) + ['', ''];
-    if (!hash_equals(hash_hmac('sha256', "$next $body", $key), $mac)) {
-        $results->broken = 'something other than the test runner wrote to the results';
-        return;
-    }
-    $next++;
-    $results->take(json_decode($body, true, 8, JSON_THROW_ON_ERROR));
-};
-$exit = null;
-$ended = false;
-while ($open !== []) {
-    $read = array_values($open);
-    $write = $except = null;
-    @stream_select($read, $write, $except, 0, 200000);
-    foreach ($open as $n => $p) {
-        $data = fread($p, 65536);
-        if ($data === '' || $data === false) {
-            if (feof($p)) {
-                unset($open[$n]);
-            }
-            continue;
+/**
+ * Runs the tests in the child and reads its results.
+ *
+ * @param list<string> $args what child.php gets
+ * @param list<string> $flags PHP options for the child
+ * @param array<string, mixed> $config for child.php, beside the signing key
+ * @param ?callable(string): void $traced gets each line of Xdebug's trace
+ * @return array{0: Results, 1: ?int} the results and the child's exit code
+ */
+function run_child(array $args, array $flags = [], array $config = [], ?callable $traced = null): array
+{
+    $key = bin2hex(random_bytes(32));
+    $fifo = null;
+    if ($traced !== null) {
+        // Xdebug opens the pipe before the child runs any PHP; child.php waits until its name is gone
+        $path = TRACE_DIR . '/trace.xt';
+        if (!mkdir(TRACE_DIR, 0700) || !posix_mkfifo($path, 0600) || !($fifo = fopen($path, 'rn'))) {
+            fwrite(STDERR, "autosp: the trace pipe could not be made\n");
+            exit(2);
         }
-        $buffers[$n] .= $data;
-        foreach (whole($buffers[$n], $n === 3 ? MAX_EVENT : 65536) as $line) {
-            if ($n === 3) {
-                $event($line);
-            } elseif (trim($line) !== '') {
-                fwrite($n === 1 ? STDOUT : STDERR, ($n === 1 ? '| ' : '! ') . clean($line, MAX_LINE) . "\n");
+    }
+    $env = array_filter(getenv(), fn($k) => !str_starts_with($k, 'AUTOSP_'), ARRAY_FILTER_USE_KEY);
+    $child = proc_open(
+        ['/usr/local/bin/php', '-d', 'memory_limit=-1', ...$flags, __DIR__ . '/child.php', ...$args],
+        [['file', '/dev/null', 'r'], ['pipe', 'w'], ['pipe', 'w'], ['pipe', 'w'], ['pipe', 'r']],
+        $pipes,
+        null,
+        $env,
+    );
+    if ($child === false) {
+        fwrite(STDERR, "autosp: the test runner did not start\n");
+        exit(2);
+    }
+    fwrite($pipes[4], json_encode(['key' => $key] + $config, JSON_THROW_ON_ERROR));
+    fclose($pipes[4]);
+
+    $results = new Results();
+    $next = 0;
+    $open = [1 => $pipes[1], 2 => $pipes[2], 3 => $pipes[3]];
+    $buffers = [1 => '', 2 => '', 3 => '', 4 => ''];
+    if ($fifo !== null) {
+        $open[4] = $fifo;
+    }
+    foreach ($open as $p) {
+        stream_set_blocking($p, false);
+    }
+    $event = function (string $line) use ($results, $key, &$next): void {
+        [$mac, $body] = explode(' ', $line, 2) + ['', ''];
+        if (!hash_equals(hash_hmac('sha256', "$next $body", $key), $mac)) {
+            $results->broken = 'something other than the test runner wrote to the results';
+            return;
+        }
+        $next++;
+        $results->take(json_decode($body, true, 8, JSON_THROW_ON_ERROR));
+    };
+    $exit = null;
+    $ended = $named = false;
+    while ($open !== []) {
+        $read = array_values($open);
+        $write = $except = null;
+        @stream_select($read, $write, $except, 0, 200000);
+        foreach ($open as $n => $p) {
+            $data = fread($p, 65536);
+            if ($data === '' || $data === false) {
+                // the trace pipe reads as ended until Xdebug opens it
+                if ($n === 4 ? $ended : feof($p)) {
+                    unset($open[$n]);
+                }
+                continue;
+            }
+            if ($n === 4 && !$named) {
+                $named = unlink(TRACE_DIR . '/trace.xt');
+            }
+            $buffers[$n] .= $data;
+            if ($n === 4) {
+                $lines = explode("\n", $buffers[4]);
+                $buffers[4] = array_pop($lines);
+                foreach ($lines as $line) {
+                    $traced($line);
+                }
+                continue;
+            }
+            foreach (whole($buffers[$n], $n === 3 ? MAX_EVENT : 65536) as $line) {
+                if ($n === 3) {
+                    $event($line);
+                } elseif (trim($line) !== '') {
+                    fwrite($n === 1 ? STDOUT : STDERR, ($n === 1 ? '| ' : '! ') . clean($line, MAX_LINE) . "\n");
+                }
+            }
+        }
+        if (!$ended) {
+            $status = proc_get_status($child);
+            if (!$status['running']) {
+                $ended = true;
+                $exit = $status['signaled'] ? null : $status['exitcode'];
+                $results->signal = $status['signaled'] ? $status['termsig'] : 0;
+                posix_kill(-1, SIGKILL); // what the suite left running; pid 1 and this one are spared
             }
         }
     }
     if (!$ended) {
-        $status = proc_get_status($child);
-        if (!$status['running']) {
-            $ended = true;
-            $exit = $status['signaled'] ? null : $status['exitcode'];
-            $results->signal = $status['signaled'] ? $status['termsig'] : 0;
-            posix_kill(-1, SIGKILL); // what the suite left running; pid 1 and this process are spared
+        $code = proc_close($child);
+        $exit = $code < 0 ? null : $code;
+    }
+    posix_kill(-1, SIGKILL);
+    if ($buffers[3] !== '') {
+        $results->broken = 'a result was cut off';
+    }
+    foreach ([1, 2] as $n) {
+        if (trim($buffers[$n]) !== '') {
+            fwrite($n === 1 ? STDOUT : STDERR, ($n === 1 ? '| ' : '! ') . clean($buffers[$n], MAX_LINE) . "\n");
         }
     }
+    return [$results, $exit];
 }
-if (!$ended) {
-    $code = proc_close($child);
-    $exit = $code < 0 ? null : $code;
-}
+
+// Nothing a setup command left running may write next to the results: only pid 1 and this stay.
 posix_kill(-1, SIGKILL);
-if ($buffers[3] !== '') {
-    $results->broken = 'a result was cut off';
-}
-foreach ([1, 2] as $n) {
-    if (trim($buffers[$n]) !== '') {
-        fwrite($n === 1 ? STDOUT : STDERR, ($n === 1 ? '| ' : '! ') . clean($buffers[$n], MAX_LINE) . "\n");
-    }
+
+$secret = bin2hex(random_bytes(32));
+fwrite(STDOUT, 'AUTOSP-RUN ' . hash('sha256', $secret) . "\n");
+fflush(STDOUT);
+
+if ($argv[1] === 'own') {
+    require __DIR__ . '/own.php';
+    $lines = \Autosp\Own\run(array_slice($argv, 2));
+} else {
+    [$results, $exit] = run_child(array_slice($argv, 1));
+    $lines = $results->lines($exit);
 }
 
 $counts = ['passed' => 0, 'failed' => 0, 'errors' => 0, 'skipped' => 0];
 $block = '';
 $json = JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
-foreach ($results->lines($exit) as $t) {
+foreach ($lines as $t) {
     $counts[$t['status']]++;
     $t['name'] = clean($t['name'], 300);
-    $t['message'] = clean($t['message'], MAX_MESSAGE);
+    // judge.php's own words, which the verifier looks for; a suite's test name always holds '::'
+    $own = preg_match('/^test_p\d{3}$/D', $t['name'])
+        && preg_match('/^autosp-(?:sql|html|cmd)-unobservable: [A-Za-z ()]+$/D', $t['message']);
+    $t['message'] = $own ? $t['message'] : clean($t['message'], MAX_MESSAGE);
     $block .= 'AUTOSP-TEST ' . json_encode($t, $json) . "\n";
 }
 $block .= 'AUTOSP-SUMMARY ' . json_encode($counts, $json) . "\n";

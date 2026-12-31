@@ -31,6 +31,10 @@ from typing import Any
 from autosp.agents.blue import BluePatch
 from autosp.models import Finding, VerificationOutcome
 from autosp.node.build import touches_build
+from autosp.php import allowlist as php_allowlist
+from autosp.php import guard as php_guard
+from autosp.php import runners as php_runners
+from autosp.php.source import Token
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.state_machine import Job, State, TransitionError, transition
@@ -309,6 +313,7 @@ def verify(
     # Gate 2
     corpus, corpus_version = load_corpus(finding.category, checks.corpus_extra)
     variants: dict[str, str] = {}
+    gate2_output = ""  # Task 119: what Gate 2's run says about the repo code it loaded (PHP)
     expected = 0  # how many variant tests must run
     gate2_rule = "red-assertions"
     if red_src is not None and finding.category == "CWE-79" and corpus:
@@ -363,6 +368,7 @@ def verify(
         with job_workspace(prefix="autosp-g2-") as ws:
             build_patched_tree(original, patch, ws)
             run = _run_tests(ws, variants, runner, usage, job.job_id, finding.finding_id, plan)
+        gate2_output = run.output
         fallback: list[str] = []
         unreachable = False
         if plan.page:
@@ -417,7 +423,7 @@ def verify(
     scanner = scanner or load_scanner()
     rules = rules_for("javascript/browser" if plan.page else plan.language)
 
-    verify = plan.on_node  # Task 103: the scanned files are checked in the container (Node)
+    verify = plan.on_node or plan.on_php  # Task 103: the files are checked in the container
 
     def scan_with(build: Callable[[Path], None], rule_dir: Path) -> Scan:
         return scan_tree(
@@ -430,6 +436,20 @@ def verify(
         from autosp.verifier.javascript_checks import undeclared
 
         problems += undeclared(original, patch, red_src)
+    functions: list[tuple[int, int]] | None = None
+    fixed: dict[str, list[Token]] = {}
+    if plan.on_php:  # Task 119 (D-130): what a fix may hold, read by PHP's own tokenizer
+        reading = php_guard.check(
+            original, patch, finding.category, image=plan.image, runner=runner,
+            record=lambda r, spec: usage.record(SandboxUsage(
+                job.job_id, finding.finding_id, STAGE, r.wall_seconds, float(spec.cpus)
+            )),
+            folder=plan.test_folder, supplied=plan.built_paths,
+            loaded=php_runners.loaded(gate2_output),
+        )  # fmt: skip
+        problems = reading.problems
+        functions = reading.functions.get(finding.location.rpartition(":")[0], [])
+        fixed = {path: f.tokens for path, f in reading.after.items()}
     if touched := setup_files(plan.setup, patch.patched_files):  # Task 109 (D-116)
         problems.append((VO.NEEDS_HUMAN_REVIEW, f"the fix changes what the test setup uses: "
                          f"{', '.join(touched[:5])}"))  # fmt: skip
@@ -453,7 +473,8 @@ def verify(
     reg = regression.outcome
     scan = scanner_rescan(
         finding, original, patch, runner=runner, usage=usage, job_id=job.job_id, scanner=scanner,
-        rules=rules, verify=verify, exact=plan.language == "javascript",  # Task 111 (D-118)
+        rules=rules, verify=verify, functions=functions,
+        exact=plan.language in ("javascript", "php"),  # Task 111 (D-118), Task 119 (D-130)
     )  # fmt: skip
     g3_details = [
         f"regression={reg.value}",
@@ -464,16 +485,20 @@ def verify(
     ]
     g3_outcomes = [o for o, _ in problems] + [scan.outcome]
     if (
-        plan.language == "javascript"
+        plan.language in ("javascript", "php")
         and reg is RegressionOutcome.PASS
         and scan.status != "error"
         and _gates_hold(gates)
     ):
-        # Task 115 (D-122): a strictly checked sort column goes to a human, never to a pass
-        why = js_allowlist.for_a_human(
-            finding, patch, problems,
-            scan.record.get("finding_still_reported", []), scan.record.get("new_error_hits", []),
-        )  # fmt: skip
+        # Task 115 (D-122), 119 (D-132): a strictly checked sort column goes to a human, never to
+        # a pass
+        hits_left = scan.record.get("finding_still_reported", [])
+        hits_new = scan.record.get("new_error_hits", [])
+        why = (
+            php_allowlist.for_a_human(finding, fixed, problems, hits_left, hits_new)
+            if plan.on_php
+            else js_allowlist.for_a_human(finding, patch, problems, hits_left, hits_new)
+        )
         if why:
             if gates[1].status != "pass":
                 why.append(js_allowlist.NOT_REACHED)

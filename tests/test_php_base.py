@@ -25,7 +25,7 @@ from autosp.php.images import (
     repo_php,
     satisfies,
 )
-from autosp.pipeline import PipelineDeps, _check_test_image, run_pipeline, run_pipeline_osv
+from autosp.pipeline import PipelineDeps, run_pipeline_osv
 from autosp.policy import is_dependency_file, is_protected
 from autosp.sandbox import SandboxPolicyError, SandboxResult, SandboxSpec
 from autosp.sandbox.docker_runner import (
@@ -42,7 +42,7 @@ from autosp.testplan import DEFAULT_PHP, TestPlan, TestSetupError, plan_for
 from autosp.unittest_output import OUTPUT_LIMIT, UnitTestRun
 from autosp.usage import UsageLog
 from autosp.verifier.checks import checks_for
-from tests.test_pipeline import FIXTURE, config
+from tests.test_pipeline import config
 from tests.test_recommend import advising, entries, setup
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -319,18 +319,16 @@ def test_doctor_names_missing_images_without_failing() -> None:
     assert missing.status == "SKIP" and "setup-test-images.sh php" in missing.detail
 
 
-# ---------- PHP can't be VERIFIED_FIXED ----------
+# ---------- what PHP can and can't have fixed (Task 119, D-132) ----------
 
 
-def test_php_has_no_verifier_checks_and_writes_no_tests(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="no verifier checks for 'php'"):
-        checks_for("php")
+def test_php_has_its_own_verifier_checks() -> None:
+    checks = checks_for("php")
+    assert (checks.sql_rule, checks.xss_rule, checks.cmdi_rule) == (
+        "sqli-queryshape-php-v1", "xss-structure-php-v1", "cmdi-argv-php-v1"
+    )  # fmt: skip
     assert get_pack("php") is PHP
-    assert PHP.executed("anything", "") == "unknown" and PHP.payload_value("x") is None
-    with pytest.raises(NotImplementedError):
-        PHP.prepare_test_dir(tmp_path / "x")
-    with pytest.raises(TestSetupError, match="no tests of its own for PHP"):
-        php().command("autosp_red")
+    assert php().command("autosp_red") != php().command()
 
 
 OSV = {
@@ -346,11 +344,11 @@ OSV = {
 
 
 @pytest.mark.parametrize("advise", [False, True])
-def test_every_php_finding_goes_to_a_person(
+def test_a_composer_package_finding_goes_to_a_person(
     postgres_dsn: str, tmp_path: Path, advise: bool
 ) -> None:
-    """The fixture's SQL injection is fixed for Python (tests/test_pipeline.py). With PHP on, the
-    same report starts no job and no container; the only model stage ever asked is the ADVISOR."""
+    """autosp upgrades no Composer package: no job and no container starts, so nothing can be
+    VERIFIED_FIXED; the only model stage ever asked is the ADVISOR."""
     tenant = setup(postgres_dsn)
     stages: list[str] = []
 
@@ -361,23 +359,17 @@ def test_every_php_finding_goes_to_a_person(
     def runner(spec: SandboxSpec) -> SandboxResult:
         raise AssertionError("no container may start")
 
-    cwes = ("CWE-89", "SCA")
     cfg = config(tenant, tmp_path, github_repo=None, test_plan=php(), advise=advise,
-                 enabled_cwes=cwes, authorized_paths=("*",))  # fmt: skip
-    deps = PipelineDeps(postgres_dsn, model, runner)
-    code = run_pipeline(FIXTURE.read_bytes(), cfg, deps)
-    packages = run_pipeline_osv(json.dumps(OSV).encode(), cfg, deps)
-    assert code.findings_total >= 1 and packages.findings_total == 1
-    for result in (code, packages):
-        assert result.runs == [] and result.suppressed == result.findings_total
+                 enabled_cwes=("CWE-89", "SCA"), authorized_paths=("*",))  # fmt: skip
+    packages = run_pipeline_osv(json.dumps(OSV).encode(), cfg,
+                                PipelineDeps(postgres_dsn, model, runner))  # fmt: skip
+    assert packages.findings_total == 1 and packages.runs == [] and packages.suppressed == 1
     with tenant_session(postgres_dsn, tenant) as conn:
         assert conn.execute("SELECT count(*) FROM jobs").fetchone() == (0,)
     reasons = {e["reason"] for e in entries(postgres_dsn, tenant, "triage.decision")}
-    assert "autosp can't fix PHP yet: for a person" in reasons, reasons
+    assert "autosp can't upgrade Composer packages yet: for a person" in reasons, reasons
     made = entries(postgres_dsn, tenant, "recommendation.created")
     assert set(stages) == ({"advisor"} if advise else set()) and bool(made) is advise
-    with pytest.raises(TestSetupError, match="can't verify fixes in this language"):
-        _check_test_image(cfg, deps)  # what a resumed or a verified run goes through
 
 
 def test_php_settings_and_tests_are_protected() -> None:

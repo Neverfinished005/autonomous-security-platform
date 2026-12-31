@@ -355,6 +355,15 @@ def discover(
         coverage = javascript.coverage(
             _osv_coverage(db_status(osv_cfg)[0]), follow_calls, browser_pages
         )
+    elif language == "php":
+        from autosp.php import discover as php
+
+        if codeql_repo is not None:
+            raise ValueError(CODEQL_PYTHON_ONLY)
+        sem, sarif, files = php.run_semgrep(
+            repo, runner=runner, usage=usage, job_id=job_id, scanner=scanner or load_scanner()
+        )
+        coverage = php.coverage(_osv_coverage(db_status(osv_cfg)[0]))
     else:
         sem, sarif = run_semgrep(repo, runner=runner, usage=usage, job_id=job_id,
                                  scanner=scanner or load_scanner())  # fmt: skip

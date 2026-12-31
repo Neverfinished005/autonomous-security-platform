@@ -10,8 +10,11 @@ final class State
 {
     public int $next = 0;
 
-    /** @param resource $pipe */
-    public function __construct(public readonly string $key, public $pipe, public readonly int $pid)
+    /**
+     * @param array<string, mixed> $config what the supervisor sent: the key, and own.php's settings
+     * @param resource $pipe
+     */
+    public function __construct(public readonly array $config, public $pipe, public readonly int $pid)
     {
     }
 }
@@ -22,7 +25,7 @@ final class Channel
     {
         static $state = null;
         return $state ??= new State(
-            (string) stream_get_contents(fopen('php://fd/4', 'r')),
+            json_decode((string) stream_get_contents(fopen('php://fd/4', 'r')), true),
             fopen('php://fd/3', 'w'),
             getmypid(),
         );
@@ -34,6 +37,39 @@ final class Channel
         self::state();
     }
 
+    /** Task 119, autosp's own tests only: before and after each test. In a Gate 2 run the call to
+     * mark() shows up in Xdebug's trace, signed, and splits it into tests. */
+    public static function around(string $id, string $edge): void
+    {
+        $config = self::state()->config;
+        if ($config['marks'] ?? false) {
+            static $n = 0;
+            $n++;
+            mark($n, $edge, $id, hash_hmac('sha256', "mark $n $edge $id", $config['marks']));
+        }
+    }
+
+    /** Task 119: starts recording which lines run, if RED's test asked for a line. */
+    public static function watch(): void
+    {
+        if (self::state()->config['line'] ?? false) {
+            xdebug_start_code_coverage();
+        }
+    }
+
+    public static function end(int $code): void
+    {
+        $line = self::state()->config['line'] ?? false;
+        if ($line) {
+            require_once __DIR__ . '/lines.php';
+            $ran = line_ran($line[0], $line[1], xdebug_get_code_coverage());
+            if ($ran !== null) {
+                self::send(['k' => 'lines', 'ran' => $ran]);
+            }
+        }
+        self::send(['k' => 'end', 'code' => $code]);
+    }
+
     public static function send(array $event): void
     {
         $state = self::state();
@@ -41,7 +77,7 @@ final class Channel
             return; // a fork of the suite's: only the runner's own process reports
         }
         $body = json_encode($event, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-        $line = hash_hmac('sha256', $state->next++ . " $body", $state->key) . " $body\n";
+        $line = hash_hmac('sha256', $state->next++ . " $body", $state->config['key']) . " $body\n";
         for ($at = 0; $at < strlen($line); $at += $n) {
             $n = fwrite($state->pipe, substr($line, $at));
             if ($n === false || $n === 0) {
@@ -62,6 +98,11 @@ final class Channel
     }
 }
 
+/** Seen by Xdebug, not by PHP code: see Channel::around. */
+function mark(int $n, string $edge, string $id, string $mac): void
+{
+}
+
 function fail(string $why): never
 {
     fwrite(STDERR, "autosp: $why\n");
@@ -69,6 +110,9 @@ function fail(string $why): never
 }
 
 Channel::open();
+for ($i = 0; file_exists('/tmp/autosp-trace/trace.xt'); $i++) {
+    $i < 500 ? usleep(10000) : fail('the trace was not read');
+}
 [, $runner, $dir] = $argv;
 $args = array_slice($argv, 3);
 $root = '/workspace';
@@ -86,6 +130,7 @@ $_SERVER['SCRIPT_NAME'] = $_SERVER['SCRIPT_FILENAME'] = $_SERVER['PHP_SELF'] = "
 $GLOBALS['_composer_autoload_path'] = $autoload;
 require $autoload;
 
+Channel::watch();
 $major = (int) explode('.', \PHPUnit\Runner\Version::id())[0];
 if ($major >= 10) {
     require __DIR__ . '/events.php';
@@ -98,6 +143,6 @@ if ($major >= 10) {
         define('PHPUNIT_COMPOSER_INSTALL', $autoload);
     }
     $code = (new Command9())->run($_SERVER['argv'], false);
-    Channel::send(['k' => 'end', 'code' => $code]);
+    Channel::end($code);
     exit($code);
 }

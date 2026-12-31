@@ -49,12 +49,14 @@ class LanguageChecks(Protocol):
 def checks_for(language: str) -> LanguageChecks:
     from autosp.verifier.java_checks import JAVA_CHECKS
     from autosp.verifier.javascript_checks import JAVASCRIPT_CHECKS
+    from autosp.verifier.php_checks import PHP_CHECKS
     from autosp.verifier.python_checks import PYTHON_CHECKS
 
     checks: dict[str, LanguageChecks] = {
         "python": PYTHON_CHECKS,
         "javascript": JAVASCRIPT_CHECKS,
         "java": JAVA_CHECKS,  # Task 305
+        "php": PHP_CHECKS,  # Task 119
     }
     if language == PAGE_PACK:  # Task 116 (D-127)
         from autosp.verifier.javascript_checks import PAGE_CHECKS

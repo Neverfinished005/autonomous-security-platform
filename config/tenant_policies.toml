@@ -157,6 +157,9 @@ npm_skip_install_scripts = ["core-js@3.28.0", "es5-ext@0.10.62", "es5-ext@0.10.6
 # php: "8.3", "8.4" or "8.5" (default: composer.json's, then 8.4). test_folder: where the suite is
 # started from. dependencies is always "auto" (composer.lock). services: "mysql" or "postgres", and
 # "redis" as for JavaScript. All logins are the public repos' own test values.
+# Task 119 (D-131): test_exclude names tests to leave out, each of which must exist: the repo is then
+# READY (narrowed) and every name is listed. These need the internet, a PDF service or fail upstream.
+# built_files: a folder outside the repo with front-end files you built, pinned by its sha256.
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/PrivateBin"]
 language = "php"
 test_runner = "phpunit"
@@ -166,12 +169,22 @@ test_folder = "tst"
 language = "php"
 test_runner = "phpunit"
 test_args = ["-c", "tests/units.sqlite.xml"]
+test_exclude = ["KanboardTests\\units\\FunctionTest::testSanitizePath"]
 
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/demo"]
+# built_files = "/path/to/the/build"  # made by the operator, outside the repo; see tasks/119
+# built_files_sha256 = "08dd5e3e754e8ac072669d7a3d575455e3c7879f06f77dfcf6c8ed4e155696eb"
 language = "php"
 test_runner = "phpunit"
 
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/laravel.io"]
+test_exclude = [
+  'P\Tests\Feature\AuthTest::__pest_evaluable_users_can_register',
+  'P\Tests\Feature\AuthTest::__pest_evaluable_users_cannot_reset_their_password_when_it_has_been_compromised_in_data_leaks',
+  'P\Tests\Feature\SettingsTest::__pest_evaluable_users_cannot_update_their_password_when_it_has_been_compromised_in_data_leaks',
+]
+# built_files = "/path/to/the/build"  # made by the operator, outside the repo; see tasks/119
+# built_files_sha256 = "e51263192da7222c5561ab1c0a05198cd54c3b1da93f2eef18aa440552058807"
 language = "php"
 test_runner = "pest"
 services = ["mysql"]
@@ -182,6 +195,18 @@ service_database = "testing"
 test_env = { DB_PASSWORD = "secret" }
 
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/solidtime"]
+test_exclude = [
+  'Tests\Unit\Endpoint\Api\V1\TimeEntryEndpointTest::test_aggregate_export_endpoints_can_create_a_pdf_report',
+  'Tests\Unit\Endpoint\Api\V1\TimeEntryEndpointTest::test_aggregate_export_endpoints_can_create_a_pdf_report_as_employee_role_with_show_billable_rate',
+  'Tests\Unit\Endpoint\Api\V1\TimeEntryEndpointTest::test_aggregate_export_endpoints_can_create_a_pdf_report_as_employee_role_without_show_billable_rate',
+  'Tests\Unit\Endpoint\Api\V1\TimeEntryEndpointTest::test_aggregate_export_endpoints_can_create_a_pdf_report_grouped_by_date',
+  'Tests\Unit\Endpoint\Api\V1\TimeEntryEndpointTest::test_aggregate_export_endpoints_can_create_a_pdf_report_grouped_by_week_spanning_new_year',
+  'Tests\Unit\Endpoint\Api\V1\TimeEntryEndpointTest::test_index_export_endpoint_can_create_a_detailed_time_entry_report_in_format_pdf',
+  'Tests\Unit\Endpoint\Api\V1\TimeEntryEndpointTest::test_index_export_endpoint_can_create_a_detailed_time_entry_report_in_format_pdf_as_employee_role_with_show_billable_rate',
+  'Tests\Unit\Endpoint\Api\V1\TimeEntryEndpointTest::test_index_export_endpoint_can_create_a_detailed_time_entry_report_in_format_pdf_as_employee_role_without_show_billable_rate',
+]
+# built_files = "/path/to/the/build"  # made by the operator, outside the repo; see tasks/119
+# built_files_sha256 = "be5c65ced5d409dadfda04dd34ecc6ba4720f9b567fe180822887de85d83d77c"
 language = "php"
 test_runner = "phpunit"
 services = ["postgres"]
@@ -193,10 +218,33 @@ test_setup = [["cp", ".env.ci", ".env"], ["php", "artisan", "key:generate"],
   ["php", "artisan", "passport:keys"]]
 
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/koel"]
+test_exclude = [
+  'Tests\Feature\KoelPlus\Ai\SubscribeToPodcastToolTest::reportAFeedThatCannotBeRead',
+  'Tests\Feature\KoelPlus\Ai\SubscribeToPodcastToolTest::reportAnApplePodcastsLinkWithoutAFeed',
+  'Tests\Feature\KoelPlus\Ai\SubscribeToPodcastToolTest::reportAnExistingSubscription',
+  'Tests\Feature\KoelPlus\Ai\SubscribeToPodcastToolTest::subscribeToAFeed',
+  'Tests\Feature\KoelPlus\GuestTest::cannotSubscribeToPodcasts',
+  'Tests\Feature\KoelPlus\ThemeTest::createTheme',
+  'Tests\Unit\Services\Network\NetworkTest::acceptsPublicHost',
+  'Tests\Unit\Services\Network\NetworkTest::isSafeUrlAcceptsPublicHttpUrl',
+  'Tests\Unit\Services\Network\NetworkTest::resolveToPublicIpsReturnsIpsForPublicHost',
+]
 language = "php"
 test_runner = "phpunit"
 test_setup = [["cp", ".env.example", ".env"], ["php", "artisan", "key:generate"]]
 
 [tenant."19914b7f-c4b8-47a0-8f03-186c40eca376".repo."php/phpmyadmin"]
+test_exclude = [
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testCreate#0',
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testCreate#3',
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testCreate#4',
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testCurl#0',
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testCurl#3',
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testCurl#4',
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testFopen#0',
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testFopen#3',
+  'PhpMyAdmin\Tests\Utils\HttpRequestTest::testFopen#4',
+  'PhpMyAdmin\Tests\VersionInformationTest::testGetLatestVersion',
+]
 language = "php"
 test_runner = "phpunit"

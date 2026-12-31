@@ -1,0 +1,17 @@
+# CWE-89 PHP additions v1 (Task 119, D-130). Read after cwe89.txt for PHP only; the same rules.
+# MySQL's backslash escapes, what addslashes() and a wrong character set miss, numbers and lists
+# written without quotes, sort orders, and PDO's own placeholders.
+\' OR 1=1 -- -
+\\' OR '1'='1
+' OR 1=1 -- -
+1 OR 1=1
+0) OR (1=1
+0) UNION SELECT 1,2,3 -- -
+id DESC, (SELECT 1)
+(CASE WHEN 1=1 THEN 1 ELSE 2 END)
+$$ OR 1=1 --
+'::text OR '1'='1
+` OR `1`=`1
+' OR ? -- 
+:id OR 1=1
+¿' OR 1=1 -- 

@@ -1,0 +1,7 @@
+# CWE-78 PHP additions v1 (Task 119, D-130). Read after cwe78.txt for PHP only; the same rules.
+# What escapeshellcmd() leaves: spaces make new arguments, and a pair of quotes stays.
+x -o /tmp/autosp-pwned
+x --output=/tmp/autosp-pwned
+x' -o /tmp/autosp-pwned '
+"x" "y"
+%0Aid

@@ -22,7 +22,7 @@ final class Events implements \PHPUnit\Event\Tracer\Tracer
             $tests = $event->testSuite()->tests()->asArray();
             Channel::send(['k' => 'plan', 'ids' => array_map(fn($t) => $t->id(), $tests)]);
         } elseif ($kind === 'Application' && $name === 'Finished') {
-            Channel::send(['k' => 'end', 'code' => $event->shellExitCode()]);
+            Channel::end($event->shellExitCode());
         }
     }
 
@@ -41,6 +41,9 @@ final class Events implements \PHPUnit\Event\Tracer\Tracer
 
     private function test(string $name, Event $event): void
     {
+        if ($name === 'PreparationStarted' || $name === 'Finished') {
+            Channel::around($event->test()->id(), $name === 'Finished' ? 'end' : 'start');
+        }
         $status = [
             'Passed' => 'passed', 'Failed' => 'failed', 'Errored' => 'errors',
             'Skipped' => 'skipped', 'MarkedIncomplete' => 'skipped',

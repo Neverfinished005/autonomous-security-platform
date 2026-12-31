@@ -11,12 +11,13 @@ import json
 import re
 import tomllib
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from autosp.deps import DepsError, prepared
 from autosp.node.build import BUILD_FAILED
+from autosp.php.runners import name_filter
 from autosp.sandbox import SandboxResult, SandboxSpec
 from autosp.sandbox import run as sandbox_run
 from autosp.sandbox.docker_runner import EXTRA_SERVICES, SETUP_FAILED, WORKSPACE_MIB, run_fetch
@@ -163,6 +164,32 @@ def outcomes(output: str) -> dict[str, str]:
     return found
 
 
+def _left_out_tests(report: Report, raw: SandboxResult, names: tuple[str, ...]) -> None:
+    """Task 119 (D-131): each test left out by name must exist; what it does here is said. Read
+    from the whole result: the text kept of a run is cut, which would hide some of the names."""
+    from autosp.php.runners import results
+
+    found: dict[str, set[str]] = {}
+    for one in results(raw.stdout) or []:
+        test, result = one["name"], one["status"]
+        name = next(
+            (n for n in names if re.fullmatch(re.escape(n) + r"(?:[# ].*)?", test, re.S)), ""
+        )
+        found.setdefault(name, set()).add(result)
+    missing = [n for n in names if n not in found]
+    passing = [n for n in names if n not in missing and not found[n] & {"failed", "errors"}]
+    detail = f"{len(names)} tests left out by name"
+    if passing:
+        detail += f"; {len(passing)} of them pass here: {', '.join(passing[:5])}"
+    report.steps.append(Step("left out", "FAIL" if missing else "PASS", detail))
+    if missing:
+        report.exit_code = NOT_READY
+        report.cause = (
+            f"test_exclude names tests this suite does not have: {', '.join(missing[:5])}"
+        )
+        report.fix = "correct or remove those names in test_exclude"
+
+
 def installed(record: dict[str, Any]) -> str:
     """One line on what the dependencies step installed (Python wheels, npm packages or jars)."""
     if "jars" in record:  # Task 303
@@ -170,7 +197,10 @@ def installed(record: dict[str, Any]) -> str:
     if "composer" in record:  # Task 118 (D-129)
         line = f"{len(record['composer'])} Composer packages, each checked against its commit"
         plugins = record["plugins_not_run"]
-        return line + (f"; plugins not run: {', '.join(plugins)}" if plugins else "")
+        line += f"; plugins not run: {', '.join(plugins)}" if plugins else ""
+        if mine := record.get("built_files"):  # Task 119 (D-131)
+            line += f"; {mine['files']} built front-end files (sha256 {mine['sha256'][:12]})"
+        return line
     if "packages" not in record:
         return f"{len(record['wheels'])} wheels installed"
     line = f"{len(record['packages'])} npm packages installed"
@@ -553,6 +583,19 @@ def check(
                 ).run
                 for _ in range(2)
             ]  # fmt: skip
+            left = ready.exclude if _usable(runs[0]) else ()
+            alone: list[SandboxResult] = []
+            if left:  # Task 119 (D-131): the tests left out by name, and only those
+
+                def kept(spec: SandboxSpec) -> SandboxResult:
+                    alone.append(runner(spec))
+                    return alone[-1]
+
+                only = replace(ready, exclude=(), args=(*name_filter(left, True), *ready.args))
+                measure_baseline(
+                    repo, job_id="check-repo", finding_id="-", usage=UsageLog(), runner=kept,
+                    plan=only,
+                )  # fmt: skip
             others = [  # Task 116 (D-125): once, only if the picked package's own suite passes
                 (p, measure_baseline(
                     repo, job_id="check-repo", finding_id="-", usage=UsageLog(),
@@ -591,6 +634,8 @@ def check(
         report.fix = "the suite must give the same result twice in a row"
         return report
     report.steps.append(Step("stable", "PASS", "same result on the second run"))
+    if plan.exclude:
+        _left_out_tests(report, alone[-1], plan.exclude)
     for path, run in others:
         usable = _usable(run)
         report.steps.append(Step(f"workspace {path}", "PASS" if usable else "FAIL", _counts(run)))

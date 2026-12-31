@@ -52,10 +52,12 @@ final class Listener9 implements TestListener
     public function startTest(Test $test): void
     {
         $this->quiet = false;
+        Channel::around(self::id($test), 'start');
     }
 
     public function endTest(Test $test, float $time): void
     {
+        Channel::around(self::id($test), 'end');
         if (!$this->quiet) {
             Channel::test(self::id($test), 'passed');
         }

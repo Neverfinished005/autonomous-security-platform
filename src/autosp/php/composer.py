@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from autosp.deps import DepsError
+from autosp.php import built
 from autosp.php.images import AUTOSP_DIR, composer_image, read_json
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace, readable_by_sandbox
 from autosp.sandbox import run as sandbox_run
@@ -431,7 +432,7 @@ def prepared(
         if plan.runner == "pest":
             with (vendor / "pest-plugins.json").open("x", encoding="utf-8") as f:
                 json.dump(pest_plugins(lock), f)
-        record = {
+        record: dict[str, Any] = {
             "sources": [{"path": LOCK, "sha256": lock.sha256}],
             "php": plan.php,
             "composer": [
@@ -439,4 +440,10 @@ def prepared(
             ],
             "plugins_not_run": [p.name for p in lock.packages if p.kind == "composer-plugin"],
         }
-        yield replace(plan, deps_dir=str(vendor)), record
+        ready = replace(plan, deps_dir=str(vendor))
+        if plan.built_files:  # Task 119 (D-131)
+            (dest / "built").mkdir()
+            paths = built.stage(Path(plan.built_files), plan.built_sha256, repo, dest / "built")
+            ready = replace(ready, built_dir=str(dest / "built"), built_paths=tuple(paths))
+            record["built_files"] = {"sha256": plan.built_sha256, "files": len(paths)}
+        yield ready, record

@@ -1,0 +1,125 @@
+# Pinned Semgrep CE rule for PHP's Gate 3 re-scan and --scan (Task 119, D-130; like
+# ../javascript/cwe89.yml). Offline only; never fetched.
+# Cases: testapps/rule_cases/cwe89_cases.php (// ruleid / // ok).
+#
+# INPUT is any value a caller or a request can choose: a function parameter, a superglobal, or a
+# Laravel or Symfony request's data. SQL is text built from INPUT by `.`, `.=`, "...$x..." or
+# sprintf(), inline or through variables. Only SQL that reaches a query call is reported: a wrapper
+# that passes its own parameter straight on builds no SQL. The *Raw methods and DB::raw() take a
+# part of a query, so there a bare INPUT is reported too. (int), intval() and count() clear it;
+# escaping functions (quote, real_escape_string, addslashes) don't: a bound value is the fix.
+# Cache keys are not SQL: get, set, remember and the like are not query calls.
+rules:
+  - id: autosp.cwe89.php-sql-built-from-strings
+    message: SQL text built from a caller- or request-controlled value reaches a database query call (CWE-89)
+    severity: ERROR
+    languages: [php]
+    metadata: {cwe: CWE-89}
+    mode: taint
+    pattern-sources: 
+      - label: INPUT
+        patterns:
+          - pattern-either:
+              - pattern-inside: 'function $FUNC(..., $ARG, ...) { ... }'
+              - pattern-inside: 'function (..., $ARG, ...) { ... }'  # arrow functions too
+          - focus-metavariable: $ARG
+          - metavariable-regex: {metavariable: $ARG, regex: '^\$'}
+      - label: INPUT
+        patterns:
+          - pattern: $G
+          - metavariable-regex: {metavariable: $G, regex: '^\$_(GET|POST|REQUEST|COOKIE|SERVER|FILES)$'}
+      - label: INPUT
+        pattern-either:
+          - pattern: request(...)
+          - pattern: Request::$M(...)
+          - pattern: Input::$M(...)
+          - patterns:
+              - pattern-either: [pattern: $R->$M(...), pattern: $R->$P->$M(...), pattern: $R->$M]
+              - metavariable-regex: {metavariable: $R, regex: '^\$(this->)?(request|req)$'}
+      - label: SQL
+        requires: INPUT
+        pattern-either:
+          - pattern: $A . $B
+          - pattern: '"...$X..."'
+          - pattern: sprintf(...)
+          - pattern: vsprintf(...)
+          - pattern: str_replace(...)
+          - pattern: strtr(...)
+          - pattern: implode(...)
+    pattern-propagators:
+      - {pattern: $S .= $X, from: $X, to: $S}
+      - {pattern: '$L[] = $X', from: $X, to: $L}
+      - {pattern: 'foreach ($L as $X) { ... }', from: $L, to: $X}
+      - {pattern: 'foreach ($L as $K => $X) { ... }', from: $L, to: $X}
+    pattern-sanitizers:
+      - patterns:  # a list of "?" of the right length
+          - pattern: array_map($F, ...)
+          - metavariable-regex: {metavariable: $F, regex: '^(?:static\s+)?fn\s*\([^()]*\)\s*=>\s*(?:"[^"$]*"|''[^'']*'')$'}
+      - patterns:  # one entry of a constant list
+          - pattern: $C::$K[$X]
+          - metavariable-regex: {metavariable: $K, regex: '^[A-Z][A-Z0-9_]*$'}
+      - pattern-either:
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: count(...)
+          - pattern: str_repeat("...", ...)
+          - pattern: array_fill($N, $C, "...")
+    pattern-sinks:
+      - requires: SQL
+        patterns:
+          - pattern-either:
+              - pattern: $DB->$EXEC($Q, ...)
+              - pattern: $C::$EXEC($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: (?i)^(query|exec|prepare|select|selectOne|statement|unprepared|affectingStatement|scalar|cursor|multi_query|real_query|execute_query|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchAllNumeric|fetchNumeric|fetchOne|fetchFirstColumn|createQuery|createNativeQuery)$
+      - requires: SQL
+        patterns:
+          - pattern: DB::$EXEC($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex: {metavariable: $EXEC, regex: '^(insert|update|delete)$'}
+      - requires: SQL
+        patterns:
+          - pattern-either:
+              - pattern: mysqli_query($L, $Q, ...)
+              - pattern: mysqli_prepare($L, $Q)
+              - pattern: mysqli_multi_query($L, $Q)
+              - pattern: mysqli_real_query($L, $Q)
+              - pattern: pg_query($L, $Q)
+              - pattern: pg_query($Q)
+              - pattern: pg_prepare($L, $N, $Q)
+              - pattern: pg_query_params($L, $Q, ...)
+              - pattern: pg_send_query($L, $Q)
+          - focus-metavariable: $Q
+      - requires: INPUT
+        patterns:
+          - pattern-either:
+              - pattern: $DB->$RAW($Q, ...)
+              - pattern: $C::$RAW($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $RAW
+              regex: ^(whereRaw|orWhereRaw|orderByRaw|groupByRaw|havingRaw|orHavingRaw|selectRaw|fromRaw)$
+      - requires: INPUT
+        patterns:
+          - pattern-either: [pattern: 'DB::raw($Q)', pattern: 'new Expression($Q)']
+          - focus-metavariable: $Q
+      - requires: SQL
+        patterns:
+          - pattern-either:
+              - pattern: $QB->$PART($Q, ...)
+          - focus-metavariable: $Q
+          - metavariable-regex:
+              metavariable: $PART
+              regex: ^(andWhere|orWhere|addOrderBy|addSelect|andHaving|orHaving)$
+      - requires: SQL
+        patterns:  # Doctrine's where("t.name = '...'"); Laravel's where('name', $x) has two arguments
+          - pattern: $QB->$PART($Q)
+          - pattern-not: $QB->$PART(function (...) { ... })
+          - pattern-not: '$QB->$PART([...])'
+          - focus-metavariable: $Q
+          - metavariable-regex: {metavariable: $PART, regex: '^(where|having|orderBy|groupBy)$'}
