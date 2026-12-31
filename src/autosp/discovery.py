@@ -428,6 +428,8 @@ def discover(
             get=github_get, image_ok=codeql_image_ok,
         )  # fmt: skip
         scanners.append(cq_run)
+    if language == "php":  # Task 120: often two databases, npm's and Packagist's (it needs 2 GB)
+        osv_cfg = replace(osv_cfg, memory="3g")
     dep, osv_raw = run_osv(repo, runner=runner, usage=usage, job_id=job_id, cfg=osv_cfg)
     scanners.append(dep)
     ran = cq_cfg if codeql_sarif is not None else None
@@ -454,6 +456,9 @@ def discover(
     if found.sarif is not None:
         found.code_findings = parse_sarif(found.sarif, assessment_id).findings
     if osv_raw is not None:
-        found.dependency_findings = [f for f, _ in parse_osv(osv_raw, assessment_id, repo)]
+        ecosystem = "Packagist" if language == "php" else "PyPI"
+        found.dependency_findings = [
+            f for f, _ in parse_osv(osv_raw, assessment_id, repo, ecosystem)
+        ]
         dep.findings = len(found.dependency_findings)
     return found

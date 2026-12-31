@@ -148,6 +148,7 @@ def scan_manifest(
         # A copy per scan, of the lock's ecosystem only (D-108: npm's is 226 MB, PyPI's 39 MB).
         npm_locks = ("package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock")
         eco = "npm" if manifest_name in npm_locks else "PyPI"  # pnpm and yarn: Task 104
+        eco = "Packagist" if manifest_name == "composer.lock" else eco  # Task 120
         part = Path("osv-scalibr") / eco
         if (cfg.db_dir / part).is_dir():
             shutil.copytree(cfg.db_dir / part, ws / "db" / part)

@@ -59,8 +59,31 @@ def semver_key(v: str) -> tuple[Any, ...]:
     return (int(m[1]), int(m[2]), int(m[3]), 0 if pre else 1, pre)
 
 
+_COMPOSER = re.compile(
+    r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?"
+    r"(?:[._-]?(stable|alpha|a|beta|b|rc|patch|pl|p)[.-]?(\d+)?)?",
+    re.I,
+)
+_STABILITY = {"a": -3, "alpha": -3, "b": -2, "beta": -2, "rc": -1, "p": 1, "pl": 1, "patch": 1}
+
+
+def composer_key(v: str) -> tuple[Any, ...]:
+    """Composer's order for released versions; a branch (dev-main, 1.x-dev) has none (Task 120)."""
+    m = _COMPOSER.fullmatch(v)
+    if m is None:
+        raise UpgradeRefused(f"cannot compare version {v[:60]!r} as a Composer release")
+    numbers = tuple(int(m[i] or 0) for i in range(1, 5))
+    return (*numbers, _STABILITY.get((m[5] or "").lower(), 0), int(m[6] or 0))
+
+
+_KEYS: dict[str, Callable[[str], tuple[Any, ...]]] = {
+    "npm": semver_key,
+    "Packagist": composer_key,
+}
+
+
 def key_for(ecosystem: str) -> Callable[[str], tuple[Any, ...]]:
-    return semver_key if ecosystem == "npm" else version_key
+    return _KEYS.get(ecosystem, version_key)
 
 
 @dataclass(frozen=True)
@@ -134,6 +157,12 @@ def plan_upgrade(
         return npm_relock.plan_npm(
             sca, repo, major_jumps=major_jumps, tests=tests or TestPlan(language="javascript")
         )
+    if sca.ecosystem == "Packagist":  # Task 120 (D-136)
+        from autosp.php import relock as composer_relock
+        from autosp.testplan import TestPlan
+
+        plan = tests or TestPlan("phpunit", language="php", dependencies=("auto",))
+        return composer_relock.plan_composer(sca, repo, major_jumps=major_jumps, tests=plan)
     manifest = repo / sca.manifest
     if not sca.manifest or not manifest.is_file():
         raise UpgradeRefused(f"manifest {sca.manifest!r} not found")

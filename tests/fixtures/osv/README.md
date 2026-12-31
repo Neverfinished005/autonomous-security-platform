@@ -22,3 +22,7 @@
   fixed in 4.18.1), the only real lodash case that upgrades to a version with no advisory.
 - `db/osv-scalibr/npm/all.zip`: the 13 **real** npm advisories that name lodash or minimist, from
   the 2026-12-24 npm database (226 MB in full), for the npm re-scan tests. No synthetic entry.
+- `osv_composer_real.json`: **real** osv-scanner 2.7.0 output for testapps/php_upgrade_app
+  (Packagist database of 2026-12-31; Task 120): guzzlehttp/psr7 2.4.4.
+- `db/osv-scalibr/Packagist/all.zip`: the 6 **real** Packagist advisories that name
+  guzzlehttp/psr7, from the same database. No synthetic entry.

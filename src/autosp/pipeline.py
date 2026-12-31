@@ -437,20 +437,6 @@ def run_pipeline(sarif: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pipel
     return PipelineResult(ingest.raw_sha256, len(ingest.findings), len(result.suppressed), runs)
 
 
-def _advice_only(
-    cfg: PipelineConfig, deps: PipelineDeps, raw: bytes, findings: list[Finding]
-) -> PipelineResult:
-    """Task 118 (D-129): autosp upgrades no Composer package. Each such finding is recorded for a
-    person, with a recommendation if the operator asked for advice; no test runs, no patch is
-    written, no job starts, so none can become VERIFIED_FIXED."""
-    raw_sha = hashlib.sha256(raw).hexdigest()
-    none = replace(cfg, enabled_cwes=())
-    result = _record_assessment(none, deps, raw_sha, len(raw), findings, [])
-    if cfg.advise:
-        _recommend_unsupported(cfg, deps, result)
-    return PipelineResult(raw_sha, len(findings), len(result.suppressed), [])
-
-
 def _ingest(sarif: bytes, cfg: PipelineConfig) -> IngestResult:
     """Task 307: a rule tagged with several CWEs is classed by the first enabled one, and a
     scanner's absolute paths are made relative to the repository being fixed."""
@@ -715,14 +701,10 @@ def run_pipeline_osv(osv: bytes, cfg: PipelineConfig, deps: PipelineDeps) -> Pip
         raise ScopeError("no authorization basis recorded for this assessment")
     if not cfg.repo.is_dir():
         raise ScopeError(f"repository {cfg.repo} is not available")
-    if cfg.tests.on_php:
-        _check_model_repo(cfg, deps)
-        found = [f for f, _ in parse_osv(osv, cfg.assessment_id, cfg.repo, "Packagist")]
-        return _advice_only(cfg, deps, osv, found)
     _check_test_image(cfg, deps)
 
-    # D-108: a JavaScript repo's npm findings (TypeScript later), PyPI otherwise
-    ecosystem = "npm" if cfg.tests.language == "javascript" else "PyPI"
+    # D-108: a JavaScript repo's npm findings (TypeScript later); D-136: a PHP repo's Composer ones
+    ecosystem = {"javascript": "npm", "php": "Packagist"}.get(cfg.tests.language, "PyPI")
     pairs = parse_osv(osv, cfg.assessment_id, cfg.repo, ecosystem)
     raw_sha = hashlib.sha256(osv).hexdigest()
     findings = [f for f, _ in pairs]
@@ -757,11 +739,6 @@ def _record_assessment(
         TriagePolicy(
             allow_globs=cfg.authorized_paths,
             enabled_cwes=frozenset(cfg.enabled_cwes),
-            unsupported=(
-                "autosp can't upgrade Composer packages yet: for a person"
-                if cfg.tests.on_php and not cfg.enabled_cwes
-                else ""
-            ),
         ),
     )
     tid = str(cfg.tenant_id)
