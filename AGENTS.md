@@ -39,7 +39,7 @@
 - `scripts/verify.sh`            the one evidence command; CI runs it too
 - `src/autosp/dashboard/`        read-only dashboard API (`python -m autosp dashboard`)
 - `src/autosp/java/`, `docker/java-test/`  Java pack: images, version choice, launcher (tasks/300)
-- `src/autosp/php/`, `docker/php-test/`  PHP pack: images, Composer packages, runners (tasks/118)
+- `src/autosp/php/`, `docker/php-test/`  PHP pack: images, Composer, runners, fix guard, `--scan` (tasks/118, 119)
 - `dashboard/`                   the dashboard web app (`npm install && npm run build`)
 
 ## Routing table
@@ -64,7 +64,7 @@ Three people work on this repo at once, each with Claude. Before starting on a l
   tsconfig, type checks). Don't build separate Node parts. If something is missing from the base,
   ask the founder.
 - **Java (Yug):** separate pack.
-- **PHP (founder):** separate pack (tasks/118), in the founder's number range.
+- **PHP (founder):** separate pack (tasks/118, 119), in the founder's number range.
 - **Number ranges:** founder tasks 100-199 and D-100 to D-199; Rudra 200-299 and D-200 to D-299;
   Yug 300-399 and D-300 to D-399. Existing numbers stay. No script or test needs consecutive
   numbers (checked 2026-12-22).
