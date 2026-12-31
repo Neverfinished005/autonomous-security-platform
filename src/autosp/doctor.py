@@ -22,6 +22,7 @@ from autosp.github.app_auth import make_app_jwt
 from autosp.github.client import GitHubClient, GitHubError
 from autosp.java.images import java_image_tag, load_java_images
 from autosp.node.images import load_node_images, node_image_tag
+from autosp.php.images import load_php_images, php_image_tag
 from autosp.tenant_policy import DEFAULT_PATH as TENANT_POLICIES
 from autosp.testplan import TOOLS, image_tag, load_images, tool_image
 from autosp.verifier.osv_rescan import OsvConfig, db_status, load_osv
@@ -228,6 +229,27 @@ def check_local_tools(docker: Docker = _docker, osv: OsvConfig | None = None) ->
     return checks
 
 
+def check_php_images(docker: Docker = _docker) -> Check:
+    """Task 118: needed only for PHP repos, so never a FAIL."""
+    phps, name = load_php_images(), "php test images"
+    try:
+        absent = [
+            m
+            for m, img in phps.items()
+            if docker(["image", "inspect", php_image_tag(img)]).returncode
+        ]
+    except (OSError, subprocess.TimeoutExpired):
+        absent = list(phps)
+    if absent:
+        return Check(name, "SKIP", f"missing PHP {', '.join(absent)}; needed only for PHP repos "
+                     "(run scripts/setup-test-images.sh php)")  # fmt: skip
+    return Check(name, "PASS", f"PHP {', '.join(phps)} built")
+
+
+def check_tools() -> list[Check]:
+    return [*check_local_tools(), check_php_images()]
+
+
 def check_notifications(
     path: Path = TENANT_POLICIES, environ: Mapping[str, str] = os.environ
 ) -> list[Check]:
@@ -248,7 +270,7 @@ def check_notifications(
 
 def run_checks(
     api: str = GITHUB_API,
-    local: Callable[[], list[Check]] = check_local_tools,
+    local: Callable[[], list[Check]] = check_tools,
     notifications: Callable[[], list[Check]] = check_notifications,
 ) -> list[Check]:
     key_check, pem = check_private_key()

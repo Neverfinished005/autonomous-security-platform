@@ -1,0 +1,22 @@
+# PHP versions autosp runs a PHP repo's tests on (Task 118, D-129). One digest-pinned official
+# base per version; scripts/setup-test-images.sh builds the autosp-php image (base + extensions,
+# Composer and autosp's runner files, docker/php-test/) and checks `version` against PHP's own.
+# A repo asking for another version is refused, never run on one of these. Digests and versions
+# read from the pulled images on 2026-12-31.
+[images."8.3"]
+base = "php:8.3-cli@sha256:19b402dd653a148ab6f93d2d7e001d17dab084563d6236c357539e105947e6be"
+version = "8.3.38"
+
+[images."8.4"]
+base = "php:8.4-cli@sha256:d651ca5519da2540f5c7c90488f6e6296a8a768abe6d379a6f53b73d5c413b89"
+version = "8.4.29"
+
+[images."8.5"]
+base = "php:8.5-cli@sha256:71fd4f9b2dfdc0d9398a8f5ee2318c71d94cbc5c21c4bb5f74e1d5e38732a807"
+version = "8.5.14"
+
+# Composer goes into the images above and installs with no network. Its own image, which has git,
+# fetches the packages (autosp.php.composer).
+[composer]
+base = "composer:2@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e"
+version = "2.11.4"

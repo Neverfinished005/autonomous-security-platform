@@ -26,6 +26,7 @@ from autosp.testplan import (
     MAX_TEST_MEMORY_MB,
     NO_TESTS,
     NODE_LANGUAGES,
+    PHP_LANGUAGES,
     TEST_MEMORY_MB,
     TestPlan,
     TestSetupError,
@@ -155,7 +156,8 @@ def outcomes(output: str) -> dict[str, str]:
     for m in _NODE_TEST_LINE.finditer(output):
         try:
             t = json.loads(m[1])
-            found[f"{t['file']} > {t['name']}"] = _NODE_STATUS.get(t["status"], "ERROR")
+            name = f"{t['file']} > {t['name']}" if "file" in t else t["name"]
+            found[name] = _NODE_STATUS.get(t["status"], "ERROR")
         except (ValueError, KeyError, TypeError):
             continue
     return found
@@ -165,6 +167,10 @@ def installed(record: dict[str, Any]) -> str:
     """One line on what the dependencies step installed (Python wheels, npm packages or jars)."""
     if "jars" in record:  # Task 303
         return f"{len(record['jars'])} jars from autosp-java.lock ({record['hashes']})"
+    if "composer" in record:  # Task 118 (D-129)
+        line = f"{len(record['composer'])} Composer packages, each checked against its commit"
+        plugins = record["plugins_not_run"]
+        return line + (f"; plugins not run: {', '.join(plugins)}" if plugins else "")
     if "packages" not in record:
         return f"{len(record['wheels'])} wheels installed"
     line = f"{len(record['packages'])} npm packages installed"
@@ -325,11 +331,14 @@ def diagnose(
         return node_cause
     if plan.on_node and run.ran == 0:
         return _node_nothing_ran(run, plan)
-    if plan.on_java:  # Task 303: Java's causes, then the shared failures line below
-        from autosp.java.repo_check import diagnose as java_diagnose
+    if plan.on_java or plan.on_php:  # Task 303, 118: own causes, then the failures line below
+        if plan.on_php:
+            from autosp.php.repo_check import diagnose as own_diagnose
+        else:
+            from autosp.java.repo_check import diagnose as own_diagnose
 
-        if (java_cause := java_diagnose(run, plan))[0]:
-            return java_cause
+        if (own_cause := own_diagnose(run, plan))[0]:
+            return own_cause
         bad = sorted(t for t, o in outcomes(out).items() if o in _BAD)
         names = f": {', '.join(bad[:5])}{' ...' if len(bad) > 5 else ''}" if bad else ""
         return (
@@ -398,6 +407,9 @@ def sources(repo: Path, settings: dict[str, Any], flags: dict[str, Any]) -> str:
         if java is None:
             java = ".java-version" if (repo / ".java-version").is_file() else "pom.xml or default"
         return f"runner from {runner}; Java from {java}"
+    if (flags.get("language") or settings.get("language")) in PHP_LANGUAGES:
+        php = origin("php", "php") or "composer.json or default"
+        return f"runner from {runner}; PHP from {php}"
     if (flags.get("language") or settings.get("language")) in NODE_LANGUAGES:
         node = origin("node", "node")
         if node is None:

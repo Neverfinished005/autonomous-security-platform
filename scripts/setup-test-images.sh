@@ -9,6 +9,7 @@
 #        bash scripts/setup-test-images.sh node [22 24 ...]  (Node images only)
 #        bash scripts/setup-test-images.sh browser           (the headless browser, D-127)
 #        bash scripts/setup-test-images.sh java [17 21 25]   (Java images only)
+#        bash scripts/setup-test-images.sh php [8.3 8.4 8.5]  (PHP images only, D-129)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ "${1:-}" = "java" ]; then
@@ -18,6 +19,16 @@ import sys
 from autosp.java.images import build_java_image, load_java_images
 for major in sys.argv[1:] or list(load_java_images()):
     print("setup-test-images: java", major, "ready as", build_java_image(major), flush=True)
+' "$@"
+  exit 0
+fi
+if [ "${1:-}" = "php" ]; then
+  shift
+  uv run python -c '
+import sys
+from autosp.php.images import build_php_image, load_php_images
+for minor in sys.argv[1:] or list(load_php_images()):
+    print("setup-test-images: php", minor, "ready as", build_php_image(minor), flush=True)
 ' "$@"
   exit 0
 fi
@@ -59,4 +70,5 @@ if [ $# -eq 0 ]; then
   bash scripts/setup-test-images.sh node
   bash scripts/setup-test-images.sh browser
   bash scripts/setup-test-images.sh java
+  bash scripts/setup-test-images.sh php
 fi

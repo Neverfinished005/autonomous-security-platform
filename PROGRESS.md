@@ -3,6 +3,15 @@
 Resume from: AGENTS.md, then this file.
 
 ## Done
+- 2026-12-31, Task 118 (D-129), PHP pack, first stage, one push, no model called: autosp can run and
+  check PHP suites (PHPUnit 9.6+, Pest; PHP 8.3 to 8.5) and nothing more. Off until the operator sets
+  `language = "php"`; no PHP finding can start a job or be VERIFIED_FIXED. Composer packages are
+  fetched by commit id and installed with no script or plugin. Results come from a separate
+  supervisor process. Trial on seven public repos: the same results as plain Docker on 5, the rest
+  differ only where a test needs the internet or writes into `vendor`. check-repo: PrivateBin READY,
+  six NOT READY, each with its reason. Shared code: testplan.py, deps.py, check_repo.py, cli.py,
+  docker_runner.py, pipeline.py, triage.py, policy.py, doctor.py, tenant_policy.py. tasks/118, which
+  also lists what isn't covered. Next, not started: the tracer, verifier checks and `--scan` for PHP.
 - 2026-12-29, Task 112 (D-119, amends D-044 for JavaScript), one push, no model called: `--scan`
   finds SQL injection and XSS in server-side JavaScript with autosp's own two rules, picked by the
   language setting (`autosp scan` gets `--language` and `--repo-policy`). Test, bundled, browser and

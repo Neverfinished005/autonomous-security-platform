@@ -30,6 +30,7 @@ from autosp.sandbox.docker_runner import (
     NODE_MODULES_TARGET,
     SERVICE_PORTS,
     SERVICES,
+    VENDOR_TARGET,
     WORKSPACE_MIB,
     Mount,
     ServiceLogin,
@@ -78,6 +79,11 @@ DEFAULT_JAVA = "21"
 JAVA_ENV_RESERVED = re.compile(
     r"JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|CLASSPATH|JAVA_HOME|MAVEN_.*|GRADLE_.*", re.I
 )
+# Task 118, D-129: languages whose tests run on autosp's PHP images. autosp fixes no PHP.
+PHP_LANGUAGES = frozenset({"php"})
+DEFAULT_PHP = "8.4"
+# What PHP or Composer would read as settings.
+PHP_ENV_RESERVED = re.compile(r"PHPRC|PHP_INI_SCAN_DIR|COMPOSER(?:_.*)?|PHPUNIT_.*", re.I)
 MAX_ENV, MAX_ENV_VALUE = 32, 4096
 TEST_MEMORY_MB = 512 + WORKSPACE_MIB  # the writable copy is tmpfs, counted in container memory
 MAX_TEST_MEMORY_MB = 4096  # Task 109: the most an operator's test_memory_mb may ask for
@@ -185,6 +191,8 @@ class TestPlan:
     node: str = DEFAULT_NODE  # Task 100: Node major for NODE_LANGUAGES (config/node_images.toml)
     npm_skip_scripts: tuple[str, ...] = ()  # D-102: name@version unpacked with scripts not run
     java: str = DEFAULT_JAVA  # Task 302: JDK major for JAVA_LANGUAGES (config/java_images.toml)
+    php: str = DEFAULT_PHP  # Task 118: PHP version for PHP_LANGUAGES (config/php_images.toml)
+    test_folder: str = ""  # Task 118: the folder a PHP suite is started from; "" = the repo's top
     left_out: tuple[str, ...] = ()  # Task 105: what the operator's test_args leave out
     # Task 109 (D-116), operator settings only: None = the service is at `db` with a random login
     service_login: ServiceLogin | None = None
@@ -255,8 +263,14 @@ class TestPlan:
         return self.language in JAVA_LANGUAGES
 
     @property
+    def on_php(self) -> bool:
+        return self.language in PHP_LANGUAGES
+
+    @property
     def env(self) -> tuple[tuple[str, str], ...]:
-        if self.on_node or self.on_java:  # a writable home (vitest keeps a token file there)
+        if (
+            self.on_node or self.on_java or self.on_php
+        ):  # a writable home (vitest keeps a token file there)
             return (("HOME", "/tmp"), *self.test_env)
         base = (("PYTHONDONTWRITEBYTECODE", "1"),)
         return base + ((("PYTHONPATH", DEPS_TARGET),) if self.deps_dir else ()) + self.test_env
@@ -299,6 +313,8 @@ class TestPlan:
     @property
     def mounts(self) -> tuple[Mount, ...]:
         target = NODE_MODULES_TARGET if self.on_node else DEPS_TARGET
+        if self.on_php:
+            target = VENDOR_TARGET
         return (Mount(Path(self.deps_dir), target),) if self.deps_dir else ()
 
     @staticmethod
@@ -345,6 +361,8 @@ class TestPlan:
             self._check_node()
         elif self.on_java:
             self._check_java()
+        elif self.on_php:
+            self._check_php()
         elif self.runner not in RUNNERS:
             raise TestSetupError(f"test runner must be one of {sorted(RUNNERS)}: {self.runner!r}")
         elif self.python not in load_images():
@@ -364,10 +382,14 @@ class TestPlan:
                                      "LD_* and AUTOSP_* are autosp's)")  # fmt: skip
             if "\0" in v or len(v) > MAX_ENV_VALUE:
                 raise TestSetupError(f"test_env {k}: at most {MAX_ENV_VALUE} characters, no NUL")
-        extra = [s for s, _ in self.extra_services] if self.on_node else []
+        allowed = (
+            set(EXTRA_SERVICES) if self.on_node else {"redis"} if self.on_php else set[str]()
+        )  # PHP: autosp's image has no MongoDB extension
+        extra = [s for s, _ in self.extra_services if s in allowed]
         sql = [s for s in self.services if s not in extra]
         if set(sql) - SERVICES or len(sql) > 1 or len(set(extra)) != len(extra):
             more = f", and for JavaScript also {sorted(EXTRA_SERVICES)}" if self.on_node else ""
+            more = ", and for PHP also ['redis']" if self.on_php else more
             raise TestSetupError(
                 f"services: one of {sorted(SERVICES)} per repo{more} (got {self.services!r})"
             )
@@ -386,6 +408,8 @@ class TestPlan:
             raise TestSetupError("follow_calls is for JavaScript")
         if self.build is not None and self.language != "javascript":
             raise TestSetupError("test_build is for JavaScript")
+        if self.test_folder and not self.on_php:
+            raise TestSetupError("test_folder is for PHP")
         if self.workspace or self.workspace_tests:
             self._check_workspace()
         try:
@@ -479,15 +503,58 @@ class TestPlan:
                 "are autosp's or a build tool's)"
             )
 
+    def _check_php(self) -> None:
+        """Task 118, D-129: the runner, PHP version and settings PHP allows."""
+        from autosp.node.workspaces import plain
+        from autosp.php.images import load_php_images
+        from autosp.php.runners import REFUSED_ARGS
+        from autosp.php.runners import RUNNERS as PHP_RUNNERS
+
+        if self.runner not in PHP_RUNNERS:
+            raise TestSetupError(
+                f"test runner must be one of {sorted(PHP_RUNNERS)}: {self.runner!r}"
+            )
+        if self.php not in load_php_images():
+            raise TestSetupError(
+                f"PHP {self.php} is not supported; autosp runs {', '.join(load_php_images())}"
+            )
+        if self.dependencies != ("auto",):
+            raise TestSetupError(
+                'dependencies for PHP: "auto" (from composer.lock); PHPUnit and Pest come from it'
+            )
+        if bad_args := [a for a in self.args if REFUSED_ARGS.fullmatch(a)]:
+            raise TestSetupError(
+                f"test_args {bad_args[0][:40]!r} is not offered for PHP: autosp needs one process "
+                "that runs the tests and reports each one"
+            )
+        if self.test_folder and not plain(self.test_folder):
+            raise TestSetupError(f"test_folder {self.test_folder[:80]!r}: a plain path in the repo")
+        if self.extras or self.groups:
+            raise TestSetupError("dependency_extras / dependency_groups are for Python's uv.lock")
+        if self.npm_skip_scripts:
+            raise TestSetupError("npm_skip_install_scripts is for JavaScript")
+        bad = [k for k, _ in self.test_env if PHP_ENV_RESERVED.fullmatch(k)]
+        if bad:
+            raise TestSetupError(
+                f"test_env: {bad[0][:40]!r} is not allowed for PHP (PHPRC, PHP_INI_SCAN_DIR, "
+                "COMPOSER*, and PHPUNIT_* are autosp's)"
+            )
+
     @property
     def version(self) -> str:
         """The language's version as the operator writes it: "3.11", Node "24" or Java "21"."""
+        if self.on_php:
+            return self.php
         if self.on_java:
             return self.java
         return self.node if self.on_node else self.python
 
     @property
     def image(self) -> str:
+        if self.on_php:
+            from autosp.php.images import load_php_images, php_image_tag
+
+            return php_image_tag(load_php_images()[self.php])
         if self.on_java:
             from autosp.java.images import java_image_tag, load_java_images
 
@@ -500,6 +567,8 @@ class TestPlan:
 
     @property
     def label(self) -> str:
+        if self.on_php:
+            return f"{self.runner} on PHP {self.php}"
         if self.on_java:
             return f"{self.runner} on Java {self.java}"
         if self.on_node:
@@ -508,6 +577,12 @@ class TestPlan:
 
     def command(self, target: str | None = None) -> tuple[str, ...]:
         """The repo's suite, or (target) only autosp's own test directory, e.g. RED's scratch."""
+        if self.on_php:
+            from autosp.php import runners as php_runners
+
+            if target is not None:
+                raise TestSetupError("autosp writes no tests of its own for PHP yet")
+            return php_runners.command(self.runner, self.args, self.test_folder)
         if self.on_java:
             from autosp.java import runners as java_runners
 
@@ -549,6 +624,10 @@ class TestPlan:
         if result.setup_error is not None:  # Task 109: no test ran, whatever setup printed
             return UnitTestRun(0, 0, 1, 0, result.exit_code, result.timed_out,
                                result.setup_error[-OUTPUT_LIMIT:])  # fmt: skip
+        if self.on_php:
+            from autosp.php import runners as php_runners
+
+            return php_runners.parse(result)
         if self.on_java:
             from autosp.java import runners as java_runners
 
@@ -617,7 +696,20 @@ def resolve(
     node: str | None = None,
     dependencies: tuple[str, ...] = (),
     java: str | None = None,
+    php: str | None = None,
 ) -> TestPlan:
+    if language in PHP_LANGUAGES:  # Task 118, D-129: never detected from repo files
+        from autosp.php.images import repo_php
+
+        if runner == "auto":
+            raise TestSetupError("test runner auto is not offered for PHP; name the runner")
+        return TestPlan(
+            runner,
+            args=tuple(args),
+            language=language,
+            php=php or repo_php(repo),
+            dependencies=dependencies or ("auto",),
+        )
     if language in JAVA_LANGUAGES:  # Task 302, D-300: never detected from repo files
         from autosp.java.images import repo_java
 
@@ -723,6 +815,7 @@ def plan_for(
     language: str | None = None,
     node: str | None = None,
     java: str | None = None,
+    php: str | None = None,
     left_out: tuple[str, ...] | None = None,
     path: Path = POLICY_PATH,
 ) -> TestPlan:
@@ -731,6 +824,9 @@ def plan_for(
     lang = language or s.get("language", "python")  # Task 100: never detected from repo files
     node_version = node or s.get("node")
     java_version = java or s.get("java")  # Task 302
+    php_version, folder = php or s.get("php"), s.get("test_folder", "")  # Task 118
+    if not isinstance(folder, str) or not (php_version is None or isinstance(php_version, str)):
+        raise TestSetupError('tenant_policies.toml: php and test_folder are strings (php = "8.4")')
     if not isinstance(lang, str) or not all(
         v is None or isinstance(v, str) for v in (node_version, java_version)
     ):
@@ -740,10 +836,16 @@ def plan_for(
     default_runner = (
         "node" if lang in NODE_LANGUAGES else "junit" if lang in JAVA_LANGUAGES else DEFAULT_RUNNER
     )
+    if lang in PHP_LANGUAGES:
+        default_runner = "phpunit"
     chosen = runner or s.get("test_runner", default_runner)
     version = python or s.get("python")
     argv = args if args is not None else s.get("test_args", [])
-    deps = dependencies if dependencies is not None else s.get("dependencies", "off")
+    deps = (
+        dependencies
+        if dependencies is not None
+        else s.get("dependencies", "auto" if lang in PHP_LANGUAGES else "off")
+    )
     skip = s.get("npm_skip_install_scripts", [])  # D-102: tenant policy only, never repo files
     out = list(left_out) if left_out is not None else s.get("test_left_out", [])
     if isinstance(deps, str):
@@ -807,9 +909,11 @@ def plan_for(
         node=node_version,
         dependencies=tuple(deps),  # a Node runner other than node --test needs them (D-102)
         java=java_version,
+        php=php_version,
     )
     return replace(
         plan,
+        test_folder=folder,
         dependencies=tuple(deps),
         extras=tuple(extras),
         groups=tuple(groups),
@@ -948,13 +1052,22 @@ def require_image(plan: TestPlan) -> None:
         raise TestSetupError(
             f"test image {plan.image} is not built; run: bash scripts/setup-test-images.sh "
             + (
-                f"java {plan.java}"
+                f"php {plan.php}"
+                if plan.on_php
+                else f"java {plan.java}"
                 if plan.on_java
                 else f"node {plan.node}"
                 if plan.on_node
                 else plan.python
             )
         )
+    if plan.on_php:
+        from autosp.php.images import composer_image
+
+        if not image_present(composer_image()):
+            raise TestSetupError(
+                f"image {composer_image()} is missing; run: bash scripts/setup-test-images.sh php"
+            )
     if plan.browser_pages:
         from autosp.node.page import browser_image_tag
 
