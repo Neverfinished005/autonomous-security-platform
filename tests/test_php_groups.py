@@ -17,12 +17,13 @@ from autosp.php.discover import run_semgrep
 from autosp.sandbox import SandboxResult, SandboxSpec, run
 from autosp.usage import UsageLog
 from autosp.verifier.rescan import load_scanner
+from tests.osv_support import TEST_OSV
 from tests.test_php_flow import APP, LIKELY, WEAK
 
 
 @pytest.fixture(scope="module")
 def found(docker: None) -> Discovery:
-    return discover(APP, "php-flow", language="php", runner=run)
+    return discover(APP, "php-flow", osv=TEST_OSV, language="php", runner=run)
 
 
 def test_the_scan_splits_likely_bugs_from_what_is_worth_checking(found: Discovery) -> None:
@@ -52,7 +53,7 @@ def test_a_page_value_is_left_out_only_when_the_code_shows_a_number(
         "<?php $n = count($list); $id = $row['id']; ?>\n<b><?= $n ?></b>\n<b><?= $id ?></b>\n"
         "<b><?= $nb_tasks ?></b>\n<b><?= (int) $total ?></b>\n"
     )
-    found = discover(tmp_path, "x", language="php", runner=run)
+    found = discover(tmp_path, "x", osv=TEST_OSV, language="php", runner=run)
     assert found.worth_checking is not None
     assert [w["line"] for w in found.worth_checking] == [3, 4]
     assert "1 page value(s) shown to be numbers not reported" in found.scanners[1].note
