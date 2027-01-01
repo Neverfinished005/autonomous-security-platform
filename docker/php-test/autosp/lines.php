@@ -72,6 +72,30 @@ function twig_lines(string $compiled, int $line): ?array
     return $found;
 }
 
+/** Is this the compiled form of the template? Null: can't be told. */
+function twig_is(string $compiled, string $full): ?bool
+{
+    // newer Twig gives the name only (Task 120); older ones give the whole path as well
+    if (!preg_match('/Source::createWithLazyPath\("", "([^"\\\\]+)"/', $compiled, $m)) {
+        return str_contains($compiled, "\"$full\"");
+    }
+    $name = '/' . preg_replace('~^@[^/]+/~', '', $m[1]); // "@Shop/page.twig"
+    if (!str_ends_with($full, $name)) {
+        return false;
+    }
+    $skip = ['/workspace/vendor', '/workspace/node_modules'];
+    $all = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+        new \RecursiveDirectoryIterator('/workspace', \FilesystemIterator::SKIP_DOTS),
+        fn($f) => !$f->isLink() && !in_array($f->getPathname(), $skip, true),
+    ), \RecursiveIteratorIterator::LEAVES_ONLY, \RecursiveIteratorIterator::CATCH_GET_CHILD);
+    foreach ($all as $path => $_) {
+        if ($path !== $full && str_ends_with($path, $name)) {
+            return null; // two templates could have this name
+        }
+    }
+    return true;
+}
+
 /** @param array<string, array<int, int>> $coverage file => lines that ran. Null: can't be told. */
 function line_ran(string $path, int $line, array $coverage): ?bool
 {
@@ -96,8 +120,11 @@ function line_ran(string $path, int $line, array $coverage): ?bool
             continue;
         }
         $compiled = (string) file_get_contents($file);
-        $its = $m[1] === 'twig' ? str_contains($compiled, "\"$full\"")
+        $its = $m[1] === 'twig' ? twig_is($compiled, $full)
             : str_contains($compiled, "/**PATH $full ENDPATH**/");
+        if ($its === null) {
+            return null;
+        }
         if (!$its) {
             continue;
         }

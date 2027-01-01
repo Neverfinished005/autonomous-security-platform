@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -110,6 +110,9 @@ class Discovery:
     language: str | None = None  # Task 112: set, with `files`, for JavaScript only
     files: dict[str, Any] | None = None  # how many files were checked, and left out by reason
     flow: dict[str, Any] | None = None  # Task 116 (D-126): what was followed, and what was not
+    # Task 120 (D-134), PHP: every result whose source isn't shown; None for other languages
+    worth_checking: list[dict[str, Any]] | None = None
+    rest: bytes | None = None  # those results as SARIF, fixed only when the operator asks
 
     @property
     def any_error(self) -> bool:
@@ -126,10 +129,22 @@ class Discovery:
             rec.update(language=self.language, files=self.files)
         if self.flow is not None:
             rec["flow"] = self.flow
+        if self.worth_checking is not None:
+            rec["worth_checking"] = self.worth_checking
         return rec
 
     def lines(self) -> list[str]:
-        return [*(s.summary() for s in self.scanners), self.coverage]
+        out = [*(s.summary() for s in self.scanners), self.coverage]
+        if self.worth_checking is not None:
+            out.append(
+                f"Likely bugs: {len(self.code_findings)}, a request value followed to each. "
+                f"Worth checking: {len(self.worth_checking)}, listed below; not sent to fixing."
+            )
+            out += [
+                f"- worth checking: {w['cwe']} {w['file']}:{w['line']}: {w['why']}"
+                for w in self.worth_checking
+            ]
+        return out
 
 
 def _copy_repo(repo: Path, dest: Path) -> None:
@@ -308,6 +323,13 @@ def run_codeql(
     return run, json.dumps(doc, sort_keys=True).encode(), evidence.as_dict()
 
 
+def with_worth_checking(found: Discovery) -> Discovery:
+    """The same scan with its second group sent to fixing too (Task 120, --fix-worth-checking)."""
+    if found.rest is None:
+        return found
+    return replace(found, sarif=merge_sarif([s for s in (found.sarif, found.rest) if s]))
+
+
 def merge_sarif(documents: list[bytes]) -> bytes | None:
     """One SARIF 2.1.0 document holding every run of the given documents, in order. Finding ids
     don't change: the ingest key includes the tool, so runs of different tools never collide."""
@@ -387,6 +409,14 @@ def discover(
             scanners[0].status = "ok"  # browser code only: checked by the other rules
         scanners.append(page_run)
         files = {**(files or {}), "browser": page_files}
+    split = None
+    if language == "php":  # Task 120 (D-134): which results are likely bugs
+        from autosp.php import flow as php_flow
+
+        split = php_flow.scan(repo, sarif, runner=runner, usage=usage, job_id=job_id)
+        flow_run, flow_sarif, sarif = split.run, split.likely, split.semgrep
+        flow_record = split.record
+        scanners.append(flow_run)
     codeql_sarif: bytes | None = None
     evidence: dict[str, str] | None = None
     cq_cfg: cq.CodeqlConfig | None = None
@@ -398,6 +428,8 @@ def discover(
             get=github_get, image_ok=codeql_image_ok,
         )  # fmt: skip
         scanners.append(cq_run)
+    if language == "php":  # Task 120: often two databases, npm's and Packagist's (it needs 2 GB)
+        osv_cfg = replace(osv_cfg, memory="3g")
     dep, osv_raw = run_osv(repo, runner=runner, usage=usage, job_id=job_id, cfg=osv_cfg)
     scanners.append(dep)
     ran = cq_cfg if codeql_sarif is not None else None
@@ -410,6 +442,8 @@ def discover(
         language=language if files is not None else None,
         files=files,
         flow=flow_record,
+        worth_checking=None if split is None else split.worth_checking,
+        rest=None if split is None else split.rest,
     )
     if page_run is not None and page_sarif is not None:
         page_run.findings = len(parse_sarif(page_sarif, assessment_id).findings)
@@ -422,6 +456,9 @@ def discover(
     if found.sarif is not None:
         found.code_findings = parse_sarif(found.sarif, assessment_id).findings
     if osv_raw is not None:
-        found.dependency_findings = [f for f, _ in parse_osv(osv_raw, assessment_id, repo)]
+        ecosystem = "Packagist" if language == "php" else "PyPI"
+        found.dependency_findings = [
+            f for f, _ in parse_osv(osv_raw, assessment_id, repo, ecosystem)
+        ]
         dep.findings = len(found.dependency_findings)
     return found

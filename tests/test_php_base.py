@@ -12,7 +12,6 @@ import pytest
 
 from autosp import doctor
 from autosp.check_repo import check, sources
-from autosp.db import tenant_session
 from autosp.deps import prepared
 from autosp.lang import get_pack
 from autosp.lang.php import PHP
@@ -25,7 +24,6 @@ from autosp.php.images import (
     repo_php,
     satisfies,
 )
-from autosp.pipeline import PipelineDeps, run_pipeline_osv
 from autosp.policy import is_dependency_file, is_protected
 from autosp.sandbox import SandboxPolicyError, SandboxResult, SandboxSpec
 from autosp.sandbox.docker_runner import (
@@ -42,8 +40,6 @@ from autosp.testplan import DEFAULT_PHP, TestPlan, TestSetupError, plan_for
 from autosp.unittest_output import OUTPUT_LIMIT, UnitTestRun
 from autosp.usage import UsageLog
 from autosp.verifier.checks import checks_for
-from tests.test_pipeline import config
-from tests.test_recommend import advising, entries, setup
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "testapps" / "php_app"
@@ -329,47 +325,6 @@ def test_php_has_its_own_verifier_checks() -> None:
     )  # fmt: skip
     assert get_pack("php") is PHP
     assert php().command("autosp_red") != php().command()
-
-
-OSV = {
-    "results": [{
-        "source": {"path": "composer.lock", "type": "lockfile"},
-        "packages": [{
-            "package": {"name": "acme/lib", "version": "1.0.0", "ecosystem": "Packagist"},
-            "vulnerabilities": [{"id": "GHSA-aaaa-bbbb-cccc", "summary": "s", "affected": []}],
-            "groups": [{"ids": ["GHSA-aaaa-bbbb-cccc"]}],
-        }],
-    }]
-}  # fmt: skip
-
-
-@pytest.mark.parametrize("advise", [False, True])
-def test_a_composer_package_finding_goes_to_a_person(
-    postgres_dsn: str, tmp_path: Path, advise: bool
-) -> None:
-    """autosp upgrades no Composer package: no job and no container starts, so nothing can be
-    VERIFIED_FIXED; the only model stage ever asked is the ADVISOR."""
-    tenant = setup(postgres_dsn)
-    stages: list[str] = []
-
-    def model(stage: str) -> Any:
-        stages.append(stage)
-        return advising()(stage)
-
-    def runner(spec: SandboxSpec) -> SandboxResult:
-        raise AssertionError("no container may start")
-
-    cfg = config(tenant, tmp_path, github_repo=None, test_plan=php(), advise=advise,
-                 enabled_cwes=("CWE-89", "SCA"), authorized_paths=("*",))  # fmt: skip
-    packages = run_pipeline_osv(json.dumps(OSV).encode(), cfg,
-                                PipelineDeps(postgres_dsn, model, runner))  # fmt: skip
-    assert packages.findings_total == 1 and packages.runs == [] and packages.suppressed == 1
-    with tenant_session(postgres_dsn, tenant) as conn:
-        assert conn.execute("SELECT count(*) FROM jobs").fetchone() == (0,)
-    reasons = {e["reason"] for e in entries(postgres_dsn, tenant, "triage.decision")}
-    assert "autosp can't upgrade Composer packages yet: for a person" in reasons, reasons
-    made = entries(postgres_dsn, tenant, "recommendation.created")
-    assert set(stages) == ({"advisor"} if advise else set()) and bool(made) is advise
 
 
 def test_php_settings_and_tests_are_protected() -> None:

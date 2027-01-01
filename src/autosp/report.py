@@ -48,7 +48,11 @@ def lock_lines(upgrade: dict[str, Any] | None) -> list[str]:
             f"- Lock `{lock['lock']}` rewritten by {lock['tool']}: `{' '.join(lock['command'])}` "
             f"(sha256 {lock['old_sha256'][:16]}... -> {lock['new_sha256'][:16]}...); "
             f"{len(lock['changes'])} package(s) changed:",
-            *(f"  - {c['package']}: {c['from'] or 'added'} -> {c['to']}" for c in lock["changes"]),
+            *(
+                f"  - {c['package']}: {c['from'] or 'added'} -> {c['to'] or 'removed'}"
+                for c in lock["changes"]
+            ),
+            *([f"  - passed over {lock['skipped']}"] if lock.get("skipped") else []),
         ]
     if lock and (source := lock.get("hashes_from")):
         lines.append(
@@ -60,6 +64,12 @@ def lock_lines(upgrade: dict[str, Any] | None) -> list[str]:
             f"- The regression run installed {len(installed['packages'])} hash-checked npm "
             f"package(s) from the patched lock (Node {installed['node']} on "
             f"{installed['platform']}; install scripts never run)."
+        )
+    elif installed and "composer" in installed:  # Task 120 (D-136)
+        lines.append(
+            f"- The regression run installed {len(installed['composer'])} Composer package(s) from "
+            f"the patched lock, each checked by its commit (PHP {installed['php']}; no scripts or "
+            "plugins run)."
         )
     elif installed:
         lines.append(
@@ -120,6 +130,10 @@ def render_markdown(data: dict[str, Any]) -> str:
     if discovery:  # Task 038: autosp ran the scanners; the coverage statement always goes with it
         lines += ["## Discovery (autosp ran the scanners)"]
         lines += [f"- {scanner_summary(sc)}" for sc in discovery.get("scanners", [])]
+        if (worth := discovery.get("worth_checking")) is not None:  # Task 120 (D-134)
+            lines += [
+                f"- Worth checking, not sent to fixing by default: {len(worth)} (see the scan)"
+            ]
         lines += [f"- {discovery.get('coverage', '')}", ""]
     lines += [
         "## Gates",

@@ -24,6 +24,11 @@ RUN set -eux; \
     mkdir /tmp/xdebug; tar -xzf /tmp/xdebug.tgz -C /tmp/xdebug --strip-components=1; \
     cd /tmp/xdebug; phpize; ./configure --enable-xdebug; make -j"$(nproc)"; make install; cd /; \
     docker-php-source delete; rm -rf /tmp/*
+# Task 120 (D-135): the parser autosp's own reading of a repo uses, BSD-3-Clause, v5.10.0
+ADD --checksum=sha256:0cad4ead1008d568adac7bb71e1bc04bb01a917e5b81c1496468d06c7d77dca1 https://codeload.github.com/nikic/PHP-Parser/tar.gz/95d3450d7b8421795182fb4e310aa3c949423fa7 /tmp/parser.tgz
+RUN set -eux; mkdir /tmp/parser; tar -xzf /tmp/parser.tgz -C /tmp/parser --strip-components=1; \
+    mkdir -p /opt/autosp/php; mv /tmp/parser/lib /opt/autosp/php/parser; \
+    mv /tmp/parser/LICENSE /opt/autosp/php/parser/; rm -rf /tmp/*
 COPY --from=composer /usr/bin/composer /opt/autosp/php/composer.phar
 COPY autosp/ /opt/autosp/php/
 # The supervisor's own PHP: it may be run but not read, so the kernel keeps its memory and open

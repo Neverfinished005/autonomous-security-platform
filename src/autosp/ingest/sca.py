@@ -147,7 +147,7 @@ def _advisory(members: list[dict[str, Any]], only: str | None = None) -> Advisor
 def parse_osv(
     raw: bytes, assessment_id: str, repo: Path | None = None, ecosystem: str = "PyPI"
 ) -> list[tuple[Finding, ScaFinding]]:
-    """ecosystem: the one kept, "PyPI" or "npm" (the repo's language decides, D-108)."""
+    """ecosystem: the one kept, "PyPI", "npm" or "Packagist" (the repo's language decides)."""
     if len(raw) > MAX_BYTES:
         raise IngestError("payload too large")
     try:
@@ -166,7 +166,7 @@ def parse_osv(
             name, version = str(pkg.get("name", "")), str(pkg.get("version", ""))
             if not name or not version:
                 raise IngestError("package without name or version")
-            npm = ecosystem == "npm"
+            npm = ecosystem != "PyPI"  # npm and Packagist: names as written
             advisories = tuple(
                 _advisory(members, name if npm else None) for members in _alias_groups(pkg_entry)
             )

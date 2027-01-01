@@ -91,8 +91,9 @@ def test_what_is_skipped_is_counted_with_its_reason(tmp_path: Path) -> None:
 
 
 def scan(repo: Path, runner: object = run) -> tuple[object, list[tuple[str, str]]]:
+    """Everything it reports; which group each is in: test_php_flow.py (Task 120)."""
     found = discover(repo, "php-scan", language="php", runner=runner)  # type: ignore[arg-type]
-    hits = parse_sarif(found.sarif, "x").findings if found.sarif else []
+    hits = [f for s in (found.sarif, found.rest) if s for f in parse_sarif(s, "x").findings]
     return found, sorted((f.category, f.location) for f in hits)
 
 
@@ -110,10 +111,11 @@ def test_scan_reports_each_bug_once_and_says_what_it_left_out(docker: None, tmp_
         "v.html.twig": "<p>{{ x }}</p>\n<p>{{ x|raw }}</p>\n",
     })  # fmt: skip
     found, hits = scan(repo)
-    assert hits == [("CWE-79", "page.phtml:2"), ("CWE-79", "v.blade.php:2"),
+    # Task 120 (D-134): `$row['id']` is listed too, its name proves nothing
+    assert hits == [("CWE-79", "page.phtml:1"), ("CWE-79", "page.phtml:2"),
+                    ("CWE-79", "v.blade.php:2"),
                     ("CWE-79", "v.html.twig:2"), ("CWE-89", "src/A.php:5")]  # fmt: skip
     text = repr(found)
-    assert "1 page value(s) named like a number not reported" in text
     for words in ("command injection (CWE-78)", "does not mean the code is secure", "IDOR"):
         assert words in text, words
 

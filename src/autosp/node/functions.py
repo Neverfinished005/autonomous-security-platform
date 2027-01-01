@@ -72,12 +72,14 @@ def _label(source: str, first: int) -> str:
     return f"{name}@{first}"
 
 
-def _candidates(findings: list[Finding]) -> dict[str, list[tuple[Finding, int]]]:
+def _candidates(
+    findings: list[Finding], suffixes: tuple[str, ...] = SUFFIXES
+) -> dict[str, list[tuple[Finding, int]]]:
     """Per file, the findings that could group: two or more of one class in it."""
     same: dict[tuple[str, str], list[tuple[Finding, int]]] = defaultdict(list)
     for f in findings:
         parsed = split_location(f.location)
-        if parsed is not None and parsed[0].endswith(SUFFIXES):
+        if parsed is not None and parsed[0].endswith(suffixes):
             same[(parsed[0], f.category)].append((f, parsed[1]))
     out: dict[str, list[tuple[Finding, int]]] = defaultdict(list)
     for (rel, _), members in same.items():

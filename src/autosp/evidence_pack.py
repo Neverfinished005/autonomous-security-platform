@@ -567,6 +567,12 @@ def dependency_lines(with_deps: list[dict[str, Any]]) -> list[str]:
     for a in with_deps:
         d = a["dependencies"]
         locks = ", ".join(f"{s['path']} ({s['sha256'][:16]})" for s in d["sources"])
+        if "composer" in d:  # Task 120: a PHP repo's, each checked by its git commit (D-129)
+            lines.append(
+                f"- {a['assessment_id']}: {len(d['composer'])} Composer packages from {locks}, "
+                f"checked by commit, PHP {d['php']}; no scripts or plugins run"
+            )
+            continue
         if "packages" not in d:
             lines.append(
                 f"- {a['assessment_id']}: {len(d['wheels'])} wheels from {locks}, "

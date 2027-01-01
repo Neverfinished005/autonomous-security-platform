@@ -33,7 +33,6 @@ class TriagePolicy:
     allow_globs: tuple[str, ...] = ("*",)
     deny_globs: tuple[str, ...] = ()
     severity_floor: str = "low"
-    unsupported: str = ""  # why no class is enabled, if it isn't the operator's choice (Task 118)
 
 
 @dataclass(frozen=True)
@@ -77,7 +76,7 @@ def _check(
         seen[key] = f.finding_id
 
     if f.category not in policy.enabled_cwes:
-        return "unsupported_class", policy.unsupported or f"class {f.category} not enabled"
+        return "unsupported_class", f"class {f.category} not enabled"
     floor = SEVERITY_RANK.get(policy.severity_floor, 0)
     if SEVERITY_RANK.get(f.severity, 0) < floor:
         return "below_severity_floor", f"severity {f.severity} below floor {policy.severity_floor}"

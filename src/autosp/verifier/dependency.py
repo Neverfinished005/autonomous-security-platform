@@ -13,6 +13,7 @@ environment; the upgraded version itself is validated by the customer's CI on th
 from __future__ import annotations
 
 import ast
+import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -23,10 +24,12 @@ from autosp.agents.blue import BluePatch
 from autosp.ingest.sca import ScaFinding
 from autosp.models import Finding, VerificationOutcome
 from autosp.node.relock import npm_copies
+from autosp.php.relock import tests_using
 from autosp.policy import is_protected
 from autosp.relock import is_lock, locked_version
 from autosp.remediate_deps import (
     UpgradeRefused,
+    composer_key,
     is_affected,
     major_jump,
     semver_key,
@@ -108,6 +111,17 @@ def _pinned_version(text: str, package: str) -> str | None:
     return None
 
 
+def _composer_version(text: str, package: str) -> str | None:
+    """The one version a composer.lock text has of the package."""
+    try:
+        doc = json.loads(text)
+        found = [e for s in ("packages", "packages-dev") for e in doc.get(s) or []]
+        (version,) = {str(e["version"]) for e in found if e["name"] == package}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return version
+
+
 def verify_dependency_upgrade(
     finding: Finding,
     sca: ScaFinding,
@@ -132,9 +146,12 @@ def verify_dependency_upgrade(
     gates: list[GateResult] = []
 
     new_text = patch.patched_files.get(sca.manifest)
-    npm = sca.ecosystem == "npm"
+    npm, composer = sca.ecosystem == "npm", sca.ecosystem == "Packagist"
     read = locked_version if is_lock(sca.manifest) else _pinned_version
     pinned = read(new_text, sca.package) if new_text is not None and not npm else None
+    key = composer_key if composer else version_key
+    if composer:
+        pinned = _composer_version(new_text or "", sca.package)
     still_affected: list[str] = []
     left: list[str] = []  # D-108: every copy of an npm package still affected, by path
     try:
@@ -152,15 +169,17 @@ def verify_dependency_upgrade(
             ok_gone = bool(copies) and sca.current_version not in copies.values()
             ok_fixed = bool(copies) and not left
         else:
-            ok_gone = pinned is not None and version_key(pinned) != version_key(sca.current_version)
+            ok_gone = pinned is not None and key(pinned) != key(sca.current_version)
             if sca.advisories:  # Task 030: the pin must clear every advisory for the package
                 still_affected = [
-                    a.label for a in sca.advisories if pinned and is_affected(pinned, a)
+                    a.label
+                    for a in sca.advisories
+                    if pinned and is_affected(pinned, a, sca.ecosystem)
                 ]
                 ok_fixed = pinned is not None and not still_affected
             else:
                 ok_fixed = pinned is not None and any(
-                    version_key(pinned) == version_key(f) for f in sca.fixed_versions
+                    key(pinned) == key(f) for f in sca.fixed_versions
                 )
     except UpgradeRefused:
         ok_fixed = ok_gone = False
@@ -202,7 +221,11 @@ def verify_dependency_upgrade(
 
     gates.append(GateResult("gate2", "n/a", VO.VERIFIED_FIXED, [NOT_APPLICABLE]))
 
-    exercising = exercising_tests(original, sca.import_names, npm)
+    exercising = (
+        tests_using(original, sca.package)
+        if composer
+        else exercising_tests(original, sca.import_names, npm)
+    )
     g3_detail = [
         f"regression={regression.outcome.value}",
         *regression.reasons,
@@ -211,6 +234,8 @@ def verify_dependency_upgrade(
         + (
             "npm packages fetched again from the patched lock, D-108)"
             if npm
+            else "Composer packages fetched again by commit from the patched lock, D-136)"
+            if composer
             else "wheels fetched again from the patched lock, D-052)"
         )
         if installed

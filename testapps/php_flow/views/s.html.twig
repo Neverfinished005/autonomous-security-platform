@@ -1,0 +1,6 @@
+{% extends 'base.html.twig' %}
+{{ msg }} {{ msg|e|raw }}
+{% if msg is not empty and items|length > 1 %}{{ msg|raw }}{% endif %}
+{% for i in items %}{{ i.t|upper|raw }}{% else %}none{% endfor %}
+<a href={{ msg }}>{{ app.request.query.get('z')|raw }}</a>
+{% set k = {a: msg, 'b': 1} %}{{ k.a|raw }}{{ k.b|raw }}

@@ -7,7 +7,7 @@ a location outside any function and dependency findings run alone. Every input f
 exactly one plan item; grouping never drops one. No model is involved.
 
 JavaScript's functions are found by the pinned scanner (node/functions.py, Task 114, D-121), which
-the pipeline hands to plan() as `where`.
+the pipeline hands to plan() as `where`; PHP's by its own tokenizer (php/functions.py, D-137).
 """
 
 from __future__ import annotations

@@ -34,6 +34,7 @@ from autosp.github.client import GitHubClient
 from autosp.github.pr_flow import BRANCH_PREFIX, PullRequestRecord
 from autosp.node import retain, runners
 from autosp.node.page import is_page_source
+from autosp.php import retain as php_retain
 from autosp.sandbox import SandboxResult, SandboxSpec, job_workspace
 from autosp.sandbox import run as sandbox_run
 from autosp.testplan import TestPlan, TestSetupError, plan_for, require_image
@@ -192,6 +193,7 @@ def pr_body(
     test_sha: str,
     run: UnitTestRun,
     left_out: tuple[str, ...] = (),
+    how: list[str] | None = None,  # Task 120: how to run a PHP repo's
 ) -> str:
     named = ", ".join(f"`{p}`" for p in paths)
     gap = ", ".join(f"`{f}`" for f in left_out if ": " not in f)  # Task 049: no RED test
@@ -213,7 +215,7 @@ def pr_body(
             "- Keeping it in your suite means a change that reintroduces this vulnerability "
             "fails your CI.",
             "",
-            *(_node_lines() if node else []),
+            *(_node_lines() if node else how or []),
             "### Limitations",
             *([f"- **No test here for {gap}:** its RED test was not available."] if gap else []),
             *(f"- **No test here for `{f}`:** {reason}." for f, reason in why),
@@ -286,7 +288,7 @@ def open_regression_pr(
             "title": f"autosp: regression test for {req.finding_id}",
             "head": branch,
             "base": req.base_branch,
-            "body": pr_body(req, paths, test_sha, run, left_out),
+            "body": pr_body(req, paths, test_sha, run, left_out, php_retain.how(files)),
         },
     )
     check = client.request(
@@ -368,6 +370,8 @@ def prepare_group(
             command: tuple[str, ...] | None = runners.command("node", (retain.GLOB,))
             if not files:
                 return None, None, "no test to offer: " + "; ".join(left_out), left_out
+        elif plan.language == "php":  # Task 120 (D-137)
+            return _php_files(ws, sources, client, runner, usage, first, plan, left_out)
         elif plan.language == "python":
             files = {regression_test_path(req.finding_id): build_test_file(src, req)
                      for src, req in sources}  # fmt: skip
@@ -394,6 +398,49 @@ def prepare_group(
             f"errors={run.errors})",
             left_out,
         )
+    return files, run, "passes on the merged tree", left_out
+
+
+def _php_files(
+    ws: Path,
+    sources: list[tuple[str, RetentionRequest]],
+    client: GitHubClient,
+    runner: Runner,
+    usage: UsageLog,
+    first: RetentionRequest,
+    plan: TestPlan,
+    left_out: list[str],
+) -> tuple[dict[str, str] | None, UnitTestRun | None, str, list[str]]:
+    """Task 120 (D-137): files of the repo's own suite, run by the repo's own test command."""
+
+    def code_before(dest: Path) -> None:
+        commit = client.request("GET", f"/repos/{first.repo}/git/commits/{first.merge_commit_sha}")
+        parent = str(commit["parents"][0]["sha"])
+        if not re.fullmatch(r"[0-9a-f]{40}", parent):
+            raise ValueError("no usable parent commit")
+        extract_tarball(
+            client.download(f"/repos/{first.repo}/tarball/{parent}", MAX_TARBALL_BYTES), dest
+        )
+
+    tests = [
+        php_retain.Source(r.finding_id, src, php_retain.header(r.finding_id, r.job_id,
+                                                                r.patch_sha256, r.fix_pr_url))
+        for src, r in sources
+    ]  # fmt: skip
+
+    def run_on(tree: Path, files: dict[str, str], p: TestPlan, command: Any) -> UnitTestRun:
+        return rerun_on_tree(tree, files, runner, usage, first, p, command)
+
+    try:
+        if runner is sandbox_run:
+            require_image(plan)
+        with prepared(ws, plan, runner=runner) as (ready, _):
+            files, run, why = php_retain.offer(ws, tests, ready, plan, run_on, runner, code_before)
+    except TestSetupError as exc:
+        return None, None, f"test setup refused: {exc}", left_out
+    left_out += why
+    if files is None:
+        return None, run, "no test to offer: " + "; ".join(why), left_out
     return files, run, "passes on the merged tree", left_out
 
 

@@ -39,6 +39,8 @@ through these steps:
 Supported today:
 - **Languages:** Python 3.10-3.14 repositories with a `unittest` or `pytest` test suite. We set the
   runner per repository; the Python version comes from `.python-version` or `requires-python`.
+- **PHP 8.3-8.5** with a PHPUnit or Pest suite, only where we turn it on. We send you the exact list of
+  what is and isn't covered for PHP before the pilot starts (operator: B1c).
 - **Dependencies:** off unless we turn them on for a repository. When on, we install the packages
   pinned with hashes in your `requirements*.txt` (as `pip-compile --generate-hashes` or
   `uv pip compile --generate-hashes` write them), your `uv.lock` or your `poetry.lock`, as wheels
@@ -307,6 +309,82 @@ python -m autosp refresh-lock --repo <checkout> --authorization <scope document 
 - The checkout must be clean and at the base branch's head. On Windows, clone with
   `git -c core.autocrlf=false clone`, or the lock's converted line endings are refused.
 - The customer reviews and merges. Pull, then run check-repo again: another blocker can follow.
+
+### B1c. A PHP repo (Tasks 118 to 120)
+PHP is off until the repo's entry in `config/tenant_policies.toml` turns it on.
+
+1. **Once per machine:** `bash scripts/setup-test-images.sh php` (builds PHP 8.3, 8.4 and 8.5), then
+   `bash scripts/update-osv-db.sh`, which now also downloads Composer's part of the database. Without
+   it, a PHP `--scan` ends as an error.
+2. **The repo's entry:**
+   ```toml
+   [tenant."<uuid>".repo."owner/name"]
+   language = "php"
+   test_runner = "phpunit"            # or "pest"
+   # php = "8.4"                      # only if composer.json's own version is wrong for the tests
+   # test_folder = "tst"              # only if the suite is started from a folder
+   # test_args = ["-c", "tests/units.xml"]
+   # services = ["mysql"]             # postgres, mysql, redis; add service_address = "localhost"
+   test_setup = [["cp", ".env.example", ".env"], ["php", "artisan", "key:generate"]]
+   ```
+   Laravel usually needs the two setup commands shown. Read each command first: it runs the
+   customer's code in the sandbox before every test run.
+3. **Run check-repo** (B1a) until it says READY or READY (narrowed). The usual reasons for NOT READY:
+
+   | It says | What to do |
+   |---|---|
+   | "the suite needs the repo's front-end build" | Build it yourself with the customer's own commands, then set `built_files` (their folder) and `built_files_sha256` (with a wrong value, the refusal names the real one) |
+   | tests fail because they need the internet | List their exact names in `test_exclude`. The verdict becomes READY (narrowed), and every pull request names them |
+   | "packages autosp can't check: not on github.com" | Not supported. Composer's lock has no hash for a package's files, so autosp takes packages only from github.com, by commit |
+   | "need PHP extensions autosp's image doesn't have" | Not supported. The image has a fixed list |
+   | the suite fails without autosp too | The customer fixes it first. Never leave a test out only to get READY; ask the customer about each one |
+
+4. **Scan:** `python -m autosp scan --repo <checkout> --tenant <tenant id> --authorization <doc id>
+   --repo-policy owner/name --out findings.json`.
+   - **Likely bugs:** a request value was followed all the way to the query or the page. The path is
+     printed. Only these go on to fixing.
+   - **Worth checking:** unescaped or escaped wrongly, but autosp can't show where the value comes
+     from. Show the customer both groups. Real bugs are in the second one too, above all text a user
+     stored in the database earlier. `--fix-worth-checking` sends them to fixing as well.
+   - Read out the counts under them: links that could not be followed, and files left out with the
+     reason. Never say that a scan with no findings means the code is secure.
+5. **Read the verdict.** Several correct PHP fixes end as NEEDS_HUMAN_REVIEW, on purpose:
+   - the repo's own code uses reflection or changes how classes load, and the proof ran that code
+     (every fix whose test starts a Symfony kernel like the demo's);
+   - the fix is an allowlist for a sort column;
+   - the fix sits next to another place autosp still reports.
+
+   A correct fix can also end as NOT_FIXED: when it still joins a harmless text into the SQL (a
+   parameter's name made from an array key), or when the number of conditions depends on the input (one
+   for each word searched). Nothing is merged in that case; a person writes or approves that fix.
+
+   Then read the fix yourself: does every value reach the query as a parameter, or the page through
+   the right escaping for its place? Never merge on that verdict alone.
+6. **Vulnerable Composer packages:** add `SCA` to `--cwes`, or use `--scan`. autosp moves
+   `composer.lock` to the smallest safe version and runs the suite on it. It never edits
+   `composer.json`, runs no package script or plugin, and leaves these to a person: a range that
+   excludes the safe version, a change to a package the upgrade doesn't need, and a package that no
+   test uses.
+7. **Off by default:** command injection (`CWE-78` in `--cwes`, and only for findings the customer's
+   own scanner reports) and grouping of one bug's findings into one pull request.
+
+**What PHP supports, and what it doesn't.** This list can be sent to a customer.
+
+| | Supported | Not supported |
+|---|---|---|
+| PHP | 8.3, 8.4, 8.5 | older versions; extensions outside the image's list |
+| Tests | PHPUnit, Pest | Codeception, Behat, browser tests; a repo with no test suite |
+| Databases for the tests | Postgres, MySQL, SQLite, Redis | MongoDB, Elasticsearch, message queues |
+| Packages | Composer, from github.com by commit | private packages, other hosts, `repositories` in composer.json |
+| SQL injection | PDO, mysqli, Laravel's query builder, Doctrine | table names from input; a sort column needs a person |
+| Cross-site scripting | plain PHP, Blade and Twig, judged on the page that is printed | JavaScript in the browser (React, Vue, Livewire's client side); JSON answers |
+| Command injection | exec, shell_exec, system, passthru, popen, proc_open, backticks, when turned on | finding it with autosp's own scan |
+| Following values | through functions, objects, files, and controllers into templates | through a database, a session, a queue, an event, or an installed package |
+| After a fix | one pull request for each finding, and a regression test in the repo's own style after the merge | merging: a person always does that |
+| Other bug types | none | access control, file uploads, unserialize, SSRF, path traversal, login and session bugs |
+
+Not measured yet: how often a real model writes a correct PHP fix. All PHP results so far use fixes
+written by hand, so they show that autosp judges a fix correctly, not that it finds one.
 
 ### B2. Running an assessment
 - **Pull first.** `--repo` is a local clone, and it must be at the remote default branch's head,

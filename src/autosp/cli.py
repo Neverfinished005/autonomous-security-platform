@@ -99,6 +99,16 @@ def _codeql_flag(p: argparse.ArgumentParser) -> None:
     )
 
 
+def _worth_flag(p: argparse.ArgumentParser) -> None:
+    """Task 120 (D-134)."""
+    p.add_argument(
+        "--fix-worth-checking",
+        action="store_true",
+        help="PHP with --scan: also send the results that are only worth checking to fixing "
+        "(default: only likely bugs, whose value was followed from a request)",
+    )
+
+
 def _test_flags(p: argparse.ArgumentParser) -> None:
     """Task 053: one-off test settings; they win over config/tenant_policies.toml."""
     p.add_argument(
@@ -344,6 +354,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--github-repo")
     r.add_argument("--base-branch", default="main")
     _codeql_flag(r)
+    _worth_flag(r)
     _test_flags(r)
     e = sub.add_parser("export", help="export one assessment with its audit trail")
     e.add_argument("--tenant", type=uuid.UUID, required=True)
@@ -999,6 +1010,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 browser_pages=cfg.tests.browser_pages,
             )
             print("\n".join(found.lines()))
+            if args.fix_worth_checking and found.rest is not None:  # Task 120 (D-134)
+                print(
+                    "the results only worth checking are sent to fixing too (--fix-worth-checking)"
+                )
+                found = discovery.with_worth_checking(found)
             results = run_scan(cfg, deps, found)
         elif args.osv is not None:
             results = [run_pipeline_osv(args.osv.read_bytes(), cfg, deps)]

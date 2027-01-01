@@ -1,0 +1,21 @@
+framework:
+    secret: not-a-secret-test-app
+    http_method_override: false
+    handle_all_throwables: true
+    php_errors: { log: true }
+    test: true
+twig:
+    default_path: '%kernel.project_dir%/templates'
+    strict_variables: true
+doctrine:
+    dbal:
+        url: 'sqlite:///:memory:'
+    orm:
+        auto_generate_proxy_classes: true
+        enable_native_lazy_objects: true
+        controller_resolver: { auto_mapping: false }
+        mappings:
+            App:
+                type: attribute
+                dir: '%kernel.project_dir%/src/Entity'
+                prefix: App\Entity
